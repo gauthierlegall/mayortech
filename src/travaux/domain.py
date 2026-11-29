@@ -93,6 +93,19 @@ def normalize_value(kind: str, value):
         if type(value) is not bool:
             raise DomainError('invalid_input', 'Booléen strict attendu.')
         return value
+    if kind == 'action':
+        if not isinstance(value, dict) or set(value) != {'title', 'assignee', 'start_date', 'due_date'}:
+            raise DomainError('invalid_input', 'Une action datée exige son intitulé, son responsable et ses deux dates.')
+        start_date = normalize_value('date', value['start_date'])
+        due_date = normalize_value('date', value['due_date'])
+        if not start_date or not due_date or start_date > due_date:
+            raise DomainError('invalid_date', 'La date de début doit précéder ou égaler l’échéance.')
+        return {
+            'title': require_text(value['title'], 'title', maximum=500),
+            'assignee': require_text(value['assignee'], 'assignee', maximum=200),
+            'start_date': start_date,
+            'due_date': due_date,
+        }
     if kind not in ('text', 'status', 'unknown'):
         raise DomainError('invalid_input', 'Type de fait non pris en charge.')
     if kind == 'unknown':

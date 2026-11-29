@@ -54,7 +54,7 @@ def project(tmp_path):
 def test_inventory_is_closed_and_excludes_secrets_and_tooling(tmp_path):
     inventory = deploy.inventory(project(tmp_path))
     assert "src/travaux/api.py" in inventory and "native-editor/dist/editor.js" in inventory
-    assert all("NEVER_SHIP" not in (tmp_path / name).read_text() for name in inventory)
+    assert all(b"NEVER_SHIP" not in (tmp_path / name).read_bytes() for name in inventory)
     assert ".env" not in inventory and not any("node_modules" in n or n.endswith(".map") for n in inventory)
 
 

@@ -77,7 +77,7 @@ export async function mountMailbox(container,{api,projects=[],folder='inbox',mai
   if(layout==='lovable'){
     const aside=document.createElement('aside');aside.className='inbox-folders';aside.setAttribute('aria-label','Dossiers de la messagerie');
     root.querySelector('.inbox-layout').prepend(aside);onLayout?.({folderTarget:aside});
-    const caption=document.createElement('p');caption.className='inbox-caption';caption.textContent=demo?'Boîte de démonstration · Aucun envoi réel':'Vos échanges, dans leur contexte';root.querySelector('.inbox-heading h1').after(caption);
+    const caption=document.createElement('p');caption.className='inbox-caption';caption.textContent='';root.querySelector('.inbox-heading h1').after(caption);
     const title=root.querySelector('.inbox-heading h1');const headingGroup=document.createElement('div');headingGroup.className='inbox-heading-copy';title.before(headingGroup);headingGroup.append(title,caption);
     const connect=document.createElement('a');connect.href='#/connexions';connect.className='btn inbox-connect';connect.textContent='Relier ma messagerie';root.querySelector('.inbox-heading>div:last-child').prepend(connect);
     root.querySelector('.inbox-empty').innerHTML='<div class="inbox-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></div><h3>Vos échanges, dans leur contexte</h3><p>Sélectionnez une conversation.</p>';

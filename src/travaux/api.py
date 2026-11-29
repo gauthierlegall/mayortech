@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 import base64
 import binascii
+import mimetypes
 import os
 from pathlib import Path
 
@@ -13,7 +14,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .auth import SessionStore, verify_password
 from .config import Settings, ensure_public_demo_database
-from .demo import add_next_mail, seed
+from .demo import add_next_mail, seed, seed_mandat_demo_action, seed_mandat_demo_story
+from .mandat_demo import COMMUNE as MANDAT_DEMO_COMMUNE, NEXT_MAIL as MANDAT_DEMO_NEXT_MAIL, is_mandat_demo
 from .domain import DomainError
 from .jobs import JobQueue
 from .llm import make_extractor
@@ -195,7 +197,7 @@ def request_permission(method: str, path: str):
         if count == 3 and tail[1] == "current" and tail[2] == "modules":
             return "organization", "read" if read else "write"
         if count == 3 and tail[1] == "current" and tail[2] == "sovereign-export" and method == "POST":
-            return "organization", "read"
+            return "organization", "write"
         if count == 1 and method == "POST":
             return "organization", "write"
         if count == 3 and tail[1] == "members" and method == "PATCH":
@@ -234,6 +236,8 @@ def request_permission(method: str, path: str):
         # Fixed, server-owned fictional source, not arbitrary mail content.
         return "workspace", "write"
     if area == "projects":
+        if count == 3 and tail[1] == "import-xlsx" and tail[2] in {"preview", "confirm"} and method == "POST":
+            return "organization", "write"
         if count in {3, 4} and tail[2] == "access" and (read or method == "PUT"):
             return "organization", "write"
         if count == 3 and tail[2] == "retrieval" and read:
@@ -303,6 +307,8 @@ def request_permission(method: str, path: str):
 
 def create_app(settings: Settings | None = None):
     settings = settings or Settings.from_env()
+    mandat_demo = is_mandat_demo(settings)
+    municipal_examples = settings.mode in {"demo", "public_demo"}
     ensure_public_demo_database(settings)
     repo = Repository(settings.db_path)
     pages = WorkspaceRepository(repo)
@@ -319,17 +325,20 @@ def create_app(settings: Settings | None = None):
     identities = repo.identity_store = IdentityStore(repo, settings.tenant_id, sessions)
     commissions = repo.commissions = CommissionRepository(repo)
     commissions.ensure_default_commissions(settings.tenant_id)
-    culture_finances = repo.culture_finances = CultureFinancesRepository(repo)
+    culture_finances = repo.culture_finances = CultureFinancesRepository(repo, mandat_demo=mandat_demo)
     urbanisme_ports = repo.urbanisme_ports = UrbanismePortsRepository(repo)
     enfance_sociale = repo.enfance_sociale = EnfanceSocialeRepository(repo)
-    seances_instances = repo.seances_instances = SeancesInstancesRepository(repo)
+    seances_instances = repo.seances_instances = SeancesInstancesRepository(repo, mandat_demo=mandat_demo)
     from .council_sessions import CouncilSessionsRepository, register_council_sessions_routes
-    council_sessions = repo.council_sessions = CouncilSessionsRepository(repo)
-    council_sessions.seed_default_council_session(settings.tenant_id)
-    municipal_directory = repo.municipal_directory = MunicipalDirectoryRepository(repo)
-    municipal_directory.seed_default_directory(settings.tenant_id)
+    council_sessions = repo.council_sessions = CouncilSessionsRepository(
+        repo, mandat_demo=mandat_demo, seed_examples=municipal_examples
+    )
+    municipal_directory = repo.municipal_directory = MunicipalDirectoryRepository(repo, settings=settings)
+    if municipal_examples:
+        council_sessions.seed_default_council_session(settings.tenant_id)
+        municipal_directory.seed_default_directory(settings.tenant_id)
     from .organigram_engine import MunicipalOrganigramEngine, register_organigram_routes
-    organigram = repo.organigram = MunicipalOrganigramEngine(municipal_directory)
+    organigram = repo.organigram = MunicipalOrganigramEngine(municipal_directory, mandat_demo=mandat_demo)
     from .workflow_engine import WorkflowEngineRepository
     from .workflow_routes import register_workflow_routes
     workflow_engine = repo.workflow_engine = WorkflowEngineRepository(repo)
@@ -337,10 +346,14 @@ def create_app(settings: Settings | None = None):
     extractor = make_extractor(settings)
     tenant = settings.tenant_id
     if settings.fixture_mode:
-        seed(repo, tenant)
+        seed(repo, tenant, mandat_demo=mandat_demo)
+        if mandat_demo:
+            seed_mandat_demo_action(repo, tenant)
         commissions.backfill_tenant(tenant)
         for source in repo.list_sources(tenant):
-            if source["external_id"] == "next-mail-v1@demo.invalid":
+            if source["external_id"] in (
+                "next-mail-v1@demo.invalid", "chantier-alizes-suivi@ville-plougastel.bzh", MANDAT_DEMO_NEXT_MAIL
+            ):
                 extract_source(repo, tenant, source["id"], extractor)
 
     @asynccontextmanager
@@ -367,10 +380,28 @@ def create_app(settings: Settings | None = None):
 
     @app.middleware("http")
     async def boundary(request: Request, call_next):
+        path = request.url.path.rstrip("/")
+        demo_only_paths = ("/api/v1/connectors", "/api/v1/validation", "/api/v1/public")
+        if settings.mode == "public_demo" and (
+            any(path == prefix or path.startswith(prefix + "/") for prefix in demo_only_paths)
+            or (path.startswith("/api/v1/workflows/") and request.method not in {"GET", "HEAD"})
+            or (mandat_demo and path.startswith("/api/v1/") and request.method not in {"GET", "HEAD", "OPTIONS"})
+            or (path.startswith("/api/v1/workflows/") and path.endswith(("/proof-bundle", "/export-pdf")))
+            or (
+                mandat_demo and path.startswith("/api/v1/council-sessions/")
+                and path.endswith(("/dossier-elus.pdf", "/deliberations-summary"))
+            )
+        ):
+            return JSONResponse({"error": {"code": "public_demo_restricted",
+                                           "message": "La démonstration présente des circuits fictifs."}}, status_code=403)
         telegram_webhook = request.method == "POST" and request.url.path == "/api/v1/integrations/telegram/webhook"
-        if telegram_webhook and not settings.auth_required:
-            return JSONResponse({"error": {"code": "forbidden", "message": "La démonstration refuse les connexions externes."}}, status_code=403)
-        if request.method in {"POST", "PATCH", "PUT", "DELETE"} and not telegram_webhook:
+        connector_webhook = request.method == "POST" and request.url.path in {
+            "/api/v1/connectors/parapheur/webhook",
+            "/api/v1/connectors/grist/webhook",
+        }
+        if (telegram_webhook or connector_webhook) and (not settings.auth_required or settings.mode == "public_demo"):
+            return JSONResponse({"error": {"code": "forbidden", "message": "Webhooks désactivés en démonstration publique."}}, status_code=403)
+        if request.method in {"POST", "PATCH", "PUT", "DELETE"} and not telegram_webhook and not connector_webhook:
             origin = request.headers.get("origin")
             expected = settings.public_origin.rstrip("/") if settings.mode != "demo" else f"{request.url.scheme}://{request.url.netloc}"
             if request.headers.get("X-Requested-With") != "Travaux" or (origin and origin != expected) or request.headers.get("sec-fetch-site") == "cross-site":
@@ -382,11 +413,13 @@ def create_app(settings: Settings | None = None):
                 return JSONResponse({"error": {"code": "public_demo_restricted", "message": "Démonstration publique : utilisez uniquement les courriels fictifs proposés. L'import de fichiers et les connexions externes sont désactivés."}}, status_code=403)
         response = await call_next(request)
         response.headers.update({
-            "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+            "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
             "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
-            "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+            "Permissions-Policy": "camera=(), microphone=(self), geolocation=()",
             "Cache-Control": "public, max-age=31536000, immutable" if request.url.path.startswith("/native/assets/") else "no-cache" if request.url.path.startswith(("/native/", "/web/")) else "no-store",
         })
+        if settings.mode != "demo":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
         if response.headers.get("content-disposition", "").lower().startswith("attachment"):
             response.headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
         elif request.url.path.startswith("/api/v1/documents/") and request.url.path.endswith("/preview") and response.status_code == 200 and response.headers.get("content-type", "").startswith("application/pdf"):
@@ -408,6 +441,13 @@ def create_app(settings: Settings | None = None):
         if permission is None:
             raise DomainError("forbidden", "Cette ressource n'est pas autorisée dans cet espace.")
         governance.require_authorized(current, *permission)
+        path = request.url.path.rstrip("/")
+        if settings.auth_required and path.startswith("/api/v1/workflows/"):
+            raise DomainError("forbidden", "Les circuits MayorFlow sont réservés à la recette locale.")
+        if settings.auth_required and path == "/api/v1/organizations/current/sovereign-export":
+            raise DomainError("forbidden", "L’export transversal est réservé à la recette locale.")
+        if settings.auth_required and path.startswith("/api/v1/audit/") and governance.current_role(current) != "admin":
+            raise DomainError("forbidden", "Le journal transversal est réservé aux administrateurs.")
         scope = access_scope(repo, current)
         write = permission[1] in {"write", "flags"}
         guards = {"project_id": "project", "page_id": "page", "candidate_id": "candidate", "summary_id": "summary", "source_id": "source"}
@@ -430,10 +470,12 @@ def create_app(settings: Settings | None = None):
                 raise DomainError("forbidden", "Le module Urbanisme & PLU est désactivé pour cette collectivité.")
             if req_path.startswith("/api/v1/projects") and ("port-inspections" in req_path) and not repo_mod.is_module_enabled(tenant, "ports_littoral"):
                 raise DomainError("forbidden", "Le module Ports & Littoral est désactivé pour cette collectivité.")
-            if req_path.startswith("/api/v1/social") and not repo_mod.is_module_enabled(tenant, "enfance_ccas"):
+            if (req_path.startswith("/api/v1/social") or "social-aid" in req_path) and not repo_mod.is_module_enabled(tenant, "enfance_ccas"):
                 raise DomainError("forbidden", "Le module Enfance & CCAS est désactivé pour cette collectivité.")
-            if req_path.startswith("/api/v1/finance") and not repo_mod.is_module_enabled(tenant, "finances_m57"):
+            if (req_path.startswith("/api/v1/finance") or "/budget" in req_path or "/transmissions/finance" in req_path) and not repo_mod.is_module_enabled(tenant, "finances_m57"):
                 raise DomainError("forbidden", "Le module Finances M57 est désactivé pour cette collectivité.")
+            if ("/field-reports" in req_path or "/terrain" in req_path) and not repo_mod.is_module_enabled(tenant, "travaux_terrain"):
+                raise DomainError("forbidden", "Le module Suivi Terrain est désactivé pour cette collectivité.")
             if (req_path.startswith("/api/v1/sessions") or req_path.startswith("/api/v1/instances") or req_path.startswith("/api/v1/council-sessions")) and not repo_mod.is_module_enabled(tenant, "conseil_seances"):
                 raise DomainError("forbidden", "Le module Séances du Conseil est désactivé pour cette collectivité.")
             if req_path.startswith("/api/v1/mailbox") and not repo_mod.is_module_enabled(tenant, "messagerie_eml"):
@@ -452,6 +494,12 @@ def create_app(settings: Settings | None = None):
         register_signature_workflow(app, repo, tenant, actor, app.state.documents)
     from .governance import register_governance_routes
     app.state.governance = register_governance_routes(app, repo, tenant, actor, settings)
+    if mandat_demo:
+        with repo._transaction() as db:
+            db.execute(
+                "UPDATE organization_profiles SET name=?, service=? WHERE tenant_id=?",
+                (MANDAT_DEMO_COMMUNE, "Commune fictive de démonstration", tenant),
+            )
     if settings.test_organization_self_join:
         with repo._transaction() as db:
             db.execute("UPDATE organization_profiles SET name='Mairie test',service='Présentation · données fictives' WHERE tenant_id=?", (tenant,))
@@ -462,15 +510,19 @@ def create_app(settings: Settings | None = None):
     from .identity_routes import register_member_routes
     register_member_routes(app, repo, tenant, actor, settings, members=identities, governance=app.state.governance)
     register_commission_routes(app, repo, tenant, actor, settings, commissions=commissions, governance=app.state.governance)
-    register_municipal_directory_routes(app, repo, tenant, actor, municipal_directory)
+    register_municipal_directory_routes(app, repo, tenant, actor, municipal_directory, settings=settings, sessions=sessions)
     register_organigram_routes(app, repo, tenant, actor, organigram)
-    register_workflow_routes(app, repo, tenant, actor, workflow_engine)
+    register_workflow_routes(
+        app, repo, tenant, actor, workflow_engine, mandat_demo=mandat_demo, seed_examples=municipal_examples
+    )
     from .intelligence_routes import register_intelligence_routes
     register_intelligence_routes(app, repo, tenant, actor, workflow_engine)
     from .organization_modules import register_organization_modules_routes
-    app.state.organization_modules_repo = register_organization_modules_routes(app, settings.db_path, tenant, actor)
+    app.state.organization_modules_repo = register_organization_modules_routes(
+        app, repo, tenant, actor, mandat_demo=mandat_demo
+    )
     from .connector_routes import register_connector_and_ux_routes
-    app.state.connectors = register_connector_and_ux_routes(app, settings.db_path, tenant, actor)
+    app.state.connectors = register_connector_and_ux_routes(app, settings.db_path, tenant, actor, settings=settings)
 
     def _require_proj_read(pid, cur):
         access_scope(repo, cur).require_project(pid, write=False)
@@ -530,6 +582,8 @@ def create_app(settings: Settings | None = None):
     app.state.document_reviews = register_document_review_routes(app, repo, tenant, actor)
     from .project_properties import register_project_profile_routes
     app.state.project_properties = register_project_profile_routes(app, repo, tenant, actor, settings)
+    from .workbook_import import register_workbook_import
+    register_workbook_import(app, repo, tenant, actor, settings)
     from .field_reports import register_field_report_routes
     app.state.field_reports = register_field_report_routes(app, repo, tenant, actor, settings)
     from .connection_hub import register_connection_routes
@@ -544,6 +598,11 @@ def create_app(settings: Settings | None = None):
     app.state.mail_backfills = register_mail_backfill_routes(app, repo, tenant, actor, settings, hub=app.state.connections)
     from .calendars import register_calendar_routes
     app.state.calendars = register_calendar_routes(app, repo, tenant, actor, settings, hub=app.state.connections)
+    if mandat_demo:
+        seed_mandat_demo_story(
+            repo, settings, calendars=app.state.calendars, documents=app.state.documents,
+            field_reports=app.state.field_reports,
+        )
     from .conversations import register_conversation_routes
     app.state.conversations = register_conversation_routes(app, repo, tenant, actor, settings, calendars=app.state.calendars)
     from .telegram_routes import register_telegram_routes
@@ -638,11 +697,16 @@ def create_app(settings: Settings | None = None):
             provider = app.state.connections.mail_status(current)
             if provider["status"] != "not_connected":
                 exchange.update(status=provider["status"], detail="Serveur vérifié et dossiers sélectionnés ; lancez l’import des courriels." if provider["status"] == "ready" else "Courriels importés en lecture seule. Aucun envoi de message n’est activé.", last_mail_sync_at=provider.get("last_successful_mail_sync_at"))
+        llm_status, llm_detail = {
+            "demo": ("demo", "Aucune donnée envoyée à un tiers."),
+            "off": ("disabled", "Les sources peuvent être vérifiées manuellement."),
+            "mistral": ("configured", "Endpoint autorisé par configuration serveur. Contrats et localisation à valider avant données réelles."),
+        }[settings.llm]
         return {
             "native_editor": {"status": "ready" if native_ready else "unavailable", "name": "AFFiNE BlockSuite intégré", "detail": "Pages, blocs, bases avec vues tableau et cartes, enregistrés dans cet espace. Les relations avancées, images et collaboration simultanée ne sont pas activées." if native_ready else "Le module de pages doit être construit avant l'ouverture des dossiers."},
             "appflowy": native,
             "exchange": exchange,
-            "llm": {"status": "demo" if settings.llm == "demo" else "configured", "name": extractor.name, "detail": "Aucune donnée envoyée à un tiers." if settings.llm == "demo" else "Endpoint autorisé par configuration serveur. Contrats et localisation à valider avant données réelles."},
+            "llm": {"status": llm_status, "name": extractor.name, "detail": llm_detail},
             "storage": {"status": "local", "name": "Mémoire locale persistante", "detail": "SQLite transactionnel, pilote sur un seul hôte."},
         }
 
@@ -714,6 +778,8 @@ def create_app(settings: Settings | None = None):
         commissions_list = []
         for comm in app.state.commissions.list_commissions(tenant):
             caps = scope.commission_capabilities(comm["id"])
+            if mandat_demo:
+                caps = {**caps, "can_edit": False, "can_submit_for_review": False}
             commissions_list.append(
                 {
                     **comm,
@@ -724,22 +790,36 @@ def create_app(settings: Settings | None = None):
                     "role": caps["role"],
                 }
             )
+        permissions = current["permissions"]
+        if mandat_demo:
+            permissions = {
+                resource: {action: allowed and action == "read" for action, allowed in actions.items()}
+                for resource, actions in permissions.items()
+            }
         return {
             "demo": settings.fixture_mode,
             "role": current["role"],
-            "permissions": current["permissions"],
+            "permissions": permissions,
             "access": {
                 "auth_required": settings.auth_required,
                 "shared_demo": settings.mode == "public_demo",
                 "mail_import": settings.mode != "public_demo" and scope.all_projects,
                 "signature_workflow": settings.signature_workflow_enabled,
+                "mayorflow_available": not settings.auth_required,
+                "mayorflow_execution": settings.mode == "demo",
+                "sovereign_export": settings.mode == "demo",
+                "workbook_import": settings.auth_required and settings.auth_mode == "oidc"
+                and not settings.test_organization_self_join and current["role"] == "admin",
+                **({"signature_simulation": True} if settings.mode == "demo" else {}),
                 **({"project_create": scope.all_projects} if scope.restricted else {}),
+                **({"project_create": False} if mandat_demo else {}),
             },
             "workspace": {
-                "name": "Travaux · Démonstration" if settings.mode != "pilot" else "Travaux",
+                "name": MANDAT_DEMO_COMMUNE if mandat_demo else ("Travaux · Démonstration" if settings.mode != "pilot" else "Travaux"),
                 "subtitle": "Données entièrement fictives" if settings.mode != "pilot" else "Espace institutionnel",
             },
             "commissions": commissions_list,
+            **({"demo_profiles": app.state.organigram.demo_profiles(tenant)} if mandat_demo else {}),
             "capabilities": capabilities(current),
             "stats": {
                 "projects": len(projects),
@@ -760,6 +840,9 @@ def create_app(settings: Settings | None = None):
         results = []
         scope = access_scope(repo, current, commission_id=commission_id)
         clause, args = scope.project_clause("id")
+        if mandat_demo and commission_id:
+            # A demo view filter, independent of private commission grants.
+            clause, args = f"({clause}) AND commission_id=?", [*args, commission_id]
         with repo._lock:
             permitted_projects = [
                 dict(row)
@@ -773,6 +856,8 @@ def create_app(settings: Settings | None = None):
             events = repo.list_events(tenant, project["id"])
             properties = app.state.project_properties.get(tenant, project["id"], current)
             caps = scope.project_capabilities(project["id"])
+            if mandat_demo:
+                caps = {**caps, "can_edit": False, "can_submit_for_review": False}
             results.append(
                 {
                     **project,
@@ -813,6 +898,8 @@ def create_app(settings: Settings | None = None):
         facts = [decorate_candidate(c, current) for c in memory["facts"]]
         properties = app.state.project_properties.get(tenant, project_id, current)
         caps = scope.project_capabilities(project_id)
+        if mandat_demo:
+            caps = {**caps, "can_edit": False, "can_submit_for_review": False}
         return {
             **memory["project"],
             **memory,
@@ -940,7 +1027,7 @@ def create_app(settings: Settings | None = None):
     def next_mail(current=Depends(actor)):
         if not settings.fixture_mode:
             raise DomainError("not_found", "Fonction réservée à la démonstration.")
-        source = add_next_mail(repo, tenant)
+        source = add_next_mail(repo, tenant, mandat_demo=mandat_demo)
         job_id = queue.enqueue(tenant, "extract", {"source_id": source["id"]}, source["id"])
         process_one(queue, repo, extractor)
         return {"source": source, "job_id": job_id, "status": "imported"}
@@ -1012,10 +1099,20 @@ def create_app(settings: Settings | None = None):
     packaged_web = Path(__file__).resolve().parent / "web"
     web = packaged_web if packaged_web.is_dir() else Path(__file__).resolve().parents[2] / "web"
     if web.exists():
+        mimetypes.add_type("image/webp", ".webp")
         app.mount("/web", StaticFiles(directory=web), name="web")
+        presentation = web / "presentation.html"
+        has_mandat_presentation = mandat_demo and presentation.is_file()
         @app.get("/")
         def index():
+            if has_mandat_presentation:
+                return FileResponse(presentation)
             return FileResponse(web / "connexion.html")
+        if has_mandat_presentation:
+            @app.get("/fonctionnalites")
+            @app.get("/fonctionnalites.html")
+            def presentation_entry():
+                return FileResponse(presentation)
         @app.get("/connexion.html")
         def connection_entry():
             return FileResponse(web / "connexion.html")

@@ -55,26 +55,26 @@ export function MunicipalJoinSasModal({ isOpen, onClose, onSuccess }: MunicipalJ
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-100 space-y-5">
+    <div className="fixed inset-0 bg-[#171614]/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
+      <div className="bg-[#FCFBF8] rounded-[6px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] max-w-md w-full p-6 border border-[#DDD7CB] space-y-5 text-[#171614]">
         {/* Header */}
-        <div className="flex items-start justify-between border-b pb-4">
+        <div className="flex items-start justify-between border-b border-[#DDD7CB] pb-4">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-blue-50 text-blue-700 rounded-xl">
-              <Building2 className="w-6 h-6" />
+            <div className="p-2 bg-[#ECE7DC] text-[#16379E] rounded-[2px] border border-[#DDD7CB]">
+              <Building2 className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-slate-900">
+              <h2 className="text-base font-serif font-medium text-[#171614]">
                 Sas d'Enrôlement Municipal
               </h2>
-              <p className="text-xs text-slate-500">
-                Ville de Plougastel-Daoulas · Espace Sécurisé
+              <p className="text-xs text-[#706B62]">
+                Ville de Keravel-sur-Rive · Espace Sécurisé
               </p>
             </div>
           </div>
           <button 
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 font-bold p-1 rounded"
+            className="text-[#706B62] hover:text-[#171614] font-medium p-1 rounded-[2px]"
           >
             ✕
           </button>
@@ -82,95 +82,95 @@ export function MunicipalJoinSasModal({ isOpen, onClose, onSuccess }: MunicipalJ
 
         {success ? (
           <div className="space-y-4 py-3 text-center">
-            <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-7 h-7" />
+            <div className="w-10 h-10 bg-[#FCFBF8] border border-[#DDD7CB] text-[#1E5A3B] rounded-[2px] flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-6 h-6" />
             </div>
             <div className="space-y-1">
-              <h3 className="font-bold text-slate-900 text-base">Demande transmise avec succès</h3>
-              <p className="text-xs text-slate-600">
+              <h3 className="font-serif font-medium text-[#171614] text-base">Demande transmise avec succès</h3>
+              <p className="text-xs text-[#4D4942]">
                 Votre demande a été placée dans la file d'attente de la Direction Générale des Services (DGS). Vous recevrez confirmation de votre habilitation et commission d'affectation dès validation.
               </p>
             </div>
-            <div className="p-3 bg-blue-50 rounded-lg text-xs text-blue-800 text-left flex items-start gap-2">
-              <ShieldCheck className="w-4 h-4 flex-shrink-0 text-blue-600 mt-0.5" />
+            <div className="p-3 bg-[#FFFFFF] border border-[#DDD7CB] rounded-[2px] text-xs text-[#171614] text-left flex items-start gap-2">
+              <ShieldCheck className="w-4 h-4 flex-shrink-0 text-[#16379E] mt-0.5" />
               <span>
                 N'oubliez pas d'enrôler votre application <strong>TOTP 2FA</strong> (FreeOTP ou Google Authenticator) pour sceller vos futures connexions.
               </span>
             </div>
-            <Button onClick={onClose} className="w-full">
+            <Button onClick={onClose} className="w-full bg-[#171614] hover:bg-[#2B2925] text-[#FCFBF8] rounded-[4px]">
               Fermer le Sas
             </Button>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4 text-sm">
+          <form onSubmit={handleSubmit} className="space-y-4 text-xs">
             {error && (
-              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg flex items-center gap-2 text-xs">
+              <div className="p-3 bg-[#FCFBF8] border border-[#A62A22] text-[#A62A22] rounded-[2px] flex items-center gap-2 text-xs">
                 <AlertCircle className="w-4 h-4 flex-shrink-0" />
                 <span>{error}</span>
               </div>
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-[11px] font-mono uppercase text-[#706B62] mb-1">
                 Code Confidentiel Municipal d'Adhésion :
               </label>
               <div className="relative">
-                <KeyRound className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                <KeyRound className="w-4 h-4 absolute left-3 top-2.5 text-[#706B62]" />
                 <input
                   type="text"
                   required
                   value={code}
                   onChange={e => setCode(e.target.value)}
-                  placeholder="ex: PLOUGASTEL-2026"
-                  className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 font-mono tracking-wider uppercase font-bold text-slate-900 bg-white"
+                  placeholder="ex: KERAVEL-EXEMPLE"
+                  className="w-full pl-9 pr-3 py-2 text-xs border border-[#DDD7CB] rounded-[2px] font-mono tracking-wider uppercase font-semibold text-[#171614] bg-[#FFFFFF] focus:outline-none focus:border-[#171614]"
                 />
               </div>
-              <p className="text-[11px] text-slate-500 mt-1">
+              <p className="text-[10px] text-[#706B62] mt-1">
                 Code délivré par la DGS ou le service des Ressources Humaines.
               </p>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Nom :</label>
+                <label className="block text-[11px] font-mono uppercase text-[#706B62] mb-1">Nom :</label>
                 <input
                   type="text"
                   required
                   value={nom}
                   onChange={e => setNom(e.target.value)}
                   placeholder="ex: DUPONT"
-                  className="w-full p-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 uppercase text-slate-900 bg-white font-medium"
+                  className="w-full p-2 text-xs border border-[#DDD7CB] rounded-[2px] uppercase text-[#171614] bg-[#FFFFFF] font-medium focus:outline-none focus:border-[#171614]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Prénom :</label>
+                <label className="block text-[11px] font-mono uppercase text-[#706B62] mb-1">Prénom :</label>
                 <input
                   type="text"
                   required
                   value={prenom}
                   onChange={e => setPrenom(e.target.value)}
                   placeholder="ex: Marie"
-                  className="w-full p-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 capitalize text-slate-900 bg-white font-medium"
+                  className="w-full p-2 text-xs border border-[#DDD7CB] rounded-[2px] capitalize text-[#171614] bg-[#FFFFFF] font-medium focus:outline-none focus:border-[#171614]"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Courriel Professionnel (@ville-plougastel.bzh) :
+              <label className="block text-[11px] font-mono uppercase text-[#706B62] mb-1">
+                Courriel Professionnel (@keravel-sur-rive.example.invalid) :
               </label>
               <input
                 type="email"
                 required
                 value={email}
                 onChange={e => setEmail(e.target.value)}
-                placeholder="prenom.nom@ville-plougastel.bzh"
-                className="w-full p-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 text-slate-900 bg-white font-medium"
+                placeholder="prenom.nom@keravel-sur-rive.example.invalid"
+                className="w-full p-2 text-xs border border-[#DDD7CB] rounded-[2px] text-[#171614] bg-[#FFFFFF] font-medium focus:outline-none focus:border-[#171614]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-[11px] font-mono uppercase text-[#706B62] mb-1">
                 Poste ou Mandat Municipal :
               </label>
               <input
@@ -179,28 +179,28 @@ export function MunicipalJoinSasModal({ isOpen, onClose, onSuccess }: MunicipalJ
                 value={poste}
                 onChange={e => setPoste(e.target.value)}
                 placeholder="ex: Instructeur Droit des Sols, Adjoint..."
-                className="w-full p-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 text-slate-900 bg-white font-medium"
+                className="w-full p-2 text-xs border border-[#DDD7CB] rounded-[2px] text-[#171614] bg-[#FFFFFF] font-medium focus:outline-none focus:border-[#171614]"
               />
             </div>
 
-            <div className="p-3 bg-slate-50 border rounded-lg text-xs text-slate-600 flex items-start gap-2">
-              <ShieldCheck className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
+            <div className="p-3 bg-[#FFFFFF] border border-[#DDD7CB] rounded-[2px] text-xs text-[#4D4942] flex items-start gap-2">
+              <ShieldCheck className="w-4 h-4 text-[#1E5A3B] flex-shrink-0 mt-0.5" />
               <span>
                 <strong>Sécurité renforcée :</strong> La validation humaine par la DGS est requise avant tout déblocage d'accès aux dossiers des commissions.
               </span>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t">
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#DDD7CB]">
               <Button 
                 type="button" 
                 variant="outline" 
                 onClick={onClose} 
                 disabled={loading}
-                className="text-slate-700 border-slate-300 hover:bg-slate-100 font-medium"
+                className="text-[#4D4942] border-[#DDD7CB] hover:bg-[#ECE7DC] font-medium rounded-[2px] text-xs"
               >
                 Annuler
               </Button>
-              <Button type="submit" disabled={loading} className="bg-blue-700 hover:bg-blue-800 text-white font-medium shadow-sm">
+              <Button type="submit" disabled={loading} className="bg-[#171614] hover:bg-[#2B2925] text-[#FCFBF8] font-medium rounded-[4px] text-xs shadow-none">
                 {loading ? 'Vérification...' : 'Soumettre ma Demande'}
               </Button>
             </div>

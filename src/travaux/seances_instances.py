@@ -23,6 +23,8 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field
 
 from .domain import DomainError, canonical_json, utc_now
+from .mandat_demo import fictionalize_fixture
+from .project_access import access_scope
 from .repository import Repository
 
 SEANCES_INSTANCES_SCHEMA = """
@@ -247,8 +249,9 @@ class SpecializedRecordCreate(BaseModel):
 
 
 class SeancesInstancesRepository:
-    def __init__(self, repo: Repository):
+    def __init__(self, repo: Repository, *, mandat_demo: bool = False):
         self._repo = repo
+        self.mandat_demo = mandat_demo
         self._ensure_schema()
 
     def _ensure_schema(self) -> None:
@@ -267,7 +270,8 @@ class SeancesInstancesRepository:
             if row and row[0] > 0:
                 return
             now = utc_now()
-            for inst in DEFAULT_SPECIALIZED_INSTANCES:
+            instances = fictionalize_fixture(DEFAULT_SPECIALIZED_INSTANCES) if self.mandat_demo else DEFAULT_SPECIALIZED_INSTANCES
+            for inst in instances:
                 db.execute(
                     """
                     INSERT INTO specialized_instances (
@@ -918,6 +922,25 @@ class SeancesInstancesRepository:
             return records
 
 
+def _resolve_seances_actor_display_name(repo: Repository, tenant_id: str, current: Dict[str, Any]) -> str:
+    actor_id = current.get("actor_id", "")
+    with repo._lock:
+        db = repo._db
+        row = db.execute(
+            "SELECT display_name FROM identity_members WHERE tenant_id = ? AND actor_id = ?",
+            (tenant_id, actor_id),
+        ).fetchone()
+        if row and row["display_name"]:
+            return row["display_name"]
+    return current.get("display_name") or actor_id or "Président de séance"
+
+
+def _check_seances_write_permission(repo: Repository, current: Dict[str, Any], commission_id: Optional[str] = None) -> None:
+    scope = access_scope(repo, current)
+    if not commission_id or not scope.commission_capabilities(commission_id).get("can_edit"):
+        raise DomainError("forbidden", "Écriture réservée aux membres habilités de cette commission.")
+
+
 def setup_seances_instances_routes(
     app,
     repo: Repository,
@@ -936,12 +959,18 @@ def setup_seances_instances_routes(
         status: Optional[str] = None,
         current=Depends(actor_dep),
     ):
+        scope = access_scope(repo, current)
+        if commission_id and not scope.commission_capabilities(commission_id).get("can_read"):
+            raise DomainError("forbidden", "Accès réservé aux membres habilités de cette commission.")
         sessions = seances_repo.list_sessions(
             settings.tenant_id,
             commission_id=commission_id,
             session_type=session_type,
             status=status,
         )
+        allowed = {cid for cid in {item["commission_id"] for item in sessions}
+                   if scope.commission_capabilities(cid).get("can_read")}
+        sessions = [item for item in sessions if item["commission_id"] in allowed]
         return {"items": sessions, "total": len(sessions)}
 
     @app.post("/api/v1/sessions")
@@ -949,6 +978,7 @@ def setup_seances_instances_routes(
         body: CommissionSessionCreate,
         current=Depends(actor_dep),
     ):
+        _check_seances_write_permission(repo, current, body.commission_id)
         return seances_repo.create_session(
             settings.tenant_id,
             commission_id=body.commission_id,
@@ -966,10 +996,16 @@ def setup_seances_instances_routes(
         session = seances_repo.get_session(settings.tenant_id, session_id)
         if not session:
             raise HTTPException(status_code=404, detail="Séance introuvable")
+        cid = session["commission_id"]
+        if not access_scope(repo, current).commission_capabilities(cid).get("can_read"):
+            raise DomainError("forbidden", "Accès réservé aux membres habilités de cette commission.")
         return session
 
     @app.patch("/api/v1/sessions/{session_id}/status")
     def update_session_status_route(session_id: str, new_status: str, current=Depends(actor_dep)):
+        session = seances_repo.get_session(settings.tenant_id, session_id)
+        comm_id = session.get("commission_id") if session else None
+        _check_seances_write_permission(repo, current, comm_id)
         return seances_repo.update_session_status(settings.tenant_id, session_id, new_status)
 
     @app.post("/api/v1/sessions/{session_id}/agenda")
@@ -978,6 +1014,9 @@ def setup_seances_instances_routes(
         body: AgendaItemCreate,
         current=Depends(actor_dep),
     ):
+        session = seances_repo.get_session(settings.tenant_id, session_id)
+        comm_id = session.get("commission_id") if session else None
+        _check_seances_write_permission(repo, current, comm_id)
         if body.project_id:
             require_project_read(body.project_id, current)
         return seances_repo.add_agenda_item(
@@ -996,6 +1035,10 @@ def setup_seances_instances_routes(
         body: AgendaItemReorder,
         current=Depends(actor_dep),
     ):
+        session = seances_repo.get_session(settings.tenant_id, session_id)
+        if not session:
+            raise HTTPException(status_code=404, detail="Séance introuvable")
+        _check_seances_write_permission(repo, current, session["commission_id"])
         return seances_repo.reorder_agenda_items(
             settings.tenant_id,
             session_id=session_id,
@@ -1009,6 +1052,9 @@ def setup_seances_instances_routes(
         body: VoteRecordRequest,
         current=Depends(actor_dep),
     ):
+        session = seances_repo.get_session(settings.tenant_id, session_id)
+        comm_id = session.get("commission_id") if session else None
+        _check_seances_write_permission(repo, current, comm_id)
         return seances_repo.record_item_vote(
             settings.tenant_id,
             session_id=session_id,
@@ -1026,6 +1072,9 @@ def setup_seances_instances_routes(
         body: SessionAttendanceUpdate,
         current=Depends(actor_dep),
     ):
+        session = seances_repo.get_session(settings.tenant_id, session_id)
+        comm_id = session.get("commission_id") if session else None
+        _check_seances_write_permission(repo, current, comm_id)
         attendances = [att.model_dump() for att in body.attendances]
         return seances_repo.update_attendance(
             settings.tenant_id,
@@ -1039,21 +1088,41 @@ def setup_seances_instances_routes(
         body: SessionCloseRequest,
         current=Depends(actor_dep),
     ):
+        session = seances_repo.get_session(settings.tenant_id, session_id)
+        comm_id = session.get("commission_id") if session else None
+        _check_seances_write_permission(repo, current, comm_id)
+        closed_by = _resolve_seances_actor_display_name(repo, settings.tenant_id, current)
         return seances_repo.close_session(
             settings.tenant_id,
             session_id=session_id,
-            closed_by=body.closed_by,
+            closed_by=closed_by,
             force_quorum=body.force_quorum,
         )
 
+    def instance_allowed(scope, instance, capability):
+        if not scope.restricted:
+            return True
+        cid = instance.get("config", {}).get("commission_id")
+        if not cid and instance["id"] in {"cao", "ccid"}:
+            cid = "commission-1"
+        return bool(cid and scope.commission_capabilities(cid).get(capability))
+
+    def require_instance(instance_id, current, capability):
+        instance = seances_repo.get_specialized_instance(settings.tenant_id, instance_id)
+        if not instance_allowed(access_scope(repo, current), instance, capability):
+            raise DomainError("forbidden", "Accès réservé aux membres habilités de cette instance.")
+        return instance
+
     @app.get("/api/v1/instances/specialized")
     def list_specialized_instances_route(current=Depends(actor_dep)):
-        items = seances_repo.list_specialized_instances(settings.tenant_id)
+        scope = access_scope(repo, current)
+        items = [i for i in seances_repo.list_specialized_instances(settings.tenant_id)
+                 if instance_allowed(scope, i, "can_read")]
         return {"items": items, "total": len(items)}
 
     @app.get("/api/v1/instances/specialized/{instance_id}")
     def get_specialized_instance_route(instance_id: str, current=Depends(actor_dep)):
-        return seances_repo.get_specialized_instance(settings.tenant_id, instance_id)
+        return require_instance(instance_id, current, "can_read")
 
     @app.get("/api/v1/instances/specialized/{instance_id}/records")
     def list_instance_records_route(
@@ -1061,6 +1130,7 @@ def setup_seances_instances_routes(
         record_type: Optional[str] = None,
         current=Depends(actor_dep),
     ):
+        require_instance(instance_id, current, "can_read")
         items = seances_repo.list_specialized_records(
             settings.tenant_id,
             instance_id=instance_id,
@@ -1074,6 +1144,7 @@ def setup_seances_instances_routes(
         body: SpecializedRecordCreate,
         current=Depends(actor_dep),
     ):
+        require_instance(instance_id, current, "can_edit")
         return seances_repo.create_specialized_record(
             settings.tenant_id,
             instance_id=instance_id,
@@ -1094,5 +1165,9 @@ def setup_seances_instances_routes(
             instance_id=None,
             record_type=record_type,
         )
+        scope = access_scope(repo, current)
+        allowed = {i["id"] for i in seances_repo.list_specialized_instances(settings.tenant_id)
+                   if instance_allowed(scope, i, "can_read")}
+        items = [item for item in items if item["instance_id"] in allowed]
         return {"items": items, "total": len(items)}
 

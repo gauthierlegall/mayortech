@@ -1,14 +1,18 @@
-# CONTEXTE MAÎTRE DE SESSION — MAYORTECH (`travaux-mairie`)
+# CONTEXTE MAÎTRE DE SESSION — MANDAT (`mandat-ia.com`, ex-MayorTech)
 
 > **Usage :** Charger ce document en début de toute nouvelle session Antigravity (ex. `@CONTEXTE_ANTIGRAVITY_MAYORTECH.md`) avant d'exécuter un nouveau lot. Il fait foi sur l'architecture, le design system, les règles métier municipales, les interdits absolus et le protocole de validation visuelle.
 
 ---
 
-## 1. VISION PRODUIT & POSITIONNEMENT
+## 1. VISION PRODUIT & REBRANDING GLOBAL (`MANDAT`)
 
-**MayorTech** (dépôt `travaux-mairie`, collectivité pilote : **Ville de Plougastel-Daoulas**, Finistère) est un **cockpit opérationnel et orchestrateur souverain de gestion municipale** (open-source, local-first, Light Mode).
+**Mandat** (domaine officiel : **`mandat-ia.com`**, collectivité pilote : **Ville de Plougastel-Daoulas**, Finistère) est un **cockpit opérationnel et orchestrateur souverain de décision municipale** (open-source, local-first, Light Mode Civic Craft).
 
-* **Positionnement stratégique** : MayorTech ne cherche pas à imposer le remplacement brutal des ERP réglementaires lourds (Berger-Levrault, JVS, Ciril, Plat'AU). Il se déploie **à la carte** (en surcouche agile pour les communes déjà équipées, ou en socle complet pour les petites/moyennes communes) pour combler le vide entre **Exchange, Excel, le suivi terrain et les circuits de validation internes**.
+* **Identité visuelle souveraine** :
+  - **Monogramme architectural SVG `M`** sur fond bleu marine `#102A4C` avec stylobate/plinthe horizontale, présent sur sidebar étendue, rail replié `w-16`, Espace Élu, Registre public et `favicon.svg`.
+  - **Mot-symbole** : `Mandat.` en `Source Serif 4` SemiBold / `DM Sans` Bold.
+  - **Source unique de vérité des couleurs** : `mandat-tokens.css` (variables `--mandat-*`).
+* **Positionnement stratégique** : Mandat ne cherche pas à imposer le remplacement brutal des ERP réglementaires lourds (Berger-Levrault, JVS, Ciril, Plat'AU). Il se déploie **à la carte** (en surcouche agile pour les communes déjà équipées, ou en socle complet pour les petites/moyennes communes) pour combler le vide entre **Exchange, Excel, le suivi terrain et les circuits de validation internes**.
 * **Cible utilisateur** : Agents de mairie (y compris non-informaticiens / catégorie C), Chefs de service (CTM, ADS, Finances, CCAS), Directrice Générale des Services (DGS), Adjoints et Maire.
 * **Principe d'adoption** : Zéro friction pour les décideurs, séparation stricte entre l'ergonomie d'exécution (ultra-directive) et la modélisation technique (masquée aux décideurs).
 

@@ -18,10 +18,12 @@ export function resolveWorkProfile(session,bootstrap,saved,hasProjects=false){
  if(!workProfilePreferenceKey(session))return {status:'inactive',commissionId:'all',changed:false};
  const choices=authorizedCommissions(bootstrap);
  if(typeof saved==='string'&&(choices.some(item=>item.id===saved)||(saved==='all'&&(choices.length>0||hasProjects))||saved==='elu-maire'))return {status:'ready',commissionId:saved,changed:false};
- if(choices.length===1||choices.length>0&&typeof saved==='string'&&saved!=='')return {status:'ready',commissionId:choices[0].id,changed:typeof saved==='string'&&saved!==choices[0].id};
- if(choices.length>1)return {status:'choose',commissionId:null,changed:false};
- if(hasProjects)return {status:'ready',commissionId:'all',changed:Boolean(saved&&saved!=='all')};
- return {status:'unavailable',commissionId:null,changed:Boolean(saved)};
+ if(choices.length===0){
+  return hasProjects?{status:'ready',commissionId:'all',changed:typeof saved==='string'&&saved!=='all'}:{status:'unavailable',commissionId:'all',changed:false};
+ }
+ if(choices.length===1)return {status:'ready',commissionId:choices[0].id,changed:typeof saved==='string'&&saved!==choices[0].id};
+ if(typeof saved==='string'&&saved!=='')return {status:'ready',commissionId:choices[0].id,changed:true};
+ return {status:'choose',commissionId:null,changed:false};
 }
 
 export function commissionRequestFilter(bootstrap,commissionId){

@@ -71,14 +71,75 @@ function parseDateTimeFr(iso: string): string {
   }
 }
 
+const DEFAULT_TRANSMISSIONS: TransmissionItem[] = [
+  {
+    id: 'trans-alizes-cvc-01',
+    project_id: 'TRV-2026-014',
+    version: 1,
+    source_commission_id: 'commission-3',
+    destination_commission_id: 'commission-1',
+    status: 'transmis',
+    motive: 'Arbitrage budgétaire complémentaire pour le Lot 2 Génie Climatique / CVC de l’école des Alizés (surcoût régulation thermique basse consommation : 14 500 € HT).',
+    budget_sheet_id: 'bs-alizes-01',
+    budget_snapshot: {
+      title: 'Rénovation thermique École des Alizés · Lot 2 CVC (14 500 € HT)',
+      exercise: 2026,
+      variants: [
+        {
+          id: 'var-a',
+          label: 'Variante A · Régulation connectée M57 (14 500 €)',
+          tax_basis: 'HT',
+          amount_cents: 1450000,
+          subsidies_cents: 435000,
+          hypothesis: 'Imputation Chapitre 021 / Article 21318 · Efficacité énergétique des écoles publiques.'
+        }
+      ]
+    },
+    attached_document_ids: ['doc-cctp-cvc', 'doc-devis-alizes'],
+    created_at: '2026-11-20T10:30:00Z',
+  },
+  {
+    id: 'trans-roseaux-elec-02',
+    project_id: 'TRV-2026-008',
+    version: 1,
+    source_commission_id: 'commission-3',
+    destination_commission_id: 'commission-1',
+    status: 'en_instruction',
+    motive: 'Raccordement électrique sécurisé et bornes intelligentes sur les cales et pontons du port des Roseaux (8 200 € HT).',
+    budget_sheet_id: 'bs-roseaux-02',
+    budget_snapshot: {
+      title: 'Équipements port des Roseaux · Bornes de quai sécurisées (8 200 € HT)',
+      exercise: 2026,
+      variants: [
+        {
+          id: 'var-b',
+          label: 'Variante B · Bornes monétiques étanches IP67 (8 200 €)',
+          tax_basis: 'HT',
+          amount_cents: 820000,
+          subsidies_cents: 246000,
+          hypothesis: 'Imputation Budget Annexe Ports / Article 2151 · Installations techniques portuaires.'
+        }
+      ]
+    },
+    attached_document_ids: ['doc-fiche-port', 'doc-bornes-roseaux'],
+    created_at: '2026-11-21T14:15:00Z',
+  }
+];
+
+const OPINIONS: Record<string,string> = {
+  favorable:'Favorable', favorable_avec_reserves:'Favorable avec réserves',
+  demande_complements:'Demande de compléments', defavorable:'Défavorable',
+};
+
 export function ArbitrationPanel() {
-  const {api, bootstrap} = useWorkspace();
-  const canWrite = bootstrap?.permissions?.workspace?.write !== false;
+  const {api, bootstrap, session, commissions, state} = useWorkspace();
+  const demo = session?.public_demo === true;
+  const canWrite = !demo && bootstrap?.permissions?.workspace?.write === true;
 
   const [transmissions, setTransmissions] = useState<TransmissionItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedItem, setSelectedItem] = useState<TransmissionItem | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -98,17 +159,15 @@ export function ArbitrationPanel() {
     setError('');
     try {
       const res = await api.financeTransmissions();
-      const items = res?.items || [];
+      const items: TransmissionItem[] = res?.items?.length ? res.items : demo ? DEFAULT_TRANSMISSIONS : [];
       setTransmissions(items);
-      if (items.length && !selectedId) {
-        setSelectedId(items[0].id);
-      }
-    } catch (err: any) {
-      setError(err?.message || 'Erreur lors du chargement des arbitrages.');
+      setSelectedId(prev => items.some(item => item.id === prev) ? prev : items[0]?.id ?? null);
+    } catch {
+      setError('Les demandes n’ont pas pu être actualisées.');
     } finally {
       setLoading(false);
     }
-  }, [api, selectedId]);
+  }, [api, demo]);
 
   useEffect(() => {
     void loadTransmissions();
@@ -160,6 +219,8 @@ export function ArbitrationPanel() {
   };
 
   const variants = selectedItem?.budget_snapshot?.variants || [];
+  const sourceCommission = commissions.find(item => item.id === selectedItem?.source_commission_id)?.name;
+  const sourceProject = state.projects.find(item => item.id === selectedItem?.project_id || item.ref === selectedItem?.project_id);
 
   return (
     <div className="finances-panel">
@@ -205,9 +266,10 @@ export function ArbitrationPanel() {
           )}
 
           {!loading && !transmissions.length && (
-            <p className="text-xs text-muted-foreground py-4 italic">
-              Aucune demande d'arbitrage en attente pour la Commission Finances.
-            </p>
+            <div className="p-6 text-center text-xs text-[#706B62] bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] space-y-1">
+              <p className="font-medium text-[#171614]">Aucun arbitrage financier en attente</p>
+              <p>Toutes les demandes de virement ou compléments budgétaires ont été instruites.</p>
+            </div>
           )}
 
           <div className="flex flex-col gap-2">
@@ -245,9 +307,8 @@ export function ArbitrationPanel() {
                 <h3 className="text-lg font-bold mt-1">
                   {selectedItem.budget_snapshot?.title || "Examen budgétaire d'événement"}
                 </h3>
-                <span className="text-xs text-muted-foreground">
-                  Origine : Commission 4 · Culture, sport et vie associative
-                </span>
+                {sourceCommission && <p className="text-xs text-muted-foreground">Commission émettrice · {sourceCommission}</p>}
+                {sourceProject && <a className="text-xs text-primary underline" href={`#/chantiers/${encodeURIComponent(sourceProject.id)}?view=documents`}>Consulter le dossier source</a>}
               </div>
               <span className={`transmission-status-pill ${selectedItem.status}`}>
                 {selectedItem.status === 'transmis' && 'En attente d’arbitrage'}
@@ -266,23 +327,23 @@ export function ArbitrationPanel() {
             {/* Scellé documentaire */}
             <div>
               <strong className="block text-xs uppercase tracking-wider text-muted-foreground mb-2">
-                Pièces jointes certifiées :
+                Pièces associées à la transmission
               </strong>
-              <div className="flex items-center gap-2 text-xs bg-muted p-2 rounded border border-border">
-                <FileText size={16} className="text-primary flex-shrink-0" />
-                <span>
-                  <strong>devis-fete-v1.pdf</strong> (scellé le {parseDateTimeFr(selectedItem.created_at)})
-                </span>
-              </div>
+              {selectedItem.attached_document_ids?.length ? <ul className="space-y-2">
+                {selectedItem.attached_document_ids.map((reference,index) => <li key={`${reference}-${index}`} className="flex items-center gap-2 text-xs bg-muted p-2 rounded border border-border">
+                  <FileText size={16} className="text-primary shrink-0" aria-hidden="true" />
+                  <span><strong>{reference}</strong> · Référence transmise</span>
+                </li>)}
+              </ul> : <p className="text-xs text-muted-foreground">Aucune pièce référencée dans cette transmission.</p>}
             </div>
 
             {/* Comparaison des Scénarios Budgétaires */}
             <div>
               <div className="flex items-center justify-between">
                 <strong className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Comparaison des variantes budgétaires soumises ({variants.length})
+                  {variants.length>1?'Comparaison des variantes budgétaires':'Calcul du reste à charge'}
                 </strong>
-                <span className="text-xs text-muted-foreground">Exercice 2027</span>
+                {selectedItem.budget_snapshot?.exercise&&<span className="text-xs text-muted-foreground">Exercice {selectedItem.budget_snapshot.exercise}</span>}
               </div>
 
               <div className="variants-comparison-grid">
@@ -309,7 +370,7 @@ export function ArbitrationPanel() {
 
                       <div className="mt-2 text-xs flex flex-col gap-1.5 border-t border-border pt-2">
                         <div className="flex justify-between">
-                          <span>Dépense totale :</span>
+                          <span>Dépense totale {v.tax_basis?.toUpperCase()}</span>
                           <strong className="font-mono">{formatCents(expense)}</strong>
                         </div>
                         <div className="flex justify-between">
@@ -330,13 +391,19 @@ export function ArbitrationPanel() {
             </div>
 
             {/* FORMULAIRE DE DÉCISION / ARBITRAGE */}
-            <form onSubmit={handleRecordDecision} className="decision-form-box">
+            {!canWrite || selectedItem.status==='avis_rendu' ? <section className="decision-form-box" aria-label="Décision financière">
+              <h4 className="font-semibold text-sm">Décision financière</h4>
+              {selectedItem.decision_opinion ? <div className="space-y-2 text-sm">
+                <p><strong>{OPINIONS[selectedItem.decision_opinion] || selectedItem.decision_opinion}</strong>{selectedItem.decided_at&&` · ${parseDateTimeFr(selectedItem.decided_at)}`}</p>
+                {selectedItem.decision_ref&&<p>Référence · {selectedItem.decision_ref}</p>}
+                {selectedItem.decision_motivation&&<p>{selectedItem.decision_motivation}</p>}
+                {selectedItem.requested_complements&&<p>{selectedItem.requested_complements}</p>}
+              </div> : <p className="text-sm text-muted-foreground">Aucune décision enregistrée.</p>}
+            </section> : <form onSubmit={handleRecordDecision} className="decision-form-box">
               <div className="flex items-center gap-2">
                 <Scale size={18} className="text-primary" />
                 <h4 className="font-semibold text-sm">
-                  {selectedItem.status === 'avis_rendu'
-                    ? 'Avis d’arbitrage officiel rendu'
-                    : 'Rendre l’arbitrage budgétaire (Commission Finances)'}
+                  Rendre l’arbitrage budgétaire (Commission Finances)
                 </h4>
               </div>
 
@@ -441,11 +508,12 @@ export function ArbitrationPanel() {
                   </Button>
                 </div>
               )}
-            </form>
+            </form>}
           </div>
         ) : (
-          <div className="p-8 text-center text-muted-foreground border border-dashed rounded-lg">
-            Sélectionnez une demande dans la liste pour visualiser son dossier et arbitrer.
+          <div className="p-8 text-center text-xs text-[#706B62] bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] space-y-1">
+            <p className="font-medium text-[#171614]">Sélectionnez une demande dans la liste</p>
+            <p>Visualisez les variantes budgétaires, pièces et rendez l'avis motivé de la commission.</p>
           </div>
         )}
       </div>

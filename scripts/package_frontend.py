@@ -16,7 +16,7 @@ if target.exists():
     shutil.rmtree(target)
 shutil.copytree(source, target, ignore=shutil.ignore_patterns("index.html"))
 shutil.copyfile(source / "index.html", ROOT / "web/index.html")
-for entry in ("connexion.html", "inscription.html", "mot-de-passe-oublie.html", "mentions-legales.html", "confidentialite.html"):
+for entry in ("presentation.html", "connexion.html", "inscription.html", "mot-de-passe-oublie.html", "mentions-legales.html", "confidentialite.html"):
     shutil.copyfile(source / entry, ROOT / "web" / entry)
 lock = json.loads((ROOT / "frontend-lovable/package-lock.json").read_text(encoding="utf-8"))
 notices = ["Third-party packages of the static Lovable frontend. Original licenses retained below.\n"]

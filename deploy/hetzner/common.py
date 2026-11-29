@@ -147,10 +147,12 @@ def allowed_name(name: str) -> bool:
     if name in {
         "web/GRIST-LICENSE.txt",
         "web/GRIST-NOTICE.txt",
+        "web/manifest.json",
         "src/travaux/vendor/docs_export.css",
         "src/travaux/vendor/DOCS-LICENSE.txt",
         "src/travaux/vendor/OPENGATE-LICENSE.txt",
         "src/travaux/vendor/UPSTREAM.json",
+        "src/travaux/document_approval.bpmn",
     }:
         return True
     if name in {"Dockerfile", "pyproject.toml", "uv.lock"}:
@@ -169,6 +171,7 @@ def allowed_name(name: str) -> bool:
             ".woff2",
             ".png",
             ".jpg",
+            ".webp",
             ".svg",
             ".txt",
             ".json",

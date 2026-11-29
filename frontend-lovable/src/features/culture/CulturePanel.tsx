@@ -103,9 +103,36 @@ function parseDateTimeFr(iso: string): string {
   }
 }
 
+function toParisIso(dateStr: string, timeStr: string): string {
+  try {
+    const [year, month, day] = dateStr.split('-').map(Number);
+    const [hour, min] = timeStr.split(':').map(Number);
+    const utcGuess = new Date(Date.UTC(year, month - 1, day, hour, min, 0));
+    const parisParts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Europe/Paris',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    }).formatToParts(utcGuess);
+    const getPart = (t: string) => Number(parisParts.find(p => p.type === t)?.value || 0);
+    const pUtcMillis = Date.UTC(getPart('year'), getPart('month') - 1, getPart('day'), getPart('hour') % 24, getPart('minute'), 0);
+    const offsetMin = Math.round((pUtcMillis - utcGuess.getTime()) / 60000);
+    const sign = offsetMin >= 0 ? '+' : '-';
+    const absMin = Math.abs(offsetMin);
+    const offsetStr = `${sign}${String(Math.floor(absMin / 60)).padStart(2, '0')}:${String(absMin % 60).padStart(2, '0')}`;
+    return `${dateStr}T${timeStr}:00${offsetStr}`;
+  } catch {
+    return `${dateStr}T${timeStr}:00+01:00`;
+  }
+}
+
 export function CulturePanel({projectId}: {projectId: string}) {
-  const {api, bootstrap} = useWorkspace();
-  const canWrite = bootstrap?.permissions?.workspace?.write !== false;
+  const {api, bootstrap, session} = useWorkspace();
+  const canWrite = session?.public_demo !== true && bootstrap?.permissions?.workspace?.write === true;
 
   const [rooms, setRooms] = useState<Room[]>([]);
   const [reservations, setReservations] = useState<Reservation[]>([]);
@@ -117,8 +144,8 @@ export function CulturePanel({projectId}: {projectId: string}) {
   const [success, setSuccess] = useState('');
 
   // Reservation form state
-  const [selectedRoom, setSelectedRoom] = useState('salle-avel-vor');
-  const [resDate, setResDate] = useState('2027-06-12');
+  const [selectedRoom, setSelectedRoom] = useState('');
+  const [resDate, setResDate] = useState('');
   const [resStart, setResStart] = useState('15:00');
   const [resEnd, setResEnd] = useState('18:00');
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
@@ -176,9 +203,9 @@ export function CulturePanel({projectId}: {projectId: string}) {
       setConflictWarning(null);
       return;
     }
-    // Paris local time is UTC+2 in summer (CEST)
-    const reqStart = new Date(`${resDate}T${resStart}:00+02:00`).getTime();
-    const reqEnd = new Date(`${resDate}T${resEnd}:00+02:00`).getTime();
+    // Europe/Paris local timezone aware calculations
+    const reqStart = new Date(toParisIso(resDate, resStart)).getTime();
+    const reqEnd = new Date(toParisIso(resDate, resEnd)).getTime();
 
     if (isNaN(reqStart) || isNaN(reqEnd) || reqStart >= reqEnd) {
       setConflictWarning(null);
@@ -213,8 +240,8 @@ export function CulturePanel({projectId}: {projectId: string}) {
     setSuccess('');
     try {
       const roomObj = rooms.find((r) => r.id === selectedRoom);
-      const startIso = `${resDate}T${resStart}:00+02:00`;
-      const endIso = `${resDate}T${resEnd}:00+02:00`;
+      const startIso = toParisIso(resDate, resStart);
+      const endIso = toParisIso(resDate, resEnd);
 
       await api.createReservation(projectId, {
         resource_id: selectedRoom,
@@ -257,7 +284,7 @@ export function CulturePanel({projectId}: {projectId: string}) {
             tax_basis: 'ttc',
             amount_cents: 960000,
             subsidies_cents: 250000,
-            hypothesis: 'Configuration standard Avel Vor + cofinancement départemental'
+            hypothesis: 'Configuration standard Maison des Aulnes + cofinancement départemental'
           },
           {
             id: 'var-b',
@@ -341,7 +368,7 @@ export function CulturePanel({projectId}: {projectId: string}) {
           <div className="flex items-center justify-between gap-4 flex-wrap pb-3 border-b border-border">
             <div className="flex items-center gap-2">
               <Landmark size={20} className="text-primary" />
-              <strong>Circuit Finances Plougastel</strong>
+              <strong>Circuit Finances Keravel-sur-Rive</strong>
               <span className={`transmission-status-pill ${transmission.status}`}>
                 {transmission.status === 'transmis' && 'Transmis · En attente d’arbitrage'}
                 {transmission.status === 'complements_requis' && 'Compléments requis par Finances'}
@@ -406,9 +433,8 @@ export function CulturePanel({projectId}: {projectId: string}) {
           <div className="culture-card-header">
             <h3>
               <CalendarDays size={18} />
-              Réservation de Salle Municipale
+              Créneaux des salles municipales
             </h3>
-            <span className="text-xs text-muted-foreground">Plougastel-Daoulas</span>
           </div>
 
           {conflictWarning && (
@@ -418,18 +444,19 @@ export function CulturePanel({projectId}: {projectId: string}) {
             </div>
           )}
 
-          <form onSubmit={handleCreateReservation} className="flex flex-col gap-3">
+          {canWrite && <form onSubmit={handleCreateReservation} className="flex flex-col gap-3">
             <div className="reservation-field">
               <label htmlFor="room-select">Salle demandée</label>
               <select
                 id="room-select"
                 value={selectedRoom}
                 onChange={(e) => setSelectedRoom(e.target.value)}
-                disabled={!canWrite}
+                required
               >
+                <option value="">Choisir une salle</option>
                 {rooms.map((room) => (
                   <option key={room.id} value={room.id}>
-                    {room.name} {room.capacity ? `(${room.capacity} pers.)` : ''}
+                    {room.name.replace(/^Salle de l[’'](?=Salle\s)/, '')} {room.capacity ? `(${room.capacity} pers.)` : ''}
                   </option>
                 ))}
               </select>
@@ -476,7 +503,7 @@ export function CulturePanel({projectId}: {projectId: string}) {
               <Clock size={15} className="mr-1" />
               Réserver le créneau
             </Button>
-          </form>
+          </form>}
 
           <div className="mt-2">
             <strong className="text-xs text-muted-foreground uppercase tracking-wider">
@@ -504,7 +531,7 @@ export function CulturePanel({projectId}: {projectId: string}) {
                 </div>
               ))}
               {!reservations.length && (
-                <p className="text-xs text-muted-foreground italic">Aucun créneau réservé pour l'instant.</p>
+                <p className="text-xs text-muted-foreground">Aucun créneau enregistré dans le registre des salles. <a className="text-primary underline" href={`#/chantiers/${encodeURIComponent(projectId)}`}>Consulter la situation du dossier</a></p>
               )}
             </div>
           </div>
@@ -525,7 +552,7 @@ export function CulturePanel({projectId}: {projectId: string}) {
               <label>Association organisatrice</label>
               <input
                 type="text"
-                value={eventDetails?.association_name || 'Amicale Laïque de Plougastel'}
+                value={eventDetails?.association_name || 'Amicale Laïque de Keravel-sur-Rive'}
                 readOnly
                 className="bg-muted"
               />
@@ -546,7 +573,7 @@ export function CulturePanel({projectId}: {projectId: string}) {
                 <label>Lieu principal</label>
                 <input
                   type="text"
-                  value={eventDetails?.location_name || 'Espace Avel Vor'}
+                  value={eventDetails?.location_name || 'Maison des Aulnes'}
                   readOnly
                   className="bg-muted"
                 />
@@ -582,14 +609,12 @@ export function CulturePanel({projectId}: {projectId: string}) {
               <FileSpreadsheet size={20} className="text-primary" />
               <div>
                 <h3 className="m-0">Fiche Budgétaire Prévisionnelle</h3>
-                <span className="text-xs text-muted-foreground">
-                  Exercice 2027 · Arbitrage multi-variantes
-                </span>
+                {budgetSheet && <span className="text-xs text-muted-foreground">Exercice {budgetSheet.exercise}</span>}
               </div>
             </div>
 
             <div className="flex items-center gap-2">
-              <Button
+              {budgetSheet && <Button
                 variant="outline"
                 size="sm"
                 asChild
@@ -601,7 +626,7 @@ export function CulturePanel({projectId}: {projectId: string}) {
                   <Download size={14} className="mr-1" />
                   Export CSV
                 </a>
-              </Button>
+              </Button>}
 
               {!budgetSheet && canWrite && (
                 <Button size="sm" onClick={handleSaveDefaultBudget}>
@@ -610,7 +635,7 @@ export function CulturePanel({projectId}: {projectId: string}) {
                 </Button>
               )}
 
-              {canWrite && transmission?.status !== 'avis_rendu' && (
+              {canWrite && budgetSheet && transmission?.status !== 'avis_rendu' && (
                 <Button size="sm" onClick={() => setTransmitting(true)}>
                   <Send size={14} className="mr-1" />
                   Transmettre pour arbitrage Finances

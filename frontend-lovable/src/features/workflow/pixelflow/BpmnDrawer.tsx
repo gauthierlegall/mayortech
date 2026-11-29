@@ -36,7 +36,7 @@ export const BpmnDrawer: React.FC<BpmnDrawerProps> = ({ details, onClose, onOpen
   if (!details) return null;
 
   return (
-    <div className="fixed top-[72px] bottom-0 right-0 w-84 md:w-96 bg-white border-l border-slate-200 shadow-2xl z-50 flex flex-col animate-in slide-in-from-right duration-200 text-slate-900 font-sans">
+    <div className="fixed top-[72px] bottom-0 right-0 w-84 max-w-full md:w-96 bg-white border-l border-slate-200 shadow-2xl z-50 flex flex-col animate-in slide-in-from-right duration-200 text-slate-900 font-sans">
       {/* Header */}
       <div className="p-4 border-b border-slate-100 flex items-start justify-between bg-slate-50/70">
         <div>
@@ -69,8 +69,8 @@ export const BpmnDrawer: React.FC<BpmnDrawerProps> = ({ details, onClose, onOpen
 
         {/* Description */}
         <div className="space-y-1.5">
-          <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-            <FileText className="w-3.5 h-3.5 text-blue-600" />
+          <h3 className="text-[11px] font-mono uppercase tracking-wider text-[#706B62] flex items-center gap-1">
+            <FileText className="w-3.5 h-3.5 text-[#171614]" />
             Description Métier & Légale
           </h3>
           <p className="text-slate-700 leading-relaxed bg-slate-50 p-2.5 rounded-lg border border-slate-200/80 text-[11px]">
@@ -101,7 +101,7 @@ export const BpmnDrawer: React.FC<BpmnDrawerProps> = ({ details, onClose, onOpen
         <div className="space-y-2">
           <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
             <Building2 className="w-3.5 h-3.5 text-amber-600" />
-            Conformité PLU Plougastel & Législation
+            Conformité PLU Keravel-sur-Rive & Législation
           </h3>
           <div className="space-y-1.5">
             {details.articlesPlu.map((art, idx) => (
@@ -120,68 +120,35 @@ export const BpmnDrawer: React.FC<BpmnDrawerProps> = ({ details, onClose, onOpen
           <div className="space-y-1.5">
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-indigo-600 flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
-              Scellement SHA-256 & Parapheur @CTES
+              Empreinte d’exemple
             </h3>
             <div className="p-2.5 rounded-lg bg-indigo-50/60 border border-indigo-200/80 space-y-1.5">
-              <span className="text-[10px] text-indigo-900 font-bold block">
-                Empreinte immuable registre des actes municipaux :
-              </span>
               <p className="font-mono text-[10px] text-indigo-950 break-all select-all bg-white p-2 rounded border border-indigo-200 shadow-2xs font-bold">
                 {details.sha256}
               </p>
-              <div className="flex items-center justify-between text-[10px] text-indigo-700 font-medium pt-0.5">
-                <span>Télétransmission @CTES : Transmis</span>
-                <span>Norme : eIDAS / RGS**</span>
-              </div>
-
-              {/* Interactive Webhook Simulation Button */}
-              <div className="pt-2 border-t border-indigo-200/60">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={async () => {
-                    try {
-                      await fetch('/api/v1/connectors/parapheur_pastell/simulate-webhook', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ action: 'signature_complete', dossier_id: details.id })
-                      });
-                    } catch {}
-                    const bordereau = `AR-ACTES-2026-${Math.random().toString(16).substring(2, 8).toUpperCase()}`;
-                    window.dispatchEvent(new CustomEvent('mayortech:connector-signed', {
-                      detail: { id: details.id, bordereau }
-                    }));
-                    alert(`Accusé de réception Préfecture reçu !\nBordereau : ${bordereau}\nStatut : Validé et scellé au registre.`);
-                  }}
-                  className="w-full text-[11px] font-bold text-indigo-700 bg-white hover:bg-indigo-50 border-indigo-300 py-1.5 h-auto flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
-                >
-                  <Send className="w-3 h-3 text-indigo-600" />
-                  <span>Simuler signature i-Parapheur + retour @CTES</span>
-                </Button>
-              </div>
             </div>
           </div>
         )}
       </div>
 
       {/* Footer */}
-      <div className="p-3 border-t border-slate-100 bg-slate-50/70 flex items-center gap-2">
+      <div className="p-3 border-t border-[#DDD7CB] bg-[#F4F1EA] flex items-center gap-2">
         <Button
           size="sm"
           onClick={() => {
             onClose();
             if (onOpenDecision) onOpenDecision();
           }}
-          className="flex-1 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+          className="flex-1 text-xs font-medium bg-[#171614] hover:bg-[#2C2A26] text-[#FCFBF8] rounded-[4px] shadow-none flex items-center justify-center gap-1.5 cursor-pointer"
         >
-          <span>Traiter / Valider dans « À valider »</span>
+          <span>Revenir au dossier d’exemple</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </Button>
         <Button
           variant="outline"
           size="sm"
           onClick={onClose}
-          className="text-xs font-semibold text-slate-700 border-slate-300 hover:bg-slate-100 px-3 cursor-pointer"
+          className="text-xs font-medium text-[#171614] border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] rounded-[4px] px-3 cursor-pointer"
         >
           Fermer
         </Button>

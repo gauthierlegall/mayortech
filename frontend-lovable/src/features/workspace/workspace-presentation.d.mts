@@ -1,0 +1,5 @@
+export const DEMO_COMMUNE:string;
+export const DEMO_MAIL_DOMAIN:string;
+export function usesMunicipalExamples(session:unknown):boolean;
+export function workspaceOrganizationName(session:unknown,currentName?:string,organization?:{tenant_id?:string;name?:string}):string;
+export function workspaceDisplayName(session:unknown,demoName:string,members:readonly {id:string;name:string}[]):string;

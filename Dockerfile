@@ -14,7 +14,7 @@ COPY src ./src
 COPY web ./web
 COPY native-editor/dist ./native-editor/dist
 # The target host uses Docker's legacy builder; avoid BuildKit-only cache mounts.
-RUN uv sync --frozen --no-cache --no-dev --extra documents --extra exchange --extra calendars --no-editable
+RUN uv sync --frozen --no-cache --no-dev --extra documents --extra exchange --extra calendars --extra signature --no-editable
 FROM base AS runtime
 COPY --from=builder /opt/venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH TRAVAUX_DB=/data/travaux.sqlite3

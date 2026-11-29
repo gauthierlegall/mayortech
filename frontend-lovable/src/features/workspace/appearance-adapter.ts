@@ -11,9 +11,14 @@ export function applyWorkspaceAppearance(value:Appearance=getWorkspaceAppearance
  const palette=workspacePalettes.find(item=>item.id===value.color)??workspacePalettes[0]!;
  document.documentElement.dataset.palette=palette.id;
  document.documentElement.dataset.density=value.density;
- const tokens={'--primary':palette.accent,'--accent':palette.soft,'--accent-hover':palette.hover,'--accent-soft':palette.soft,'--travaux-primary':palette.accent,'--travaux-soft':palette.soft};
- for(const node of [document.documentElement,...document.querySelectorAll<HTMLElement>('.workspace')]){
-  for(const [key,color] of Object.entries(tokens))node.style.setProperty(key,color);
+ if (value.density === 'comfortable') {
+  document.documentElement.style.setProperty('--row-py', '0.625rem');
+  document.documentElement.style.setProperty('--card-p', '1.25rem');
+  document.documentElement.style.setProperty('--section-gap', '1.25rem');
+ } else {
+  document.documentElement.style.setProperty('--row-py', '0.375rem');
+  document.documentElement.style.setProperty('--card-p', '0.75rem');
+  document.documentElement.style.setProperty('--section-gap', '0.75rem');
  }
  return value;
 }

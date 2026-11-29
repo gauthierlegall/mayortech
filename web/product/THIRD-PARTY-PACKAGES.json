@@ -329,6 +329,20 @@
     "integrity": "sha512-tlovG42m9ESG28WiHpLq3F5umAlm64rv0RkqTbYowRn70e9OlRr5a3yTJhrhrY+k5lftR/OFJjPzOLQzk8EfCA=="
   },
   {
+    "name": "@fontsource/jetbrains-mono",
+    "version": "5.3.0",
+    "license": "OFL-1.1",
+    "dev": false,
+    "integrity": "sha512-fqDfB5I9f1p1TV486aUgB9t8zP84P0O1FtQR5Ol9vjwPy+S+EIGlVYm1cvj2W5shcZMTg2nZFdVMoH5wFu8a1A=="
+  },
+  {
+    "name": "@fontsource/source-serif-4",
+    "version": "5.3.1",
+    "license": "OFL-1.1",
+    "dev": false,
+    "integrity": "sha512-cWcTCXjYYrgF9A67fThVir1VSc0lPEYmwQ6jA4pPt01s2MSCi/maINUcZoCzaqnU8fyUReDO97eGcBUkHgOeug=="
+  },
+  {
     "name": "@fullcalendar/core",
     "version": "6.1.21",
     "license": "MIT",
@@ -962,14 +976,14 @@
     "name": "@types/react",
     "version": "19.2.0",
     "license": "MIT",
-    "dev": true,
+    "dev": false,
     "integrity": "sha512-1LOH8xovvsKsCBq1wnT4ntDUdCJKmnEakhsuoUSy6ExlHCkGP2hqnatagYTgFk6oeL0VU31u7SNjunPN+GchtA=="
   },
   {
     "name": "@types/react-dom",
     "version": "19.2.0",
     "license": "MIT",
-    "dev": true,
+    "dev": false,
     "integrity": "sha512-brtBs0MnE9SMx7px208g39lRmC5uHZs96caOJfTjFcYSLHNamvaSMfJNagChVNkup2SdtOxKX1FDBkRSJe1ZAg=="
   },
   {
@@ -1060,7 +1074,7 @@
     "name": "csstype",
     "version": "3.2.3",
     "license": "MIT",
-    "dev": true,
+    "dev": false,
     "integrity": "sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ=="
   },
   {

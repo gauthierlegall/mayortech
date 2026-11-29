@@ -8,6 +8,9 @@ import {formatDate} from './model';
 import {formatCatalogAmount,resolveDocumentCatalog,verifiedDocumentReview,type CatalogueDocument} from './document-catalog';
 import {DocumentUpload} from './Documents';
 import {DocumentSignatureCircuit} from './DocumentSignatureCircuit';
+import './project-tracking.css';
+
+const documentTypes:Record<string,string>={'application/pdf':'PDF','text/plain':'TXT','text/markdown':'Markdown','text/csv':'CSV','application/vnd.openxmlformats-officedocument.wordprocessingml.document':'DOCX'};
 
 /** The original Lovable document surface, backed by verified originals and decisions. */
 export function DocumentsPanel({project,documents,onSource,onMail}:{project:ProjectRecord;documents:DocumentRecord[];onSource:(id:string)=>void;onMail:(id:string)=>void}){
@@ -33,13 +36,16 @@ export function DocumentsPanel({project,documents,onSource,onMail}:{project:Proj
  const catalogue=useMemo(()=>resolveDocumentCatalog(currentProject,files),[currentProject,files]);
  const states=new Map(catalogue.items.map(item=>{const raw=reviews.find((row:any)=>row?.document_id===item.document.id);return [item.document.id,raw?verifiedDocumentReview(raw,currentProject,item.document):null] as const;}));
  const selectedDocument=catalogue.items.find(item=>(item.document.id||item.document.source_id)===selected)??null;
+ const findContent=(item:CatalogueDocument)=>currentProject.sources.find(source=>source.project_ids.includes(project.id)&&(source.id===item.document.preview_source_id||source.id===item.document.source_id));
+ const title=(item:CatalogueDocument)=>findContent(item)?.subject||item.document.filename;
+ const selectedText=selectedDocument?.document.text_available===true?findContent(selectedDocument)?.body||'':'';
  const open=(item:CatalogueDocument,button:HTMLElement)=>{opener.current=button;setPreviewError(false);setSelected(item.document.id||item.document.source_id);};
- const status=(item:CatalogueDocument)=>states.get(item.document.id)?.statusLabel??(item.verified?item.statusLabel:'Non renseigné');
+ const status=(item:CatalogueDocument)=>{const state=states.get(item.document.id);return state&&state.status!=='unknown'?state.statusLabel:item.verified?item.statusLabel:'';};
  const received=(item:CatalogueDocument)=>currentProject.sources.find(source=>source.id===item.mailSourceId)?.received_at||item.document.created_at;
  const sourceMail=(item:CatalogueDocument)=>item.mailSourceId?onMail(item.mailSourceId):onSource(item.document.preview_source_id||item.document.source_id);
  async function validate(item:CatalogueDocument){
   const state=states.get(item.document.id);
-  if(!item.document.id||!state?.canReview||state.status!=='under_review'||reviewRevision===null||busy||typeof api.reviewDocument!=='function')return;
+  if(session?.public_demo===true||!item.document.id||!state?.canReview||state.status!=='under_review'||reviewRevision===null||busy||typeof api.reviewDocument!=='function')return;
   if(!window.confirm('Valider ce devis ? Votre décision sera conservée avec cet original. Les versions précédentes resteront consultables.'))return;
   setBusy(item.document.id);setError('');setFeedback('');let recorded=false;
   try{
@@ -49,34 +55,36 @@ export function DocumentsPanel({project,documents,onSource,onMail}:{project:Proj
   }catch(cause){if(alive.current)setError(recorded?'La décision a été enregistrée, mais le dossier n’a pas pu être rechargé. Réessayez pour consulter son état actuel.':cause instanceof Error?cause.message:'La décision n’a pas pu être enregistrée. Rechargez le dossier avant de réessayer.');}
   finally{if(recorded)window.dispatchEvent(new CustomEvent('travaux:document-decision',{detail:{projectId:project.id}}));if(alive.current)setBusy(null);}
  }
- return <section>
-  <div className="section-heading"><h2>Documents <span>{files.length}</span></h2><span className="muted-label">Originaux et versions conservés</span></div>
+ return <section className="project-documents">
+  <div className="section-heading"><h2>{files.length} {files.length===1?'document':'documents'}</h2></div>
   <DocumentUpload key={project.id} projectId={project.id} onUploaded={async()=>{await load(true);await refresh();}}/>
   {error&&<div className="source-callout" role="alert"><p>{error}</p><Button variant="link" onClick={()=>setRetry(value=>value+1)} disabled={loading||Boolean(busy)}><RefreshCw/>Recharger les décisions</Button></div>}
   {catalogue.warnings.length>0&&<p className="settings-note" role="status">Certaines métadonnées n’ont pas pu être vérifiées. Aucun montant ni numéro de version n’est déduit du nom des fichiers.</p>}
   {feedback&&<p className="settings-feedback" role="status">{feedback}</p>}
-  {catalogue.items.map((item,index)=>{const doc=item.document,state=states.get(doc.id),label=status(item);return <div key={doc.id||`${doc.source_id}:${index}`} className="document-row">
-   <span className="pdf-icon"><FileText/></span>
-   <div><Button variant="link" onClick={event=>open(item,event.currentTarget)}>{doc.filename}</Button><small>{item.verified?`Version ${item.version} · `:''}{formatDate(received(item))}{item.amount?` · ${formatCatalogAmount(item.amount)}`:''}</small></div>
-   <span className={`status-pill ${label==='Validé'?'done':'waiting'}`}>{label}</span>
-   <Button variant="ghost" size="icon" aria-label={item.mailSourceId?'Ouvrir le message d’origine':'Lire la source du document'} onClick={()=>sourceMail(item)}>{item.mailSourceId?<Mail/>:<FileText/>}</Button>
-   {doc.available&&doc.id&&<Button variant="ghost" size="icon" title="Télécharger" asChild><a href={`/api/v1/documents/${encodeURIComponent(doc.id)}/download`} download><Download/></a></Button>}
-   {state?.status==='under_review'&&state.canReview&&typeof api.reviewDocument==='function'&&<Button variant="outline" size="sm" disabled={Boolean(busy)||loading||reviewRevision===null} onClick={()=>void validate(item)}><Check/>{busy===doc.id?'Validation…':'Valider'}</Button>}
-  </div>;})}
+  {catalogue.items.length>0&&<ul className="project-document-list">{catalogue.items.map((item,index)=>{const doc=item.document,state=states.get(doc.id),label=status(item),name=title(item);return <li key={doc.id||`${doc.source_id}:${index}`} className="project-document-card">
+   <span className="project-document-icon" aria-hidden="true"><FileText/></span>
+   <div className="project-document-id"><button type="button" onClick={event=>open(item,event.currentTarget)}>{name}</button>{name!==doc.filename&&<small>{doc.filename}</small>}
+    <small>{[formatDate(received(item),'',true),documentTypes[doc.media_type],item.verified?`Version ${item.version}`:'',formatCatalogAmount(item.amount),label].filter(Boolean).join(' · ')}</small></div>
+   <div className="project-document-tools">
+    {(item.mailSourceId||doc.preview_source_id||doc.source_id)&&<Button variant="outline" size="sm" onClick={()=>sourceMail(item)}>{item.mailSourceId?<Mail/>:<FileText/>}{item.mailSourceId?'Message d’origine':'Lire la source'}</Button>}
+    {doc.available&&doc.id&&<Button variant="outline" size="sm" asChild><a href={`/api/v1/documents/${encodeURIComponent(doc.id)}/download`} download><Download/>Télécharger<span className="sr-only"> {name}</span></a></Button>}
+    {session?.public_demo!==true&&state?.status==='under_review'&&state.canReview&&typeof api.reviewDocument==='function'&&<Button variant="outline" size="sm" disabled={Boolean(busy)||loading||reviewRevision===null} onClick={()=>void validate(item)}><Check/>{busy===doc.id?'Validation…':'Valider'}</Button>}
+   </div>
+  </li>;})}</ul>}
   {!files.length&&<p className="empty">Aucun document reçu pour ce chantier.</p>}
   <Dialog open={Boolean(selectedDocument)} onOpenChange={value=>{if(!value)setSelected(null);}}>
    <DialogContent className="document-modal" onCloseAutoFocus={event=>{event.preventDefault();if(opener.current?.isConnected)opener.current.focus({preventScroll:true});}}>
-    <DialogTitle>{selectedDocument?.document.filename}{selectedDocument?.version?` · v${selectedDocument.version}`:''}</DialogTitle>
-    <DialogDescription>{selectedDocument?status(selectedDocument):''} · {selectedDocument?.document.available?(session?.demo?'Original fictif conservé':'Original conservé'):'Original indisponible'}</DialogDescription>
+    <DialogTitle>{selectedDocument?title(selectedDocument):''}{selectedDocument?.version?` · v${selectedDocument.version}`:''}</DialogTitle>
+    <DialogDescription>{selectedDocument&&[status(selectedDocument),selectedDocument.document.available?'Original disponible':'Original indisponible'].filter(Boolean).join(' · ')}</DialogDescription>
     {selectedDocument&&<>
-     {selectedDocument.document.available&&selectedDocument.document.id&&selectedDocument.document.media_type==='application/pdf'&&!previewError?<iframe title={`Aperçu du devis${selectedDocument.version?` version ${selectedDocument.version}`:''}`} src={`/api/v1/documents/${encodeURIComponent(selectedDocument.document.id)}/preview`} onError={()=>setPreviewError(true)}/>:<p className="source-callout">{previewError?'L’aperçu n’a pas pu être chargé. Téléchargez le PDF pour le consulter.':'L’aperçu intégré est disponible pour les originaux PDF conservés.'}</p>}
+     {selectedDocument.document.available&&selectedDocument.document.id&&selectedDocument.document.media_type==='application/pdf'&&!previewError?<iframe title={`Aperçu de ${title(selectedDocument)}`} src={`/api/v1/documents/${encodeURIComponent(selectedDocument.document.id)}/preview`} onError={()=>setPreviewError(true)}/>:selectedText?<pre className="project-document-preview">{selectedText}</pre>:<p className="source-callout">{previewError?'L’aperçu n’a pas pu être chargé. Téléchargez l’original pour le consulter.':'Aucun aperçu intégré pour ce document.'}</p>}
      <div className="flex gap-2">
       {selectedDocument.document.available&&selectedDocument.document.id&&<>
        {selectedDocument.document.media_type==='application/pdf'&&<Button asChild><a href={`/api/v1/documents/${encodeURIComponent(selectedDocument.document.id)}/preview`} target="_blank" rel="noreferrer"><ExternalLink/>Ouvrir le PDF</a></Button>}
        <Button variant="outline" asChild><a href={`/api/v1/documents/${encodeURIComponent(selectedDocument.document.id)}/download`} download><Download/>Télécharger</a></Button>
       </>}
       <Button variant="ghost" onClick={()=>{setSelected(null);sourceMail(selectedDocument);}}>{selectedDocument.mailSourceId?<Mail/>:<FileText/>}{selectedDocument.mailSourceId?'Message source':'Source du document'}</Button>
-      {selectedDocument.document.text_available&&<Button variant="ghost" onClick={()=>{setSelected(null);onSource(selectedDocument.document.preview_source_id||selectedDocument.document.source_id);}}>Lire l’extrait</Button>}
+      {!selectedText&&selectedDocument.mailSourceId&&selectedDocument.document.text_available&&<Button variant="ghost" onClick={()=>{setSelected(null);onSource(selectedDocument.document.preview_source_id||selectedDocument.document.source_id);}}>Lire l’extrait</Button>}
      </div>
      {bootstrap?.access?.signature_workflow===true&&selectedDocument.document.available&&selectedDocument.document.media_type==='application/pdf'&&selectedDocument.document.id&&
       <DocumentSignatureCircuit key={selectedDocument.document.id} projectId={project.id} documentId={selectedDocument.document.id} sha256={selectedDocument.document.sha256}/>}

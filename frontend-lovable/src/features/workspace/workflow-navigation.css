@@ -1,0 +1,70 @@
+.workspace.workflow-navigation-shell {
+  --workflow-topbar-height: 52px;
+  --workflow-footer-height: 0px;
+}
+
+.workspace .workflow-topbar {
+  display: grid;
+  grid-template: "location sections tools" minmax(0, 1fr) / auto minmax(0, 1fr) auto;
+  gap: 0 12px;
+  height: var(--workflow-topbar-height);
+}
+
+.workflow-topbar .workflow-location { grid-area: location; }
+.workflow-topbar .workflow-tools { grid-area: tools; justify-self: end; }
+
+.workflow-section-nav {
+  grid-area: sections;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+}
+
+.workflow-section-nav > a {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-block-end: 2px solid transparent;
+  color: var(--muted-foreground);
+  font-size: .875rem;
+  font-weight: 550;
+  text-align: center;
+}
+
+.workflow-section-nav > a:hover {
+  background: var(--accent);
+  color: var(--primary);
+}
+
+.workflow-section-nav > a[aria-current="page"] {
+  border-block-end-color: var(--primary);
+  color: var(--primary);
+  font-weight: 650;
+}
+
+.workflow-section-nav > a:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -4px;
+  border-radius: 4px;
+}
+
+.workflow-surface {
+  height: calc(100dvh - var(--workflow-topbar-height, 52px) - var(--workflow-footer-height, 0px));
+}
+
+@media (max-width: 980px) {
+  .workspace.workflow-navigation-shell { --workflow-topbar-height: 96px; }
+
+  .workspace .workflow-topbar {
+    grid-template: "location tools" minmax(0, 1fr) "sections sections" 44px / minmax(0, 1fr) auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .workspace.workflow-navigation-shell { --workflow-footer-height: 67px; }
+  .workspace .workflow-topbar { padding-inline: 12px; }
+  .workflow-section-nav > a { flex: 1; padding-inline: 6px; }
+}

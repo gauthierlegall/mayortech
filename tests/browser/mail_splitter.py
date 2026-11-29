@@ -72,7 +72,7 @@ def serve(output):
             subject,
             body,
             project_ref=REFERENCE,
-            sender="atelier@entreprise-fictive.invalid",
+            sender="atelier@armor-tp.bzh",
             received_at=f"2026-11-17T{10 + index}:00:00+00:00",
             metadata={"fictitious": True, "source_kind": "mail"},
         )
@@ -309,7 +309,7 @@ def recipe(output, report):
                 composer.input_value() == MARKER
                 and page.locator('[data-compose-form] input[name="to"]')
                 .input_value()
-                .endswith("entreprise-fictive.invalid"),
+                .endswith("armor-tp.bzh"),
             )
             check(
                 "Reply text never enters the splitter preference",

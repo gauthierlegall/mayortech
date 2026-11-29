@@ -19,6 +19,7 @@ def council_api(tmp_path):
         allowed_hosts=("testserver",),
     )
     app = create_app(settings)
+    app.state.council_sessions.seed_default_council_session(settings.tenant_id)
     with TestClient(app, base_url="https://testserver") as client:
         yield app, client
 
@@ -89,10 +90,7 @@ def test_api_transmit_megalis(council_api):
     sign_in(app, client)
 
     res = client.post("/api/v1/council-sessions/CS-2026-11-26/items/DELIB-2026-033/transmit-megalis", headers=headers())
-    assert res.status_code == 200
-    data = res.json()
-    item3 = next(it for it in data["agenda_items"] if it["deliberation_ref"] == "DELIB-2026-033")
-    assert item3["transmission_megalis_status"] == "transmis"
+    assert res.status_code == 403
 
 
 def test_api_download_dossier_pdf(council_api):
@@ -112,7 +110,7 @@ def test_api_deliberations_summary(council_api):
     res = client.get("/api/v1/council-sessions/CS-2026-11-26/deliberations-summary", headers=headers())
     assert res.status_code == 200
     data = res.json()
-    assert data["commune"] == "Ville de Plougastel-Daoulas"
+    assert data["commune"] == "Collectivité de démonstration"
     assert len(data["deliberations"]) == 4
 
 

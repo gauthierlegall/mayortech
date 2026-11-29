@@ -12,6 +12,7 @@ import io
 import json
 import zipfile
 import hashlib
+import html
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -154,7 +155,6 @@ def compute_legal_timeline(
     else:
         base_deadline = start + timedelta(days=duration_days)
 
-    is_suspended = False
     effective_deadline = base_deadline
 
     # Gestion de la suspension de délai (ex: notification de pièce manquante en ADS)
@@ -166,7 +166,6 @@ def compute_legal_timeline(
             effective_deadline = base_deadline + timedelta(days=suspension_duration)
         else:
             # Toujours suspendu
-            is_suspended = True
             days_before_suspension = (suspended - start).days
             remaining_days = max(0, duration_days - days_before_suspension)
             return {
@@ -213,12 +212,17 @@ def generate_proof_bundle_zip(dossier: Dict[str, Any], town_name: str = "Ville d
 
     # Empreinte globale du dossier
     now_iso = datetime.now(timezone.utc).isoformat()
-    dossier_id = dossier.get("id", "DOSSIER-SANS-ID")
-    title = dossier.get("title", "Acte municipal officiel")
-    applicant = dossier.get("applicant", "Demandeur non spécifié")
-    article = dossier.get("previewArticle", dossier.get("preview_text", "Décision municipale exécutoire."))
+    raw_dossier_id = str(dossier.get("id", "DOSSIER-SANS-ID"))
+    raw_title = str(dossier.get("title", "Acte municipal officiel"))
+    raw_applicant = str(dossier.get("applicant", "Demandeur non spécifié"))
+    raw_article = str(dossier.get("previewArticle", dossier.get("preview_text", "Décision municipale exécutoire.")))
     audit_trail = dossier.get("auditTrail", [])
-    steps = dossier.get("steps", [])
+
+    dossier_id = html.escape(raw_dossier_id)
+    title = html.escape(raw_title)
+    applicant = html.escape(raw_applicant)
+    article = html.escape(raw_article)
+    escaped_town_name = html.escape(str(town_name))
 
     # 1. 01_acte_municipal.html
     signature_block = dossier.get("signatureBlock", {
@@ -227,6 +231,10 @@ def generate_proof_bundle_zip(dossier: Dict[str, Any], town_name: str = "Ville d
         "signatory_title": "Maire de Plougastel-Daoulas",
         "legal_mention": "Certifié exécutoire par le Maire de Plougastel-Daoulas.",
     })
+    formula = html.escape(str(signature_block.get("formula", "Pour le Maire de Plougastel-Daoulas,")))
+    signatory_name = html.escape(str(signature_block.get("signatory_name", "Dominique CAP")))
+    signatory_title = html.escape(str(signature_block.get("signatory_title", "Maire de Plougastel-Daoulas")))
+    legal_mention = html.escape(str(signature_block.get("legal_mention", "Certifié exécutoire par le Maire de Plougastel-Daoulas.")))
 
     acte_html = f"""<!DOCTYPE html>
 <html lang="fr">
@@ -273,22 +281,22 @@ def generate_proof_bundle_zip(dossier: Dict[str, Any], town_name: str = "Ville d
 <body>
   <div class="header">
     <h1>RÉPUBLIQUE FRANÇAISE</h1>
-    <h2>{town_name} · Arrondissement de Brest</h2>
+    <h2>{escaped_town_name} · Arrondissement de Brest</h2>
   </div>
   <div class="ref-bar">
     <strong>RÉFÉRENCE OFFICIELLE :</strong> {dossier_id}<br>
     <strong>OBJET :</strong> {title}<br>
     <strong>DEMANDEUR :</strong> {applicant}<br>
-    <strong>HORODATAGE D'ÉMISSION :</strong> {now_iso}
+    <strong>HORODATAGE D'ÉMISSION :</strong> {html.escape(now_iso)}
   </div>
   <div class="article-content">
 {article}
   </div>
   <div class="signature-box">
     <p>Fait à Plougastel-Daoulas, le {datetime.now().strftime('%d/%m/%Y')}</p>
-    <p><strong>{signature_block.get('formula', 'Pour le Maire,')}</strong></p>
-    <p style="margin-top: 30px;"><strong>{signature_block.get('signatory_name', 'Dominique CAP')}</strong><br>{signature_block.get('signatory_title', 'Maire')}</p>
-    <p class="legal-notice">{signature_block.get('legal_mention', '')}</p>
+    <p><strong>{formula}</strong></p>
+    <p style="margin-top: 30px;"><strong>{signatory_name}</strong><br>{signatory_title}</p>
+    <p class="legal-notice">{legal_mention}</p>
   </div>
 </body>
 </html>"""
@@ -296,13 +304,19 @@ def generate_proof_bundle_zip(dossier: Dict[str, Any], town_name: str = "Ville d
     # 2. 02_journal_audit_visas.html
     audit_rows = ""
     for entry in audit_trail:
+        e_time = html.escape(str(entry.get('timestamp', '')))
+        e_author = html.escape(str(entry.get('author', '')))
+        e_role = html.escape(str(entry.get('role', '')))
+        e_step = html.escape(str(entry.get('stepName', '')))
+        e_comment = html.escape(str(entry.get('comment', '')))
+        e_sha = html.escape(str(entry.get('sha256', 'Non scellé'))[:16])
         audit_rows += f"""
         <tr>
-          <td>{entry.get('timestamp', '')}</td>
-          <td><strong>{entry.get('author', '')}</strong><br><small>{entry.get('role', '')}</small></td>
-          <td>{entry.get('stepName', '')}</td>
-          <td>{entry.get('comment', '')}</td>
-          <td style="font-family: monospace; font-size: 10px;">{entry.get('sha256', 'Non scellé')[:16]}…</td>
+          <td>{e_time}</td>
+          <td><strong>{e_author}</strong><br><small>{e_role}</small></td>
+          <td>{e_step}</td>
+          <td>{e_comment}</td>
+          <td style="font-family: monospace; font-size: 10px;">{e_sha}…</td>
         </tr>
         """
 
@@ -322,7 +336,7 @@ def generate_proof_bundle_zip(dossier: Dict[str, Any], town_name: str = "Ville d
 <body>
   <h1>Journal d'Audit et Traçabilité des Visas (Norme ISO/IEC 19510)</h1>
   <p>Dossier : <strong>{dossier_id}</strong> · {title}</p>
-  <p>Commune : <strong>{town_name}</strong> · Empreinte vérifiée eIDAS / RGS**</p>
+  <p>Commune : <strong>{escaped_town_name}</strong> · Empreinte vérifiée eIDAS / RGS**</p>
   <table>
     <thead>
       <tr>
@@ -346,14 +360,14 @@ def generate_proof_bundle_zip(dossier: Dict[str, Any], town_name: str = "Ville d
 
     # 3. 03_manifest_sha256.json
     manifest = {
-        "dossier_id": dossier_id,
+        "dossier_id": raw_dossier_id,
         "town": town_name,
         "exported_at": now_iso,
         "conformance": "Contrôle de légalité (@CTES) & Recours juridictionnel",
         "files": {
             "01_acte_municipal.html": sha_acte,
             "02_journal_audit_visas.html": sha_audit,
-            "pieces_justificatives/annexe_descriptive.txt": hashlib.sha256(b"Annexe officielle MayorTech").hexdigest(),
+            "pieces_justificatives/annexe_descriptive.txt": hashlib.sha256(b"Annexe officielle Mandat").hexdigest(),
         },
         "head_hash": hashlib.sha256(f"{sha_acte}:{sha_audit}".encode("utf-8")).hexdigest(),
     }
@@ -378,53 +392,67 @@ DEMO_PUBLIC_ACTS = [
         "title": "Arrêté temporaire de circulation et de stationnement Quai du Tinduff",
         "category": "Arrêté de voirie",
         "commission_id": "urbanisme_ports",
-        "publication_date": "2026-11-18",
+        "publication_date": "2026-11-22",
+        "signed_by": "Dominique CAP (Maire)",
+        "applicant": "Morbihan Travaux Publics (Morbihan TP)",
+        "status": "Publié & Exécutoire",
+        "content_excerpt": (
+            "ARTICLE 1ER : La circulation et le stationnement sont temporairement réglementés Quai du Tinduff "
+            "du 23 au 28 novembre 2026 pour sécurisation des cales."
+        ),
+    },
+    {
+        "ref": "ARR-2026-012",
+        "title": "Arrêté temporaire de circulation et de stationnement Rue de la Mairie",
+        "category": "Arrêté de voirie",
+        "commission_id": "urbanisme_ports",
+        "publication_date": "2026-11-04",
         "signed_by": "Dominique CAP (Maire)",
         "applicant": "Entreprise Ouest Réseaux · Brest",
         "status": "Publié & Exécutoire",
         "content_excerpt": (
-            "ARTICLE 1ER : La circulation est temporairement réglementée sur le Quai du Tinduff "
-            "du 24 au 28 novembre 2026 par alternat de feux tricolores."
+            "ARTICLE 1ER : La circulation est temporairement réglementée Rue de la Mairie "
+            "du 10 au 14 novembre 2026 par alternat de feux tricolores."
         ),
     },
     {
-        "ref": "DELIB-2026-031",
-        "title": "Adoption du compte administratif 2025 et approbation nomenclature M57",
+        "ref": "DELIB-2026-025",
+        "title": "Délibération · Décision Modificative n° 2 au Budget Principal 2026 (Nomenclature M57)",
         "category": "Délibération du conseil",
         "commission_id": "finances_rh",
-        "publication_date": "2026-11-15",
+        "publication_date": "2026-10-28",
         "signed_by": "Dominique CAP (Maire)",
-        "applicant": "Direction des Finances",
+        "applicant": "Direction des Finances & Moyens",
         "status": "Publié & Exécutoire",
         "content_excerpt": (
             "Le Conseil Municipal, après en avoir délibéré à l'unanimité des membres présents, "
-            "approuve les comptes de gestion M57 de l'exercice 2025."
+            "approuve les ajustements budgétaires de fin d'exercice sous le référentiel comptable M57."
         ),
     },
     {
-        "ref": "MP-2026-008",
-        "title": "Attribution du marché public de réfection de la toiture du Gymnase de l'Avel-Vor",
+        "ref": "MP-2026-004",
+        "title": "Marché Public · Complexe Sportif du Rivage (Lot 1 Couverture et Étanchéité)",
         "category": "Marché public",
         "commission_id": "finances_rh",
-        "publication_date": "2026-11-12",
+        "publication_date": "2026-10-15",
         "signed_by": "Dominique CAP (Maire)",
-        "applicant": "SAS Charpentes d'Armor",
+        "applicant": "Société Ouest Couverture",
         "status": "Publié & Exécutoire",
         "content_excerpt": (
-            "Attribution du lot 01 Couverture et étanchéité pour un montant de 34 850 € HT."
+            "Attribution du Lot 1 Couverture et Étanchéité du complexe du Rivage pour un montant de 89 400 € HT à la société Ouest Couverture."
         ),
     },
     {
-        "ref": "PC-2026-042",
-        "title": "Permis de construire portant extension et toiture ardoise Ty-Ar-Braz",
+        "ref": "PC-2026-028",
+        "title": "Permis de construire portant surélévation et isolation thermique Keramberg",
         "category": "Autorisation d'urbanisme",
         "commission_id": "urbanisme_ports",
-        "publication_date": "2026-11-10",
-        "signed_by": "Paul Cueff (Par délégation)",
-        "applicant": "Mme et M. LE GALL (Particulier)",
+        "publication_date": "2026-10-02",
+        "signed_by": "Paul CUEFF (Adjoint à l'Urbanisme)",
+        "applicant": "Demandeur particulier (Identité protégée RGPD)",
         "status": "Publié & Exécutoire",
         "content_excerpt": (
-            "Arrêté accordant le permis de construire n° PC-2026-042 pour l'extension d'une habitation individuelle."
+            "Arrêté accordant le permis de construire n° PC-2026-028 pour la surélévation et isolation biosourcée d'une maison d'habitation."
         ),
     },
     # DOSSIER CCAS STRICTEMENT CONFIDENTIEL — NE DOIT JAMAIS SORTIR SUR LE REGISTRE PUBLIC
@@ -443,23 +471,111 @@ DEMO_PUBLIC_ACTS = [
 ]
 
 
+def init_public_acts_schema(repo: Any, tenant_id: str) -> None:
+    """Initialise la table public_acts dans SQLite et injecte les actes officiels initiaux."""
+    with repo._lock:
+        db = repo._db
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS public_acts (
+                tenant_id TEXT NOT NULL,
+                ref TEXT NOT NULL,
+                title TEXT NOT NULL,
+                category TEXT NOT NULL,
+                commission_id TEXT NOT NULL,
+                publication_date TEXT NOT NULL,
+                signed_by TEXT NOT NULL,
+                applicant TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'Publié & Exécutoire',
+                content_excerpt TEXT NOT NULL,
+                is_ccas_secret INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(tenant_id, ref)
+            )
+        """)
+        row = db.execute("SELECT COUNT(*) FROM public_acts WHERE tenant_id = ?", (tenant_id,)).fetchone()
+        count = row[0] if row else 0
+        if count == 0:
+            for act in DEMO_PUBLIC_ACTS:
+                db.execute("""
+                    INSERT OR IGNORE INTO public_acts (
+                        tenant_id, ref, title, category, commission_id, publication_date,
+                        signed_by, applicant, status, content_excerpt, is_ccas_secret
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    tenant_id,
+                    act["ref"],
+                    act["title"],
+                    act["category"],
+                    act["commission_id"],
+                    act["publication_date"],
+                    act["signed_by"],
+                    act["applicant"],
+                    act.get("status", "Publié & Exécutoire"),
+                    act["content_excerpt"],
+                    1 if act.get("is_ccas_secret") else 0,
+                ))
+            db.commit()
+
+
 def list_public_register_acts(
+    repo: Any = None,
+    tenant_id: str = "town-plougastel",
     query: Optional[str] = None,
     category: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """Retourne la liste des actes publiés au registre public officiel.
-    
+
     VERROU DE SÉCURITÉ ABSOLU :
-    Toute entrée appartenant à la commission 'enfance_sociale' ou marquée 'is_ccas_secret'
-    est impérativement filtrée et ne sera JAMAIS transmise.
+    Filtrage SQL strict excluant impérativement toute entrée CCAS
+    (commission_id NOT IN ('commission-2', 'enfance_sociale') AND is_ccas_secret = 0).
     """
+    if repo is not None and hasattr(repo, "_lock"):
+        init_public_acts_schema(repo, tenant_id)
+        with repo._lock:
+            db = repo._db
+            sql = """
+                SELECT ref, title, category, commission_id, publication_date, signed_by, applicant, status, content_excerpt, is_ccas_secret
+                FROM public_acts
+                WHERE tenant_id = ?
+                  AND commission_id NOT IN ('commission-2', 'enfance_sociale')
+                  AND is_ccas_secret = 0
+            """
+            params: List[Any] = [tenant_id]
+            if category and category.lower() != "all":
+                sql += " AND LOWER(category) LIKE ?"
+                params.append(f"%{category.lower()}%")
+            if query and query.strip():
+                q = f"%{query.strip().lower()}%"
+                sql += " AND (LOWER(ref) LIKE ? OR LOWER(title) LIKE ? OR LOWER(applicant) LIKE ?)"
+                params.extend([q, q, q])
+            sql += " ORDER BY publication_date DESC, ref DESC"
+            rows = db.execute(sql, tuple(params)).fetchall()
+            results = []
+            for r in rows:
+                applicant = r["applicant"]
+                if "particulier" in applicant.lower():
+                    applicant = "Demandeur particulier (Identité protégée RGPD)"
+                results.append({
+                    "ref": r["ref"],
+                    "title": r["title"],
+                    "category": r["category"],
+                    "commission_id": r["commission_id"],
+                    "publication_date": r["publication_date"],
+                    "signed_by": r["signed_by"],
+                    "applicant": applicant,
+                    "status": r["status"],
+                    "content_excerpt": r["content_excerpt"],
+                    "is_ccas_secret": bool(r["is_ccas_secret"]),
+                })
+            return results
+
+    # Fallback mémoire hors contexte repo
     results = []
     q = (query or "").lower().strip()
     cat = (category or "").lower().strip()
 
     for act in DEMO_PUBLIC_ACTS:
         # VERROU CCAS
-        if act.get("commission_id") == "enfance_sociale" or act.get("is_ccas_secret") is True:
+        if act.get("commission_id") in ("enfance_sociale", "commission-2") or act.get("is_ccas_secret") is True:
             continue
 
         if cat and cat != "all" and cat not in act["category"].lower():
@@ -473,7 +589,6 @@ def list_public_register_acts(
         ):
             continue
 
-        # Copie assainie (anonymisation des particuliers si besoin)
         sanitized = dict(act)
         if "particulier" in sanitized.get("applicant", "").lower():
             sanitized["applicant"] = "Demandeur particulier (Identité protégée RGPD)"
@@ -483,12 +598,47 @@ def list_public_register_acts(
     return results
 
 
-def get_public_register_act(ref: str) -> Optional[Dict[str, Any]]:
+def get_public_register_act(
+    ref: str,
+    repo: Any = None,
+    tenant_id: str = "town-plougastel",
+) -> Optional[Dict[str, Any]]:
     """Récupère le détail d'un acte publié au registre officiel."""
+    if repo is not None and hasattr(repo, "_lock"):
+        init_public_acts_schema(repo, tenant_id)
+        with repo._lock:
+            db = repo._db
+            row = db.execute("""
+                SELECT ref, title, category, commission_id, publication_date, signed_by, applicant, status, content_excerpt, is_ccas_secret
+                FROM public_acts
+                WHERE tenant_id = ?
+                  AND UPPER(ref) = UPPER(?)
+                  AND commission_id NOT IN ('commission-2', 'enfance_sociale')
+                  AND is_ccas_secret = 0
+            """, (tenant_id, ref)).fetchone()
+            if not row:
+                return None
+            applicant = row["applicant"]
+            if "particulier" in applicant.lower():
+                applicant = "Demandeur particulier (Identité protégée RGPD)"
+            return {
+                "ref": row["ref"],
+                "title": row["title"],
+                "category": row["category"],
+                "commission_id": row["commission_id"],
+                "publication_date": row["publication_date"],
+                "signed_by": row["signed_by"],
+                "applicant": applicant,
+                "status": row["status"],
+                "content_excerpt": row["content_excerpt"],
+                "is_ccas_secret": bool(row["is_ccas_secret"]),
+            }
+
+    # Fallback mémoire hors contexte repo
     for act in DEMO_PUBLIC_ACTS:
         if act["ref"].upper() == ref.upper():
             # VERROU DE SÉCURITÉ CCAS
-            if act.get("commission_id") == "enfance_sociale" or act.get("is_ccas_secret") is True:
+            if act.get("commission_id") in ("enfance_sociale", "commission-2") or act.get("is_ccas_secret") is True:
                 return None
             sanitized = dict(act)
             if "particulier" in sanitized.get("applicant", "").lower():

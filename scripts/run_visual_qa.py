@@ -4,6 +4,11 @@ import socket
 import sys
 from pathlib import Path
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 PORT = 19860
 
 def listening():
@@ -31,7 +36,9 @@ def main():
         res = subprocess.run(
             ["node", ".agent/skills/visual-qa/scripts/audit.mjs", f"http://127.0.0.1:{PORT}/demo.html"],
             capture_output=True,
-            text=True
+            text=True,
+            encoding="utf-8",
+            errors="replace"
         )
         print("STDOUT:")
         print(res.stdout)

@@ -20,26 +20,38 @@ def test_environment_routes_documents_to_large4_and_chat_to_glm(monkeypatch):
     assert configured.chat_model == "zai-glm-5-3-flash"
 
 
-def test_actual_extraction_and_rag_requests_have_their_own_model(tmp_path, monkeypatch):
+@pytest.mark.parametrize("content_blocks", [False, True])
+def test_actual_extraction_and_rag_requests_have_their_own_model(tmp_path, monkeypatch, content_blocks):
     monkeypatch.delenv("SSLKEYLOGFILE", raising=False)
     monkeypatch.delenv("QUICLOGDIR", raising=False)
     from travaux.llm import make_extractor
     from travaux.assistant_dossier import DossierAssistant
+    from travaux.assistant_changes import AssistantChanges
     configured = Settings(mode="staging", db_path=tmp_path / "models.sqlite3", password_hash=hash_password("a fake password for model routing"), public_origin="https://travaux.example", allowed_hosts=("travaux.example",), llm="mistral", mistral_url="https://api.eu.mistral.ai/v1/chat/completions", mistral_document_model="mistral-large-4-0", mistral_chat_model="zai-glm-5-3-flash", mistral_key="only-fake", egress_approved=True)
     models = []
     def provider(request):
         payload = json.loads(request.content)
         models.append(payload["model"])
-        result = {"candidates": [], "warnings": []} if payload["model"] == "mistral-large-4-0" else {"passages": []}
-        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(result)}}]})
+        result = {
+            "work_facts": {"candidates": [], "warnings": []},
+            "dossier_passages": {"passages": []},
+            "human_approved_change": {"operation": "note", "field": "", "value": "Recette fictive"},
+        }[payload["response_format"]["json_schema"]["name"]]
+        content = json.dumps(result)
+        if content_blocks:
+            content = [{"type": "thinking", "thinking": [{"type": "text", "text": "Raisonnement hors réponse"}]},
+                       {"type": "text", "text": content}]
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
     transport = httpx.MockTransport(provider)
     make_extractor(configured, transport=transport).extract("Document de recette fictif")
     repo = Repository(configured.db_path)
     try:
         DossierAssistant(repo, configured, transport=transport)._select("Question fictive", [], {})
+        plan = AssistantChanges(repo, configured, transport=transport)._plan("Ajoute une note : recette", {"values": {}})
+        assert plan.value == "Recette fictive"
     finally:
         repo.close()
-    assert models == ["mistral-large-4-0", "zai-glm-5-3-flash"]
+    assert models == ["mistral-large-4-0", "zai-glm-5-3-flash", "zai-glm-5-3-flash"]
 @pytest.mark.parametrize('variable', ['SSLKEYLOGFILE', 'QUICLOGDIR'])
 def test_rag_refuses_tls_diagnostics_before_sending_sources(tmp_path, monkeypatch, variable):
     from travaux.assistant_dossier import DossierAssistant

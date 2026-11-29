@@ -4,6 +4,7 @@ import {
   ShieldAlert, Building2, FileCheck, ArrowRight
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { toast } from 'sonner';
 
 export interface PendingJoinRequest {
   id: string;
@@ -72,7 +73,7 @@ export function EnrollmentApprovalQueue() {
     }));
 
     try {
-      const res = await fetch(`/api/v1/organization/join-requests/${requestId}/decision`, {
+      const res = await fetch(`/api/v1/organization/join-requests/directory/${requestId}/decision`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -95,7 +96,7 @@ export function EnrollmentApprovalQueue() {
       // Refresh queue
       await fetchRequests();
     } catch (err: any) {
-      alert(err.message);
+      toast.error(err.message || 'Erreur lors de l’enregistrement de la décision.');
       setDecisionDrafts(prev => ({
         ...prev,
         [requestId]: { ...prev[requestId], busy: false }
@@ -144,10 +145,10 @@ export function EnrollmentApprovalQueue() {
           <p className="text-sm font-medium">Chargement de la file d'attente...</p>
         </div>
       ) : requests.length === 0 ? (
-        <div className="py-12 border-2 border-dashed border-slate-200 rounded-xl text-center space-y-2 bg-slate-50/50">
-          <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
-          <h3 className="font-bold text-slate-800 text-base">Aucune demande en attente</h3>
-          <p className="text-xs text-slate-500 max-w-sm mx-auto">
+        <div className="py-12 border-2 border-dashed border-[#DDD7CB] rounded-[4px] text-center space-y-2 bg-[#FAF8F5]">
+          <CheckCircle2 className="w-10 h-10 text-[#1E5A3B] mx-auto" />
+          <h3 className="font-serif text-base font-normal text-[#171614]">Aucune demande en attente</h3>
+          <p className="text-xs text-[#706B62] max-w-sm mx-auto">
             Toutes les demandes d'adhésion ont été examinées et validées par la Direction Générale des Services.
           </p>
         </div>
@@ -165,7 +166,7 @@ export function EnrollmentApprovalQueue() {
             return (
               <div 
                 key={req.id} 
-                className="border rounded-xl p-5 bg-white shadow-xs hover:border-blue-300 transition-all space-y-4"
+                className="border border-[#DDD7CB] rounded-[4px] p-5 bg-[#FCFBF8] shadow-xs hover:border-[#BFB7A8] transition-all space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b pb-3">
                   <div>

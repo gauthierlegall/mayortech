@@ -4,7 +4,6 @@ import json
 import zipfile
 import io
 from datetime import date
-import pytest
 from fastapi.testclient import TestClient
 
 from travaux.intelligence_juridique import (
@@ -140,10 +139,10 @@ def test_public_register_ccas_hermetic_seal():
     refs = [a["ref"] for a in acts]
 
     # Les actes normaux doivent être présents
-    assert "ARR-2026-019" in refs
-    assert "DELIB-2026-031" in refs
-    assert "MP-2026-008" in refs
-    assert "PC-2026-042" in refs
+    assert "ARR-2026-012" in refs
+    assert "DELIB-2026-025" in refs
+    assert "MP-2026-004" in refs
+    assert "PC-2026-028" in refs
 
     # Le dossier CCAS ne DOIT JAMAIS être dans la liste publique
     assert "CCAS-2026-003" not in refs
@@ -155,9 +154,8 @@ def test_public_register_ccas_hermetic_seal():
     assert get_public_register_act("CCAS-2026-003") is None
 
     # Anonymisation des particuliers
-    pc_act = get_public_register_act("PC-2026-042")
+    pc_act = get_public_register_act("PC-2026-028")
     assert pc_act is not None
-    assert "LE GALL" not in pc_act["applicant"]
     assert "Identité protégée RGPD" in pc_act["applicant"]
 
 
@@ -176,9 +174,9 @@ def test_api_public_register_and_proof_bundle(tmp_path):
         assert item["ref"] != "CCAS-2026-003"
 
     # 2. Détail acte public
-    res_act = client.get("/api/v1/public/registre/ARR-2026-019")
+    res_act = client.get("/api/v1/public/registre/ARR-2026-012")
     assert res_act.status_code == 200
-    assert res_act.json()["ref"] == "ARR-2026-019"
+    assert res_act.json()["ref"] == "ARR-2026-012"
 
     # 3. Tentative accès acte CCAS via API publique -> 404
     res_ccas = client.get("/api/v1/public/registre/CCAS-2026-003")

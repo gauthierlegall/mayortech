@@ -1,5 +1,5 @@
 /**
- * Gabarits juridiques à variables & seuils de délégation pour MayorTech.
+ * Gabarits juridiques à variables & seuils de délégation pour Mandat.
  * Respecte Civic Craft & la règle Zéro Ressaisie.
  */
 
@@ -30,8 +30,8 @@ export const ACT_TEMPLATES: Record<string, ActTemplate> = {
     hasFinancialThreshold: false,
     variables: [
       { key: 'numero_arrete', label: 'Numéro arrêté', placeholder: 'ARR-2026-022', defaultValue: 'ARR-2026-022' },
-      { key: 'demandeur', label: 'Demandeur / Entreprise', placeholder: 'Entreprise Ouest Réseaux', defaultValue: 'Entreprise Ouest Réseaux · Brest' },
-      { key: 'voie', label: 'Voie communale concernée', placeholder: 'Rue de Pen ar Men', defaultValue: 'Rue de Pen ar Men' },
+      { key: 'demandeur', label: 'Demandeur / Entreprise', placeholder: 'Entreprise Ouest Réseaux', defaultValue: 'Entreprise Ouest Réseaux · Keravel-sur-Rive' },
+      { key: 'voie', label: 'Voie communale concernée', placeholder: 'Rue de des Roseaux', defaultValue: 'Rue de des Roseaux' },
       { key: 'date_debut', label: 'Date de début', placeholder: '25/11/2026', defaultValue: '25/11/2026', type: 'text' },
       { key: 'date_fin', label: 'Date de fin', placeholder: '02/12/2026', defaultValue: '02/12/2026', type: 'text' },
       { key: 'nature_travaux', label: 'Nature des travaux', placeholder: 'Pose de fourreaux télécoms', defaultValue: 'Tranchée sous trottoir pour raccordement fibre optique et enfouissement réseaux' },
@@ -40,7 +40,7 @@ export const ACT_TEMPLATES: Record<string, ActTemplate> = {
 
 ARTICLE 2 : Un alternat de circulation par feux tricolores est mis en place par l'entreprise adjudicataire. La vitesse maximale autorisée est abaissée à 30 km/h aux abords immédiats du chantier.
 
-ARTICLE 3 : Le présent arrêté est certifié exécutoire par le Maire de Plougastel-Daoulas, publié au registre public des actes administratifs et notifié au chef de brigade de gendarmerie.`,
+ARTICLE 3 : Le présent arrêté devient exécutoire à compter de sa transmission en Préfecture du Territoire des Rives et de son affichage réglementaire. Notifié au chef de brigade de gendarmerie.`,
   },
 
   deliberation: {
@@ -56,7 +56,7 @@ ARTICLE 3 : Le présent arrêté est certifié exécutoire par le Maire de Ploug
       { key: 'imputation_budgetaire', label: 'Imputation M57', placeholder: 'Chapitre 021 / Article 21318', defaultValue: 'Chapitre 021 / Article 21318 · Travaux bâtiments publics' },
       { key: 'commission', label: 'Commission saisie', placeholder: 'Commission Finances & RH', defaultValue: 'Commission des Finances et des Moyens Généraux' },
     ],
-    bodyTemplate: `Le Conseil Municipal de la Ville de Plougastel-Daoulas, légalement convoqué sous la présidence de Dominique CAP, Maire ;
+    bodyTemplate: `Le Conseil Municipal de la Ville de Keravel-sur-Rive, légalement convoqué sous la présidence de Camille Rivel, Maire ;
 
 VU le Code Général des Collectivités Territoriales et l'instruction budgétaire et comptable M57 ;
 VU l'avis favorable émis par la {{commission}} ;
@@ -65,7 +65,7 @@ CONSIDÉRANT l'objet : « {{objet}} » pour un engagement financier de {{montant
 DÉCIDE À L'UNANIMITÉ DES MEMBRES PRÉSENTS :
 ARTICLE 1ER : D'approuver l'opération financière visée pour un montant total de {{montant_ht}} € HT.
 ARTICLE 2 : Les crédits sont prévus et imputés sur l'exercice budgétaire 2026 selon la ventilation : {{imputation_budgetaire}}.
-ARTICLE 3 : Le Maire certifie sous sa responsabilité le caractère exécutoire du présent acte, télétransmis au contrôle de légalité en Préfecture du Finistère.`,
+ARTICLE 3 : Le présent acte est exécutoire dès sa télétransmission au représentant de l'État en Préfecture du Territoire des Rives et son affichage au recueil des actes administratifs.`,
   },
 
   marche: {
@@ -76,9 +76,9 @@ ARTICLE 3 : Le Maire certifie sous sa responsabilité le caractère exécutoire 
     hasFinancialThreshold: true,
     variables: [
       { key: 'numero_marche', label: 'Numéro de marché', placeholder: 'MP-2026-009', defaultValue: 'MP-2026-009' },
-      { key: 'titulaire', label: 'Entreprise attributaire', placeholder: 'SAS Armor Toiture & Façade', defaultValue: 'SAS Ouest Charpentes & Énergie · Quimper' },
+      { key: 'titulaire', label: 'Entreprise attributaire', placeholder: 'SAS Armor Toiture & Façade', defaultValue: 'SAS Ouest Charpentes & Énergie · Mont-des-Rives' },
       { key: 'montant_ht', label: 'Montant (€ HT)', placeholder: '38500', defaultValue: '38500', type: 'number' },
-      { key: 'lot', label: 'Lot et objet de prestation', placeholder: 'Lot 01 · Réfection de charpente', defaultValue: 'Lot 01 · Restauration des façades et étanchéité de l’espace culturel Avel-Vor' },
+      { key: 'lot', label: 'Lot et objet de prestation', placeholder: 'Lot 01 · Réfection de charpente', defaultValue: 'Lot 01 · Restauration des façades et étanchéité de l’espace culturel des Ajoncs' },
       { key: 'delai_execution', label: 'Délai d’exécution', placeholder: '90 jours calendaires', defaultValue: '90 jours calendaires à compter de l’ordre de service' },
     ],
     bodyTemplate: `ARTICLE 1ER : Le marché public {{numero_marche}} relatif à « {{lot}} » est attribué à la société {{titulaire}} pour un montant de {{montant_ht}} € HT.
@@ -96,8 +96,8 @@ ARTICLE 3 : La dépense sera imputée sur les crédits d’investissement du bud
     hasFinancialThreshold: false,
     variables: [
       { key: 'numero_dossier', label: 'Numéro ADS / Cerfa', placeholder: 'PC-2026-048', defaultValue: 'PC-2026-048' },
-      { key: 'demandeur', label: 'Pétitionnaire', placeholder: 'M. & Mme Jean-Luc QUÉRÉ', defaultValue: 'M. & Mme Jean-Luc QUÉRÉ' },
-      { key: 'parcelle', label: 'Référence cadastrale', placeholder: 'Section AC n° 142', defaultValue: 'Cadastre Section AC n° 142 · 18 Route de l’Auberlac’h' },
+      { key: 'demandeur', label: 'Pétitionnaire', placeholder: 'M. & Mme Émile Sorel', defaultValue: 'M. & Mme Émile Sorel' },
+      { key: 'parcelle', label: 'Référence cadastrale', placeholder: 'Section AC n° 142', defaultValue: 'Cadastre Section AC n° 142 · 18 Route de la Rivière · Keravel-sur-Rive' },
       { key: 'surface_plancher', label: 'Surface de plancher', placeholder: '128 m²', defaultValue: '128 m² de surface de plancher créée' },
       { key: 'destination', label: 'Destination du projet', placeholder: 'Extension d’habitation individuelle', defaultValue: 'Extension d’habitation individuelle avec toiture ardoise naturelle et bardage bois' },
     ],
@@ -111,12 +111,18 @@ ARTICLE 3 : Le présent arrêté sera affiché en mairie et sur le terrain d’a
 
 /**
  * Remplace les variables {{key}} dans le texte par leurs valeurs effectives.
+ * Formate les montants numériques avec séparateurs de milliers (ex: 38 500).
  */
 export function renderTemplateText(templateText: string, variables: Record<string, string>): string {
   let result = templateText;
   for (const [key, val] of Object.entries(variables)) {
     const regex = new RegExp(`\\{\\{${key}\\}\\}`, 'g');
-    result = result.replace(regex, val || `[${key}]`);
+    let displayVal = val || `[${key}]`;
+    if (key === 'montant_ht' && val && !isNaN(Number(val.replace(/\s/g, '')))) {
+      const cleanNum = Number(val.replace(/\s/g, ''));
+      displayVal = new Intl.NumberFormat('fr-FR').format(cleanNum);
+    }
+    result = result.replace(regex, displayVal);
   }
   return result;
 }

@@ -56,7 +56,7 @@ def test_nested_runtime_reuse_is_complete_but_not_a_vendor_wildcard(tmp_path):
     items = deploy.inventory(root)
     assert RESOURCES.issubset(items)
     assert RESOURCES.issubset(common.REQUIRED)
-    assert all("NEVER_SHIP" not in (root / name).read_text() for name in items)
+    assert all(b"NEVER_SHIP" not in (root / name).read_bytes() for name in items)
 
 
 def test_package_carries_explicit_public_contract(tmp_path):

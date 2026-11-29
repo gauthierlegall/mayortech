@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import datetime
-import uuid
+import hashlib
+import hmac
 import re
-from typing import Any, Callable, Dict, List, Optional
-from fastapi import FastAPI, Depends, Query, Response, status
+import uuid
+from typing import Any, Dict, List, Optional
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .domain import DomainError
+from .mandat_demo import DEMO_PERSONA_POSTS, DIRECTORY_PEOPLE, fictionalize_fixture, is_mandat_demo
 
 
 class MunicipalInput(BaseModel):
@@ -81,8 +84,9 @@ class JoinRequestSubmission(MunicipalInput):
 
 
 class MunicipalDirectoryRepository:
-    def __init__(self, repo_or_db):
+    def __init__(self, repo_or_db, settings=None):
         import threading
+        self.settings = settings
         if hasattr(repo_or_db, "_db"):
             self.repo = repo_or_db
             self._db = repo_or_db._db
@@ -436,10 +440,33 @@ class MunicipalDirectoryRepository:
         ]
 
     # Join requests methods
-    def request_join(self, tenant_id: str, email: str, nom: str, prenom: str, poste_souhaite: str, code_organisation: str) -> Dict[str, Any]:
+    def request_join(
+        self,
+        tenant_id: str,
+        email: str,
+        nom: str,
+        prenom: str,
+        poste_souhaite: str,
+        code_organisation: str,
+        settings: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        cfg = settings or self.settings
+        effective_code = ""
+        if cfg is not None:
+            if getattr(cfg, "mode", None) == "demo":
+                effective_code = getattr(cfg, "effective_organization_join_code", "") or "PLOUGASTEL-2026"
+            else:
+                effective_code = getattr(cfg, "effective_organization_join_code", "")
+        else:
+            effective_code = "PLOUGASTEL-2026"
+
+        if not effective_code:
+            raise DomainError("forbidden", "L'enrôlement par code d'organisation n'est pas activé.")
+
         clean_code = code_organisation.strip().upper()
-        if clean_code != "PLOUGASTEL-2026":
+        if not hmac.compare_digest(clean_code, effective_code.strip().upper()):
             raise DomainError("invalid_input", "Code confidentiel municipal invalide ou expiré.")
+
         req_id = str(uuid.uuid4())
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
         with self._lock:
@@ -552,7 +579,25 @@ class MunicipalDirectoryRepository:
 
         if new_status == "approved":
             # Auto-create or activate in directory
-            matricule_generated = f"AGT-{abs(hash(req['email'])) % 900 + 100}"
+            email_clean = req["email"].strip().lower()
+            digest_int = int(hashlib.sha256(email_clean.encode("utf-8")).hexdigest()[:8], 16)
+            base_num = (digest_int % 900) + 100
+            candidate_num = base_num
+            with self._lock:
+                cursor = self._db.cursor()
+                while True:
+                    candidate_matricule = f"AGT-{candidate_num:03d}"
+                    cursor.execute(
+                        "SELECT COUNT(*) FROM municipal_directory_entries WHERE tenant_id = ? AND matricule = ?",
+                        (tenant_id, candidate_matricule),
+                    )
+                    if cursor.fetchone()[0] == 0:
+                        matricule_generated = candidate_matricule
+                        break
+                    candidate_num = (candidate_num + 1) if candidate_num < 999 else 100
+                    if candidate_num == base_num:
+                        matricule_generated = f"AGT-{uuid.uuid4().hex[:6].upper()}"
+                        break
             entry_data = MunicipalEntryInput(
                 matricule=matricule_generated,
                 nom=req["nom"],
@@ -575,11 +620,14 @@ class MunicipalDirectoryRepository:
         return self.get_join_request(tenant_id, request_id)
 
     def seed_default_directory(self, tenant_id: str) -> None:
-        """Seeds initial municipal directory for Plougastel-Daoulas if empty."""
-        with self._lock:
-            cursor = self._db.cursor()
-            cursor.execute("SELECT COUNT(*) FROM municipal_directory_entries WHERE tenant_id = ?", (tenant_id,))
-            if cursor.fetchone()[0] > 0:
+        """Seed the directory and reconcile the known public Mandat fixture records."""
+        mandat = self.settings is not None and is_mandat_demo(self.settings) and tenant_id == self.settings.tenant_id
+        if not mandat:
+            with self._lock:
+                exists = self._db.execute(
+                    "SELECT 1 FROM municipal_directory_entries WHERE tenant_id=? LIMIT 1", (tenant_id,)
+                ).fetchone()
+            if exists:
                 return
 
         defaults = [
@@ -590,7 +638,7 @@ class MunicipalDirectoryRepository:
             ("ELU-004", "QUÉRÉ", "Hélène", "culture.elu@ville-plougastel.bzh", "elu", "Exécutif Municipal", "Adjointe à la Culture & Vie Associative", "commission-4", 4, "admin", 1, "Arrêté 2026-04", None, "02 98 37 57 62"),
             ("ELU-005", "BOURHIS", "Marc", "social.elu@ville-plougastel.bzh", "elu", "Exécutif Municipal", "Adjoint aux Solidarités & Enfance", "commission-2", 4, "admin", 1, "Arrêté 2026-05", None, "02 98 37 57 63"),
             # ADMINISTRATION & CADRES
-            ("AGT-001", "DGS", "Titulaire", "dgs@ville-plougastel.bzh", "titulaire", "Direction Générale", "Directeur Général des Services", "all", 5, "admin", 1, "Délégation DGS 2026", None, "02 98 37 57 58"),
+            ("AGT-001", "BERNARD", "Laurence", "dgs@ville-plougastel.bzh", "titulaire", "Direction Générale", "Directrice Générale des Services (DGS)", "all", 5, "admin", 1, "Délégation DGS 2026", None, "02 98 37 57 58"),
             ("AGT-010", "DST", "Titulaire", "dst@ville-plougastel.bzh", "titulaire", "Services Techniques", "Directeur des Services Techniques", "commission-3", 3, "editor", 0, None, None, "02 98 37 57 70"),
             ("AGT-011", "DUPONT", "Marie", "urbanisme@ville-plougastel.bzh", "titulaire", "Urbanisme & Foncier", "Instructeur Droit des Sols", "commission-3", 2, "editor", 0, None, None, "02 98 37 57 71"),
             ("AGT-012", "KERVELLA", "Yann", "ports.tinduff@ville-plougastel.bzh", "titulaire", "Ports & Littoral", "Responsable Ports du Tinduff & Cales", "commission-3", 2, "editor", 0, None, None, "02 98 37 57 72"),
@@ -602,6 +650,22 @@ class MunicipalDirectoryRepository:
             ("AGT-041", "MADEC", "Benoît", "scolaire@ville-plougastel.bzh", "titulaire", "Enfance & Écoles", "Responsable Affaires Scolaires & Restauration", "commission-2", 2, "editor", 0, None, None, "02 98 37 57 86"),
         ]
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        if mandat:
+            entries = []
+            for matricule, _, _, email, statut, direction, poste, *details in defaults:
+                persona = DEMO_PERSONA_POSTS.get(matricule)
+                if persona:
+                    poste = persona[2]
+                entries.append((
+                    matricule, *DIRECTORY_PEOPLE[matricule],
+                    *fictionalize_fixture((email, statut, direction, poste, *details[:-1])), "",
+                ))
+            defaults = entries
+        reconcile = """
+                    ON CONFLICT(tenant_id, matricule) DO UPDATE SET
+                        nom=excluded.nom, prenom=excluded.prenom, poste=excluded.poste, updated_at=excluded.updated_at
+                    WHERE nom IS NOT excluded.nom OR prenom IS NOT excluded.prenom OR poste IS NOT excluded.poste
+                    """ if mandat else ""
         with self._lock:
             for item in defaults:
                 self._db.execute(
@@ -612,7 +676,7 @@ class MunicipalDirectoryRepository:
                         delegation_signature, arrete_delegation, suppleant_id,
                         telephone, active, created_at, updated_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-                    """,
+                    """ + reconcile,
                     (
                         str(uuid.uuid4()), tenant_id, item[0], item[1], item[2], item[3],
                         item[4], item[5], item[6], item[7], item[8], item[9],
@@ -646,7 +710,15 @@ class MunicipalDirectoryRepository:
         }
 
 
-def register_municipal_directory_routes(app: FastAPI, repo, tenant_id: str, actor_dep, directory: MunicipalDirectoryRepository):
+def register_municipal_directory_routes(
+    app: FastAPI,
+    repo,
+    tenant_id: str,
+    actor_dep,
+    directory: MunicipalDirectoryRepository,
+    settings=None,
+    sessions=None,
+):
     @app.get("/api/v1/municipal/directory")
     def list_municipal_directory(
         commission_id: Optional[str] = None,
@@ -690,14 +762,19 @@ def register_municipal_directory_routes(app: FastAPI, repo, tenant_id: str, acto
         return directory.create_delegation(tenant_id, body)
 
     @app.post("/api/v1/organization/join-requests", status_code=status.HTTP_201_CREATED)
-    def submit_join_request(body: JoinRequestSubmission):
+    def submit_join_request(request: Request, body: JoinRequestSubmission):
+        client_ip = request.client.host if request.client else "127.0.0.1"
+        if sessions is not None:
+            if not sessions.allow_attempt(f"join:{client_ip}"):
+                raise HTTPException(status_code=429, detail="Trop de tentatives d'enrôlement. Réessayez plus tard.")
         return directory.request_join(
             tenant_id,
             email=body.email,
             nom=body.nom,
             prenom=body.prenom,
             poste_souhaite=body.poste_souhaite or "",
-            code_organisation=body.code_organisation
+            code_organisation=body.code_organisation,
+            settings=settings,
         )
 
     @app.get("/api/v1/organization/join-requests/pending")
@@ -706,7 +783,7 @@ def register_municipal_directory_routes(app: FastAPI, repo, tenant_id: str, acto
             raise DomainError("forbidden", "Seul un administrateur peut examiner les demandes d'enrôlement.")
         return directory.list_join_requests(tenant_id, status_filter="pending")
 
-    @app.post("/api/v1/organization/join-requests/{request_id}/decision")
+    @app.post("/api/v1/organization/join-requests/directory/{request_id}/decision")
     def decide_join_request(request_id: str, body: JoinDecisionInput, current=Depends(actor_dep)):
         if current.get("role") != "admin":
             raise DomainError("forbidden", "Seul un administrateur peut statuer sur une demande d'enrôlement.")

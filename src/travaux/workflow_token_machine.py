@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from .domain import DomainError
 from .workflow_engine import WorkflowEngineRepository, utc_now_iso
@@ -43,7 +43,7 @@ class TokenEngine:
             initial_variables=initial_variables or {},
         )
 
-        definition = self.repo.get_definition(definition_id)
+        definition = self.repo.get_definition(definition_id, tenant_id=tenant_id)
         bpmn_data = definition.get("version", {}).get("bpmn_json", {})
         nodes = bpmn_data.get("nodes", [])
 
@@ -69,13 +69,17 @@ class TokenEngine:
         token_id: str,
         actor_id: str,
         form_data: Dict[str, Any],
+        *,
+        tenant_id: str,
     ) -> Dict[str, Any]:
         """Completes a human user task, records submitted form variables, and routes downstream."""
-        token = self.repo.get_token(token_id)
-        if token["state"] not in {"active", "waiting"}:
+        token = self.repo.get_token(token_id, tenant_id=tenant_id)
+        if token["node_type"] != "userTask" or token["state"] not in {"active", "waiting"}:
             raise DomainError("invalid_state", f"Le jeton {token_id} n'est pas dans un état actif.")
+        if token["assigned_user_id"] is not None and token["assigned_user_id"] != actor_id:
+            raise DomainError("forbidden", "La tâche est affectée à un autre agent.")
 
-        instance = self.repo.get_instance(token["instance_id"])
+        instance = self.repo.get_instance(token["instance_id"], tenant_id=tenant_id)
         if instance["state"] != "running":
             raise DomainError("invalid_state", f"L'instance de workflow est terminée ({instance['state']}).")
 
@@ -86,6 +90,7 @@ class TokenEngine:
             instance_id=instance["id"],
             state="running",
             new_variables=new_vars,
+            tenant_id=tenant_id,
         )
 
         # Mark token consumed
@@ -93,10 +98,11 @@ class TokenEngine:
             token_id=token_id,
             actor_id=actor_id,
             completion_payload=form_data,
+            tenant_id=tenant_id,
         )
 
         # Retrieve BPMN structure
-        definition = self.repo.get_definition(instance["definition_id"])
+        definition = self.repo.get_definition(instance["definition_id"], tenant_id=tenant_id)
         bpmn_data = definition.get("version", {}).get("bpmn_json", {})
 
         # Advance downstream from completed task
@@ -233,7 +239,7 @@ class TokenEngine:
             node_def = nodes.get(node_id, {})
             action_name = node_def.get("action", "seal_decision_hash")
 
-            result_vars = self._execute_service_task(instance_id, action_name, node_def)
+            result_vars = self._execute_service_task(instance_id, action_name)
 
             # Consume token and update variables
             self.repo.consume_token(token_id, actor_id="system_service", completion_payload=result_vars)
@@ -272,49 +278,16 @@ class TokenEngine:
         self,
         instance_id: str,
         action: str,
-        node_def: Dict[str, Any],
     ) -> Dict[str, Any]:
-        """Executes sovereign municipal service tasks."""
-        instance = self.repo.get_instance(instance_id)
-        vars_dict = instance["variables"]
-
-        if action == "generate_decision_pdf":
-            # Generate official municipal decision certificate
-            stamp = utc_now_iso()
-            doc_ref = f"DEC-{instance['business_key']}-{datetime.now().year}"
-            payload = f"{doc_ref}:{instance['title']}:{instance['initiator_name']}:{stamp}"
-            sha256 = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-            return {
-                "decision_pdf_generated": True,
-                "decision_pdf_reference": doc_ref,
-                "decision_pdf_sha256": sha256,
-                "decision_pdf_timestamp": stamp,
-            }
-
-        elif action == "seal_decision_hash":
-            # Compute cryptographic audit seal
-            payload = json.dumps(vars_dict, sort_keys=True)
+        """Run an implemented local service or record its unavailability."""
+        if action == "seal_decision_hash":
+            payload = json.dumps(self.repo.get_instance(instance_id)["variables"], sort_keys=True)
             sha256 = hashlib.sha256(payload.encode("utf-8")).hexdigest()
             return {
                 "integrity_seal_sha256": sha256,
                 "sealed_at": utc_now_iso(),
             }
-
-        elif action == "notify_commission_members":
-            return {
-                "notifications_dispatched": True,
-                "commission_notified": node_def.get("commission", "general"),
-                "notified_at": utc_now_iso(),
-            }
-
-        elif action == "publish_to_display":
-            return {
-                "published_to_legal_display": True,
-                "display_url": f"/espace.html#/affichage-legal/{instance['business_key']}",
-                "published_at": utc_now_iso(),
-            }
-
-        return {"service_task_executed": action, "executed_at": utc_now_iso()}
+        return {"service_task": action, "service_task_status": "unavailable"}
 
     def _evaluate_condition(self, expr: str, variables: Dict[str, Any]) -> bool:
         """Safely evaluates boolean/comparison conditions against workflow variables."""
@@ -368,9 +341,9 @@ class TokenEngine:
 
         return False
 
-    def run_sla_escalations(self) -> List[Dict[str, Any]]:
+    def run_sla_escalations(self, tenant_id: str) -> List[Dict[str, Any]]:
         """Scans and executes escalations for expired timers."""
-        expired = self.repo.check_expired_timers()
+        expired = self.repo.check_expired_timers(tenant_id)
         escalated = []
         for timer in expired:
             timer_id = timer["id"]

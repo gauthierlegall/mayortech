@@ -74,7 +74,7 @@ REGEX_PATTERNS = [
         "Dossier social / Données CCAS sensibles",
         "[DOSSIER SOCIAL OCCULTÉ RGPD]",
         re.compile(
-            r"(?:Famille\s+[A-Z]\.|\bDossier\s+Anonymisé\s+Réf\s*#\d+|\bAide\s+Sociale\s+Réf\s*#\d+)",
+            r"(?:Famille\s+[A-Za-zÀ-ÖØ-öø-ÿ'-]+(?:\s*\([^)]*#\d+[^)]*\))?|Dossier\s+nominatif\s+confidentiel\s*#\d+|\bDossier\s+Anonymisé\s+Réf\s*#\d+|\bAide\s+Sociale\s+Réf\s*#\d+|#\d+)",
             re.IGNORECASE,
         ),
     ),
@@ -224,12 +224,16 @@ def anonymize_text(
 # Schemas Pydantic pour l'API HTTP
 class DetectRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=500_000)
+    commission_id: Optional[str] = None
+    is_confidential_ccas: Optional[bool] = False
 
 
 class ApplyRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=500_000)
     selected_ids: Optional[List[str]] = None
     custom_replacement: Optional[str] = None
+    commission_id: Optional[str] = None
+    is_confidential_ccas: Optional[bool] = False
 
 
 def register_anonymizer_routes(app: FastAPI, repo: Any, tenant: str, actor: Any, settings: Any):
@@ -238,6 +242,19 @@ def register_anonymizer_routes(app: FastAPI, repo: Any, tenant: str, actor: Any,
     @app.post("/api/v1/anonymizer/detect")
     async def api_detect_personal_data(req: DetectRequest, request: Request):
         actor(request)
+        if (
+            req.is_confidential_ccas
+            or req.commission_id in ("commission-2", "comm_solidarites_enfance", "enfance_sociale")
+            or "L.226-13" in req.text
+            or "Secret L.226-13" in req.text
+        ):
+            return JSONResponse(
+                {
+                    "error": "ccas_secret_l226_13_non_publishable",
+                    "detail": "Les dossiers CCAS couverts par le secret professionnel (Art. L. 226-13 du Code Pénal) ne peuvent être rendus publiables.",
+                },
+                status_code=403,
+            )
         entities = detect_personal_data(req.text)
         orig_sha = hashlib.sha256(req.text.encode("utf-8")).hexdigest()
         return JSONResponse({
@@ -249,6 +266,19 @@ def register_anonymizer_routes(app: FastAPI, repo: Any, tenant: str, actor: Any,
     @app.post("/api/v1/anonymizer/apply")
     async def api_apply_anonymization(req: ApplyRequest, request: Request):
         actor(request)
+        if (
+            req.is_confidential_ccas
+            or req.commission_id in ("commission-2", "comm_solidarites_enfance", "enfance_sociale")
+            or "L.226-13" in req.text
+            or "Secret L.226-13" in req.text
+        ):
+            return JSONResponse(
+                {
+                    "error": "ccas_secret_l226_13_non_publishable",
+                    "detail": "Les dossiers CCAS couverts par le secret professionnel (Art. L. 226-13 du Code Pénal) ne peuvent être rendus publiables.",
+                },
+                status_code=403,
+            )
         result = anonymize_text(
             text=req.text,
             selected_ids=req.selected_ids,

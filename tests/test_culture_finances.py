@@ -119,7 +119,7 @@ def test_reservation_cancellation(cf):
     )
     assert r["status"] == "confirmed"
 
-    cancelled = cf.cancel_reservation("tenant-alpha", r["id"], updated_by="user-culture")
+    cancelled = cf.cancel_reservation("tenant-alpha", r["id"], project_id="PRJ-CULT-1", updated_by="user-culture")
     assert cancelled["status"] == "cancelled"
 
     # Now that it's cancelled, the same slot can be booked by another project

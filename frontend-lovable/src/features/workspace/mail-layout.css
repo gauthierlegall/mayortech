@@ -1,16 +1,24 @@
 /* Lovable ZIP v2 Mail.tsx / styles.css: same three-column structure and classes
    adapted to the existing audited mailbox controller and real project links.
    Archive SHA256 5667d2a6d1d03259a3067863c2478243dc5ed582cd7ebd5bcd3812119fe46680. */
-.mail-page.integrated-panel .lovable-mail .inbox-heading{align-items:center;margin:0 0 25px;gap:18px}
-.mail-page.integrated-panel .lovable-mail .inbox-heading-copy{display:block;min-width:0}
-.mail-page.integrated-panel .lovable-mail .inbox-heading h1{font-size:28px;font-weight:650;line-height:1.25}
-.mail-page.integrated-panel .lovable-mail .inbox-caption{margin-top:8px;color:var(--muted-foreground);font-size:11px}
-.mail-page.integrated-panel .lovable-mail .inbox-heading>div:last-child{align-items:center;gap:8px}
-.mail-page.integrated-panel .lovable-mail [data-inbox=refresh]{padding:8px;font-size:11px;border:0;background:transparent;color:var(--muted-foreground);min-height:34px}
-.mail-page.integrated-panel .lovable-mail [data-inbox=compose]{font-size:12px;min-height:36px;white-space:normal}
-.mail-page.integrated-panel .lovable-mail .inbox-connect{font-size:12px;min-height:36px;white-space:normal;text-align:center}
-.mail-page.integrated-panel .lovable-mail>.inbox-layout{grid-template-columns:170px 310px minmax(0,1fr);border:0;border-top:1px solid var(--border);border-radius:0;min-height:calc(100vh - 190px);overflow:visible}
-.mail-page.integrated-panel .lovable-mail .inbox-folders{min-width:0;padding:20px 15px 0 0}
+.mail-page.integrated-panel .lovable-mail .inbox-heading{display:none !important}
+.mail-page.integrated-panel .lovable-mail .inbox-heading-copy{display:none !important}
+.mail-page.integrated-panel .lovable-mail .inbox-heading h1{display:none !important}
+.mail-page.integrated-panel .lovable-mail .inbox-caption{display:none !important}
+.mail-page.integrated-panel .inbox-heading h1{display:none !important}
+.mail-page.integrated-panel .inbox-caption{display:none !important}
+.mail-page.integrated-panel .lovable-mail .inbox-heading>div:last-child{display:none !important}
+.mail-page.integrated-panel .lovable-mail [data-inbox=refresh]{display:none !important}
+.mail-page.integrated-panel .lovable-mail [data-inbox=compose]{display:none !important}
+.mail-page.integrated-panel .lovable-mail .inbox-connect{display:none !important}
+.mail-page.integrated-panel .lovable-mail>.inbox-layout,
+.mail-page.integrated-panel .lovable-mail>.inbox-layout[data-mail-split],
+.mail-page.integrated-panel .lovable-mail>.inbox-layout[data-mail-split-active=true]{grid-template-columns:340px 10px minmax(0,1fr) !important;border:0;border-top:1px solid var(--border-hairline, #DDD7CB);border-radius:0;min-height:calc(100vh - 190px);overflow:visible}
+.mail-page.integrated-panel .lovable-mail .inbox-folders,
+.mail-page.integrated-panel .lovable-mail>.inbox-layout>.inbox-folders{display:none !important;width:0 !important;min-width:0 !important;padding:0 !important;margin:0 !important}
+.mail-page.integrated-panel .lovable-mail>.inbox-layout>.inbox-list{grid-column:1 !important}
+.mail-page.integrated-panel .lovable-mail>.inbox-layout>.mail-splitter{grid-column:2 !important}
+.mail-page.integrated-panel .lovable-mail>.inbox-layout>.inbox-reader{grid-column:3 !important}
 .mail-page.integrated-panel .mail-folder-options,.mail-page.integrated-panel .mail-project-options{display:grid;gap:7px}
 .mail-page.integrated-panel .inbox-folders a{display:flex;align-items:center;gap:10px;min-width:0;min-height:35px;padding:9px 11px;border-radius:5px;font-size:11px;line-height:1.5}
 .mail-page.integrated-panel .inbox-folders a>svg{flex-shrink:0;color:var(--muted-foreground)}
@@ -48,13 +56,13 @@
 .mail-page.integrated-panel .mail-history-link{font-size:11px;color:var(--muted-foreground);padding:12px 0 16px}
 .mail-page.integrated-panel .mail-history-link a{text-decoration:underline;text-underline-offset:3px}
 @media(max-width:1250px){
- .mail-page.integrated-panel .lovable-mail>.inbox-layout{grid-template-columns:145px 270px minmax(0,1fr)}
+ .mail-page.integrated-panel .lovable-mail>.inbox-layout{grid-template-columns:300px minmax(0,1fr) !important}
  .mail-page.integrated-panel .lovable-mail .inbox-folders{padding-right:8px}
  .mail-page.integrated-panel .inbox-folders a{padding:8px 7px;gap:7px}
  .mail-page.integrated-panel .lovable-mail .inbox-reader{padding:20px}
 }
 @media(max-width:950px){
- .mail-page.integrated-panel .lovable-mail>.inbox-layout{grid-template-columns:135px minmax(0,1fr)}
+ .mail-page.integrated-panel .lovable-mail>.inbox-layout{grid-template-columns:1fr !important}
  .mail-page.integrated-panel .lovable-mail .inbox-reader{display:none;grid-column:2;padding:20px}
  .mail-page.integrated-panel .lovable-mail .inbox-reader.has-selection{display:block}
  .mail-page.integrated-panel .lovable-mail .inbox-layout:has(.has-selection) .inbox-list{display:none}
@@ -65,7 +73,7 @@
  .mail-page.integrated-panel .lovable-mail .inbox-heading>div:last-child{width:100%;flex-wrap:wrap}
  .mail-page.integrated-panel .lovable-mail .inbox-connect{min-height:44px;flex:1}
  .mail-page.integrated-panel .lovable-mail>.inbox-layout{display:block;min-height:60vh;overflow:hidden}
- .mail-page.integrated-panel .lovable-mail .inbox-folders{display:block;padding:10px 0;min-width:0;max-width:100%}
+ .mail-page.integrated-panel .lovable-mail .inbox-folders{display:none !important}
  .mail-page.integrated-panel .mail-folder-options{display:flex;overflow-x:auto;gap:6px;padding:2px 2px 7px;scrollbar-width:thin}
  .mail-page.integrated-panel .mail-folder-options a{flex-shrink:0;white-space:nowrap;min-height:40px;font-size:11px;gap:6px;padding:8px}
  .mail-page.integrated-panel .mail-project-options{display:none}

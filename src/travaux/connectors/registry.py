@@ -188,7 +188,7 @@ class MatrixTchapNtfyAdapter(ConnectorAdapter):
             success=True,
             external_id=msg_id,
             status="delivered",
-            message=f"Notification d'alerte SLA transmise aux agents d'astreinte via canal souverain.",
+            message="Notification d'alerte SLA transmise aux agents d'astreinte via canal souverain.",
         )
 
     def handle_webhook(self, event_payload: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, Any]:

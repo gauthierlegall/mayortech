@@ -18,10 +18,14 @@ import {
   ArrowRight,
   Building2,
   ExternalLink,
-  Info
+  Info,
+  X,
+  Eye,
+  Plus
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useWorkspace } from '../workspace/context';
+import {formatDate} from '../workspace/model';
 
 interface ConvocationInfo {
   clear_days_required: number;
@@ -94,8 +98,8 @@ interface CouncilSessionDetail {
 }
 
 export function CouncilSessionView() {
-  const { api, bootstrap, activeCommissionId } = useWorkspace();
-  const canWrite = bootstrap?.permissions?.workspace?.write !== false;
+  const {api,bootstrap,session:workspaceSession,state}=useWorkspace();
+  const canWrite=workspaceSession?.public_demo!==true&&bootstrap?.permissions?.workspace?.write===true;
 
   const [activeTab, setActiveTab] = useState<'convocation' | 'tenue' | 'publication'>('convocation');
   const [session, setSession] = useState<CouncilSessionDetail | null>(null);
@@ -106,25 +110,61 @@ export function CouncilSessionView() {
 
   // Quick voting form per item
   const [votingItemId, setVotingItemId] = useState<string | null>(null);
-  const [votesPour, setVotesPour] = useState<number>(27);
+  const [votesPour, setVotesPour] = useState<number>(0);
   const [votesContre, setVotesContre] = useState<number>(0);
-  const [votesAbs, setVotesAbs] = useState<number>(2);
+  const [votesAbs, setVotesAbs] = useState<number>(0);
   const [votesNppv, setVotesNppv] = useState<number>(0);
+  const [selectedItemForSheet, setSelectedItemForSheet] = useState<CouncilAgendaItem | null>(null);
+
+  // Modal ajout de point à l'ordre du jour
+  const [isAddAgendaModalOpen, setIsAddAgendaModalOpen] = useState(false);
+  const [newDelibRef, setNewDelibRef] = useState('');
+  const [newDelibTitle, setNewDelibTitle] = useState('');
+  const [newDelibRapporteur, setNewDelibRapporteur] = useState('');
+  const [newDelibNote, setNewDelibNote] = useState('');
+
+  const handleAddAgendaItem = async () => {
+    if(!session||!canWrite)return;
+    if (!newDelibRef.trim() || !newDelibTitle.trim()) {
+      setError('Veuillez renseigner au minimum la référence et le titre de la délibération.');
+      return;
+    }
+    setActionBusy(true);
+    try {
+      const res = await fetch(`/api/v1/council-sessions/${encodeURIComponent(session.id)}/agenda-items`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'Travaux' },
+        body: JSON.stringify({
+          deliberation_ref: newDelibRef.trim(),
+          title: newDelibTitle.trim(),
+          rapporteur: newDelibRapporteur.trim(),
+          summary_note: newDelibNote.trim() || 'Note explicative de synthèse en cours de rédaction (art. L.2121-12 CGCT).',
+        }),
+      });
+      if (res.ok) {
+        setFeedback('Point ajouté à l’ordre du jour avec succès.');
+        setIsAddAgendaModalOpen(false);
+        setNewDelibTitle('');
+        setNewDelibNote('');
+        await loadCouncilSession();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setError(err.detail || 'Erreur lors de l’ajout du point.');
+      }
+    } catch {
+      setError('Erreur réseau lors de l’ajout du point.');
+    } finally {
+      setActionBusy(false);
+    }
+  };
 
   const loadCouncilSession = async () => {
     try {
       setLoading(true);
       setError('');
-      if (api?.councilSession) {
-        const data = await api.councilSession('CS-2026-11-26');
-        setSession(data);
-      } else {
-        const res = await fetch('/api/v1/council-sessions/CS-2026-11-26', { credentials: 'same-origin' });
-        if (res.ok) {
-          const data = await res.json();
-          setSession(data);
-        }
-      }
+      const list=await api.councilSessions();
+      const first=Array.isArray(list?.items)?list.items[0]:null;
+      setSession(first?.id?await api.councilSession(first.id):null);
     } catch (e: any) {
       setError(e?.message || 'Erreur lors du chargement de la séance du conseil.');
     } finally {
@@ -239,7 +279,7 @@ export function CouncilSessionView() {
 
       setSession(resData);
       setVotingItemId(null);
-      setFeedback('Scrutin enregistré et certifié au procès-verbal.');
+      setFeedback('Scrutin enregistré.');
       setTimeout(() => setFeedback(''), 4000);
     } catch (e: any) {
       setError(e?.message || 'Échec de la prise en compte du vote.');
@@ -248,40 +288,12 @@ export function CouncilSessionView() {
     }
   };
 
-  // Simulate Megalis Bretagne transmission
-  const handleTransmitMegalis = async (itemId: string) => {
-    if (!session || !canWrite) return;
-    try {
-      setActionBusy(true);
-      setError('');
-
-      let resData;
-      if (api?.transmitCouncilMegalis) {
-        resData = await api.transmitCouncilMegalis(session.id, itemId);
-      } else {
-        const resp = await fetch(`/api/v1/council-sessions/${session.id}/items/${itemId}/transmit-megalis`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'Travaux' },
-        });
-        if (!resp.ok) throw new Error('Échec de la télétransmission Mégalis.');
-        resData = await resp.json();
-      }
-
-      setSession(resData);
-      setFeedback('Télétransmission @CTES vers la Préfecture effectuée avec succès.');
-      setTimeout(() => setFeedback(''), 4000);
-    } catch (e: any) {
-      setError(e?.message || 'Échec de la télétransmission.');
-    } finally {
-      setActionBusy(false);
-    }
-  };
 
   if (loading) {
     return (
       <main className="content p-6 max-w-7xl mx-auto">
         <div className="flex items-center gap-3 text-stone-600">
-          <div className="w-5 h-5 border-2 border-[#102A4C] border-t-transparent rounded-full animate-spin" />
+          <div className="w-5 h-5 border-2 border-[#171614] border-t-transparent rounded-full animate-spin" />
           <p className="text-sm">Chargement de la séance du Conseil Municipal...</p>
         </div>
       </main>
@@ -293,7 +305,7 @@ export function CouncilSessionView() {
       <main className="content p-6 max-w-7xl mx-auto">
         <div className="bg-white border border-stone-200 rounded-lg p-6 text-center">
           <p className="text-stone-700 mb-4">{error || 'Aucune séance du conseil disponible.'}</p>
-          <Button onClick={() => void loadCouncilSession()} className="bg-[#102A4C] text-white hover:bg-[#193D6B]">
+          <Button onClick={() => void loadCouncilSession()} className="bg-[#171614] text-white hover:bg-[#2C2A26]">
             Réessayer
           </Button>
         </div>
@@ -305,38 +317,16 @@ export function CouncilSessionView() {
 
   return (
     <main className="content p-6 max-w-7xl mx-auto space-y-6" data-testid="council-session-view">
-      {/* 1. Header de séance - Civic Craft Light Mode */}
-      <div className="bg-white border border-stone-200/90 rounded-xl p-5 shadow-3xs">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      {/* 1. Header de séance - 2 lignes sobres + bouton outline */}
+      <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4 sm:p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 mb-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#102A4C] bg-stone-100 px-2 py-0.5 rounded border border-stone-200/70">
-                Assemblée Délibérante
-              </span>
-              <span className="text-xs text-stone-500 font-medium">
-                Commune de Plougastel-Daoulas (Finistère)
-              </span>
-              <span className="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-                Séance ordinaire
-              </span>
-            </div>
-            <h1 className="text-2xl font-serif font-bold text-[#102A4C] tracking-tight">
-              {session.title}
+            <h1 className="text-lg sm:text-xl font-serif font-normal text-[#171614] tracking-tight">
+              {session.title || 'Conseil municipal'} · {formatDate(session.session_date,'Date à préciser',true)}{session.session_time?' à '+session.session_time.replace(':','h'):''}
             </h1>
-            <div className="flex flex-wrap items-center gap-y-1 gap-x-4 mt-2 text-xs text-stone-600">
-              <span className="flex items-center gap-1.5 font-medium">
-                <CalendarDays size={14} className="text-[#102A4C]" />
-                Jeudi 26 novembre 2026 à {session.session_time}
-              </span>
-              <span className="flex items-center gap-1.5">
-                <MapPin size={14} className="text-[#102A4C]" />
-                {session.location}
-              </span>
-              <span className="flex items-center gap-1.5 font-semibold text-stone-700">
-                <Building2 size={14} className="text-[#102A4C]" />
-                Strate légale : ≥ 3 500 hab. (33 élus)
-              </span>
-            </div>
+            <p className="text-xs text-[#706B62] font-medium mt-0.5">
+              {[session.location,session.total_members?session.total_members+' élus':null,state.organization].filter(Boolean).join(' · ')}
+            </p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -344,25 +334,24 @@ export function CouncilSessionView() {
               href={`/api/v1/council-sessions/${session.id}/dossier-elus.pdf`}
               download
               data-testid="btn-generate-dossier-pdf"
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#102A4C] !text-white hover:bg-[#193D6B] font-semibold text-xs shadow-xs transition-colors cursor-pointer"
-              style={{ color: '#ffffff' }}
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-[#171614] font-medium text-xs transition-colors cursor-pointer"
             >
-              <Download size={14} className="text-white" />
-              <span className="text-white font-semibold">Générer le Dossier des Élus (PDF)</span>
+              <Download size={14} className="text-[#706B62]" />
+              <span>Dossier des élus (PDF)</span>
             </a>
           </div>
         </div>
 
         {/* 3 Clean Civic Craft Tabs */}
-        <div className="flex items-center gap-2 mt-5 pt-3 border-t border-stone-200/80">
+        <div className="flex flex-wrap items-center gap-2 mt-5 pt-3 border-t border-[#DDD7CB]">
           <button
             type="button"
             data-testid="tab-convocation"
             onClick={() => setActiveTab('convocation')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer flex items-center gap-2 ${
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-[4px] transition-colors cursor-pointer flex items-center gap-2 ${
               activeTab === 'convocation'
-                ? 'bg-[#102A4C] text-white shadow-xs'
-                : 'text-stone-700 hover:bg-stone-100'
+                ? 'bg-[#171614] text-[#FCFBF8]'
+                : 'text-[#706B62] hover:text-[#171614] hover:bg-[#ECE7DC]'
             }`}
           >
             <FileText size={14} />
@@ -372,30 +361,30 @@ export function CouncilSessionView() {
             type="button"
             data-testid="tab-tenue"
             onClick={() => setActiveTab('tenue')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer flex items-center gap-2 ${
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-[4px] transition-colors cursor-pointer flex items-center gap-2 ${
               activeTab === 'tenue'
-                ? 'bg-[#102A4C] text-white shadow-xs'
-                : 'text-stone-700 hover:bg-stone-100'
+                ? 'bg-[#171614] text-[#FCFBF8]'
+                : 'text-[#706B62] hover:text-[#171614] hover:bg-[#ECE7DC]'
             }`}
           >
             <Users size={14} />
             Tenue de séance & Quorum
-            <span className="ml-1 text-[11px] px-1.5 py-0.2 rounded-full bg-white/20 text-white font-mono">
-              {session.quorum_stats.present_count}/33
+            <span className={`ml-1 text-[11px] px-1.5 py-0.2 rounded-[2px] font-mono ${activeTab === 'tenue' ? 'bg-[#2B2925] text-[#FCFBF8]' : 'bg-[#FCFBF8] border border-[#DDD7CB] text-[#171614]'}`}>
+              {session.quorum_stats.present_count}/{session.quorum_stats.total_members}
             </span>
           </button>
           <button
             type="button"
             data-testid="tab-publication"
             onClick={() => setActiveTab('publication')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer flex items-center gap-2 ${
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-[4px] transition-colors cursor-pointer flex items-center gap-2 ${
               activeTab === 'publication'
-                ? 'bg-[#102A4C] text-white shadow-xs'
-                : 'text-stone-700 hover:bg-stone-100'
+                ? 'bg-[#171614] text-[#FCFBF8]'
+                : 'text-[#706B62] hover:text-[#171614] hover:bg-[#ECE7DC]'
             }`}
           >
             <ShieldCheck size={14} />
-            Procès-verbal & Publication (@CTES)
+            Procès-verbal
           </button>
         </div>
       </div>
@@ -418,125 +407,124 @@ export function CouncilSessionView() {
       {/* ONGLET 1 : ORDRE DU JOUR & CONVOCATION */}
       {/* ========================================================================= */}
       {activeTab === 'convocation' && (
-        <div className="space-y-5">
-          {/* Bandeau d'alerte CGCT légal */}
+        <div className="space-y-4">
+          {/* Bandeau d'alerte CGCT légal - 1 seule ligne compacte */}
           <div
             data-testid="cgct-alert-banner"
-            className="bg-amber-50/80 border border-amber-200/90 rounded-xl p-4 shadow-3xs"
+            className="bg-[#E8F2EC] border border-[#1E5A3B]/30 rounded-[4px] px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-[#171614]"
           >
-            <div className="flex items-start gap-3">
-              <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
-                <ShieldCheck size={18} />
-              </div>
-              <div className="flex-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-stone-900">
-                    {session.convocation.alert_message}
-                  </h3>
-                  <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-100/80 text-emerald-900 border border-emerald-200">
-                    {session.convocation.status_label}
-                  </span>
-                </div>
-                <p className="text-xs text-stone-600 mt-1 leading-relaxed">
-                  Conformément à l’article L. 2121-12 du CGCT pour les communes de 3 500 habitants et plus,
-                  le délai de convocation est de <strong>5 jours francs révolus</strong> (excluant le jour d’envoi
-                  et le jour de la réunion). L’ordre du jour et les notes explicatives de synthèse ont été
-                  déposés sur le coffre-fort numérique des 33 conseillers municipaux.
-                </p>
-                <div className="flex items-center gap-4 mt-2.5 text-[11px] text-stone-500 font-medium">
-                  <span>Envoi certifié : 20/11/2026 à 14:15</span>
-                  <span>·</span>
-                  <span>Accusés de réception : 33 / 33 délivrés</span>
-                  <span>·</span>
-                  <span className="text-[#102A4C] font-semibold">Télétransmission Préfecture : Validée</span>
-                </div>
-              </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#1E5A3B]">
+                <CheckCircle2 size={14} className="text-[#1E5A3B] shrink-0" />
+                {session.convocation.status_label||'État de la convocation'}
+              </span>
+              <span className="text-[#706B62]">{session.convocation.alert_message}</span>
             </div>
+            {session.convocation.deadline_human&&<span className="text-[11px] text-[#706B62] font-mono hidden sm:inline">{session.convocation.deadline_human}</span>}
           </div>
 
-          {/* Liste ordonnée des délibérations liées */}
-          <div className="bg-white border border-stone-200/90 rounded-xl p-5 shadow-3xs space-y-4">
-            <div className="flex items-center justify-between">
+          {/* Liste ordonnée des délibérations - Surface plate avec hairlines */}
+          <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#DDD7CB] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold uppercase tracking-wider text-[#102A4C]">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[#171614]">
                   Ordre du jour arrêté ({session.agenda_items.length} délibérations)
                 </h2>
-                <p className="text-xs text-stone-500 mt-0.5">
+                <p className="text-xs text-[#706B62] mt-0.5">
                   Projets d'actes rattachés aux circuits de validation et soumis à l'approbation du conseil.
                 </p>
               </div>
-              <span className="text-xs font-semibold px-2 py-1 rounded bg-stone-100 text-stone-700">
-                Séance du 26 novembre 2026
-              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setIsAddAgendaModalOpen(true)}
+                  className="text-xs rounded-[4px] border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-[#171614] font-medium"
+                >
+                  <Plus size={13} className="mr-1 text-[#706B62]" />
+                  <span>+ Ajouter un point à l'ordre du jour</span>
+                </Button>
+                <span className="text-xs font-mono text-[#706B62] hidden md:inline">
+                  Séance du 26 novembre 2026
+                </span>
+              </div>
             </div>
 
-            <div className="divide-y divide-stone-100">
+            <div className="divide-y divide-[#DDD7CB]">
               {session.agenda_items.map((item, index) => (
                 <div
                   key={item.id}
                   data-testid={`delib-card-${item.deliberation_ref}`}
-                  className="py-4 first:pt-2 last:pb-1 flex flex-col md:flex-row md:items-start justify-between gap-4 hover:bg-stone-50/50 p-2 rounded-lg transition-colors"
+                  className="px-4 py-3 hover:bg-[#ECE7DC] transition-colors flex flex-col md:flex-row md:items-center justify-between gap-4 group cursor-pointer"
+                  onClick={() => setSelectedItemForSheet(item)}
                 >
-                  <div className="space-y-1.5 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="w-6 h-6 rounded-full bg-stone-100 text-[#102A4C] text-xs font-bold flex items-center justify-center shrink-0">
-                        {index + 1}
+                  <div className="space-y-1 flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-xs font-medium text-[#706B62] w-5 shrink-0">
+                        {String(index + 1).padStart(2, '0')}
                       </span>
-                      <span className="font-mono text-xs font-bold text-[#102A4C] bg-stone-100/80 px-2 py-0.5 rounded border border-stone-200/70">
+                      <span className="font-mono text-xs font-bold text-[#171614]">
                         {item.deliberation_ref}
                       </span>
                       {item.vote_result === 'adopte' ? (
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-                          Adopté ({item.votes_pour} Pour)
+                        <span className="inline-flex items-center gap-1 text-xs text-[#1E5A3B] font-medium">
+                          ✓ Adopté ({item.votes_pour} Pour)
                         </span>
                       ) : item.vote_result === 'rejete' ? (
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-red-50 text-red-800 border border-red-200">
-                          Rejeté
+                        <span className="inline-flex items-center gap-1 text-xs text-[#A62A22] font-medium">
+                          ✗ Rejeté
                         </span>
                       ) : (
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                          Inscrit à l'ordre du jour
+                        <span className="inline-flex items-center gap-1 text-xs text-[#945A14] font-medium">
+                          · Prêt au vote
                         </span>
                       )}
                       {item.transmission_megalis_status === 'transmis' && (
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-teal-50 text-[#0F766E] border border-teal-200">
+                        <span className="font-mono text-[10px] text-[#4D4942] border border-[#BFB7A8] px-1.5 py-0.5 rounded-[2px] uppercase">
                           @CTES
                         </span>
                       )}
                     </div>
 
-                    <h3 className="text-sm font-semibold text-stone-900 leading-snug">
+                    <h3 className="text-sm font-medium text-[#171614] leading-snug group-hover:text-[#16379E] transition-colors">
                       {item.title}
                     </h3>
-                    <p className="text-xs text-stone-600 leading-relaxed pr-2">
-                      {item.summary_note}
-                    </p>
 
-                    <div className="flex items-center gap-3 text-[11px] text-stone-500 pt-1">
-                      <span className="font-medium text-stone-700">
-                        Rapporteur : {item.rapporteur}
-                      </span>
+                    <div className="flex items-center gap-2 text-xs text-[#706B62] pt-0.5 flex-wrap">
+                      <span>Rapporteur : <strong className="text-[#171614] font-medium">{item.rapporteur}</strong></span>
                       <span>·</span>
-                      <span>Visa juridique préfecture : Conforme CGCT</span>
+                      <span>Visa juridique DGS : Conforme CGCT</span>
+                      <span>·</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedItemForSheet(item);
+                        }}
+                        className="text-[#16379E] hover:underline font-medium inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <FileText size={12} />
+                        <span>Note explicative de synthèse (art. L.2121-12 CGCT)</span>
+                      </button>
                     </div>
                   </div>
 
-                  <div className="shrink-0 flex items-center gap-2 pt-2 md:pt-0">
+                  <div className="shrink-0 flex items-center pt-2 md:pt-0">
                     <Button
-                      variant="outline"
                       size="sm"
-                      onClick={() => {
+                      onClick={(e) => {
+                        e.stopPropagation();
                         setActiveTab('tenue');
                         setVotingItemId(item.id);
-                        setVotesPour(item.votes_pour || 27);
+                        setVotesPour(item.votes_pour ?? 0);
                         setVotesContre(item.votes_contre || 0);
-                        setVotesAbs(item.votes_abstention || 2);
+                        setVotesAbs(item.votes_abstention ?? 0);
                         setVotesNppv(item.votes_nppv || 0);
                       }}
-                      className="text-xs border-stone-200 hover:bg-stone-100 text-[#102A4C]"
+                      className="text-xs h-7 px-3 rounded-[2px] bg-[#171614] hover:bg-[#33312E] text-[#FCFBF8] font-medium cursor-pointer"
                     >
                       <Vote size={13} className="mr-1.5" />
-                      {item.vote_result === 'adopte' ? 'Détail scrutin' : 'Voter'}
+                      {item.vote_result === 'adopte' ? 'Scrutin' : 'Voter'}
                     </Button>
                   </div>
                 </div>
@@ -547,77 +535,78 @@ export function CouncilSessionView() {
       )}
 
       {/* ========================================================================= */}
+      {/* ========================================================================= */}
       {/* ONGLET 2 : TENUE DE SÉANCE & QUORUM */}
       {/* ========================================================================= */}
       {activeTab === 'tenue' && (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {/* Jauge sobre de Quorum CGCT */}
           <div
             data-testid="quorum-gauge-card"
-            className="bg-white border border-stone-200/90 rounded-xl p-5 shadow-3xs"
+            className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4 sm:p-5"
           >
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="text-base font-bold text-[#102A4C] tracking-tight">
+                  <h3 className="text-sm sm:text-base font-bold text-[#171614] tracking-tight">
                     {session.quorum_stats.gauge_label}
                   </h3>
-                  <span className="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                  <span className="text-xs font-semibold px-2 py-0.5 rounded-[2px] bg-[#E8F2EC] text-[#1E5A3B] border border-[#1E5A3B]/30">
                     Majorité absolue : 17 requis
                   </span>
                 </div>
-                <p className="text-xs text-stone-500 mt-1">
+                <p className="text-xs text-[#706B62] mt-1">
                   Article L. 2121-17 du CGCT : le conseil municipal délibère valablement lorsque
                   la majorité de ses membres en exercice est présente physiquement.
                 </p>
               </div>
 
-              <div className="flex items-center gap-4 text-xs tabular-nums text-stone-600 bg-stone-50 p-2.5 rounded-lg border border-stone-200/70">
+              <div className="flex items-center gap-4 text-xs tabular-nums text-[#706B62] bg-[#F4F1EA] p-2.5 rounded-[2px] border border-[#DDD7CB]">
                 <div>
-                  <span className="font-semibold text-stone-800">{session.quorum_stats.present_count}</span> Présents
+                  <span className="font-semibold text-[#171614]">{session.quorum_stats.present_count}</span> Présents
                 </div>
                 <div>
-                  <span className="font-semibold text-stone-800">{session.quorum_stats.proxy_count}</span> Pouvoirs
+                  <span className="font-semibold text-[#171614]">{session.quorum_stats.proxy_count}</span> Pouvoirs
                 </div>
                 <div>
-                  <span className="font-semibold text-stone-800">{session.quorum_stats.absent_count}</span> Absents
+                  <span className="font-semibold text-[#171614]">{session.quorum_stats.absent_count}</span> Absents
                 </div>
-                <div className="border-l border-stone-300 pl-3">
-                  Total votants : <span className="font-bold text-[#102A4C]">{session.quorum_stats.total_voters}</span> / 33
+                <div className="border-l border-[#DDD7CB] pl-3">
+                  Total votants : <span className="font-bold text-[#171614]">{session.quorum_stats.total_voters}</span> / {session.quorum_stats.total_members}
                 </div>
               </div>
             </div>
 
-            {/* Barre de progression soignée */}
-            <div className="w-full bg-stone-100 rounded-full h-2.5 overflow-hidden">
+            {/* Barre de progression sobre */}
+            <div className="w-full bg-[#ECE7DC] rounded-full h-2 overflow-hidden">
               <div
-                className="bg-[#0F766E] h-2.5 rounded-full transition-all duration-300"
+                className="bg-[#1E5A3B] h-2 rounded-full transition-all duration-300"
                 style={{ width: `${session.quorum_stats.percent_present}%` }}
               />
             </div>
-            <div className="flex justify-between items-center text-[11px] text-stone-400 mt-1.5 font-medium">
+            <div className="flex justify-between items-center text-[11px] text-[#706B62] mt-1.5 font-medium">
               <span>0 élu</span>
-              <span className="text-stone-600 font-semibold">Seuil légal de quorum (17)</span>
-              <span>33 élus</span>
+              <span className="text-[#171614] font-semibold">Seuil légal de quorum (17)</span>
+              <span>{session.quorum_stats.total_members} élus</span>
             </div>
           </div>
 
           {/* Grille 2 colonnes : Liste des élus & Scrutin rapide */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             {/* Colonne Gauche : Table des conseillers et gestion des pouvoirs (7 cols) */}
-            <div className="lg:col-span-7 bg-white border border-stone-200/90 rounded-xl p-5 shadow-3xs space-y-4">
-              <div className="flex items-center justify-between pb-2 border-b border-stone-100">
+            <div className="lg:col-span-7 bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-[#DDD7CB]">
                 <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#102A4C]">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#171614]">
                     Table du Conseil ({session.attendances.length} membres)
                   </h3>
-                  <p className="text-[11px] text-stone-500">
+                  <p className="text-[11px] text-[#706B62]">
                     Gestion des présences et verrou légal : <strong>1 mandat max</strong> par élu présent (art. L. 2121-20).
                   </p>
                 </div>
               </div>
 
-              <div className="max-h-[520px] overflow-y-auto space-y-2 pr-1 divide-y divide-stone-100/80">
+              <div className="max-h-[520px] overflow-y-auto space-y-1.5 pr-1 divide-y divide-[#DDD7CB]">
                 {session.attendances.map(att => (
                   <div
                     key={att.id}
@@ -625,14 +614,14 @@ export function CouncilSessionView() {
                     className="pt-2 pb-1.5 flex items-center justify-between gap-3 text-xs"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-5 h-5 rounded-md bg-stone-100 text-stone-600 font-mono text-[10px] flex items-center justify-center shrink-0">
+                      <span className="w-5 h-5 rounded-[2px] bg-[#F4F1EA] text-[#706B62] font-mono text-[10px] flex items-center justify-center shrink-0 border border-[#DDD7CB]">
                         {att.seat_number}
                       </span>
                       <div className="truncate">
-                        <span className="font-semibold text-stone-900 truncate block">
+                        <span className="font-semibold text-[#171614] truncate block">
                           {att.member_name}
                         </span>
-                        <span className="text-[10px] text-stone-400 truncate block">
+                        <span className="text-[10px] text-[#706B62] truncate block">
                           {att.group_name}
                         </span>
                       </div>
@@ -640,7 +629,7 @@ export function CouncilSessionView() {
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       {att.status === 'pouvoir' && (
-                        <div className="text-[11px] bg-amber-50 text-amber-800 px-2 py-0.5 rounded border border-amber-200 flex items-center gap-1">
+                        <div className="text-[11px] bg-[#FAF3E7] text-[#945A14] px-2 py-0.5 rounded-[2px] border border-[#945A14]/30 flex items-center gap-1">
                           <span>Pouvoir à :</span>
                           <strong className="truncate max-w-[110px]">{att.proxy_to}</strong>
                         </div>
@@ -651,10 +640,10 @@ export function CouncilSessionView() {
                         type="button"
                         onClick={() => void handleAttendanceChange(att.member_name, 'present')}
                         disabled={actionBusy}
-                        className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                        className={`px-2 py-1 rounded-[2px] text-[11px] font-medium transition-colors cursor-pointer ${
                           att.status === 'present'
-                            ? 'bg-emerald-100/80 text-emerald-900 font-bold border border-emerald-300'
-                            : 'bg-stone-50 text-stone-600 hover:bg-stone-100'
+                            ? 'bg-[#1E5A3B] text-[#FCFBF8] font-bold'
+                            : 'bg-[#FCFBF8] border border-[#DDD7CB] text-[#706B62] hover:bg-[#ECE7DC]'
                         }`}
                       >
                         Présent
@@ -663,7 +652,6 @@ export function CouncilSessionView() {
                       <button
                         type="button"
                         onClick={() => {
-                          // Pick first available present councilor who doesn't hold a proxy
                           const availableHolder = presentCouncilors.find(
                             p => p.member_name !== att.member_name && !session.attendances.some(other => other.status === 'pouvoir' && other.proxy_to === p.member_name)
                           );
@@ -671,10 +659,10 @@ export function CouncilSessionView() {
                           void handleAttendanceChange(att.member_name, 'pouvoir', holderName);
                         }}
                         disabled={actionBusy}
-                        className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                        className={`px-2 py-1 rounded-[2px] text-[11px] font-medium transition-colors cursor-pointer ${
                           att.status === 'pouvoir'
-                            ? 'bg-amber-100 text-amber-900 font-bold border border-amber-300'
-                            : 'bg-stone-50 text-stone-600 hover:bg-stone-100'
+                            ? 'bg-[#945A14] text-[#FCFBF8] font-bold'
+                            : 'bg-[#FCFBF8] border border-[#DDD7CB] text-[#706B62] hover:bg-[#ECE7DC]'
                         }`}
                       >
                         Pouvoir
@@ -684,10 +672,10 @@ export function CouncilSessionView() {
                         type="button"
                         onClick={() => void handleAttendanceChange(att.member_name, 'absent')}
                         disabled={actionBusy}
-                        className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                        className={`px-2 py-1 rounded-[2px] text-[11px] font-medium transition-colors cursor-pointer ${
                           att.status === 'absent'
-                            ? 'bg-stone-200 text-stone-800 font-bold'
-                            : 'bg-stone-50 text-stone-600 hover:bg-stone-100'
+                            ? 'bg-[#171614] text-[#FCFBF8] font-bold'
+                            : 'bg-[#FCFBF8] border border-[#DDD7CB] text-[#706B62] hover:bg-[#ECE7DC]'
                         }`}
                       >
                         Absent
@@ -699,19 +687,19 @@ export function CouncilSessionView() {
             </div>
 
             {/* Colonne Droite : Enregistrement rapide des votes (5 cols) */}
-            <div className="lg:col-span-5 bg-white border border-stone-200/90 rounded-xl p-5 shadow-3xs space-y-4">
+            <div className="lg:col-span-5 bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4 sm:p-5 space-y-4">
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#102A4C]">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#171614]">
                   Enregistrement des scrutins
                 </h3>
-                <p className="text-[11px] text-stone-500">
+                <p className="text-[11px] text-[#706B62]">
                   Votes par point à l'ordre du jour (Pour, Contre, Abstention, NPPV art. L. 2131-11).
                 </p>
               </div>
 
               {/* Sélection de la délibération */}
               <div className="space-y-3">
-                <label className="text-xs font-semibold text-stone-700 block">
+                <label className="text-xs font-medium text-[#706B62] block">
                   Délibération en cours d'examen :
                 </label>
                 <select
@@ -721,13 +709,13 @@ export function CouncilSessionView() {
                     const sel = session.agenda_items.find(it => it.id === e.target.value);
                     if (sel) {
                       setVotingItemId(sel.id);
-                      setVotesPour(sel.votes_pour || 27);
+                      setVotesPour(sel.votes_pour ?? 0);
                       setVotesContre(sel.votes_contre || 0);
-                      setVotesAbs(sel.votes_abstention || 2);
+                      setVotesAbs(sel.votes_abstention ?? 0);
                       setVotesNppv(sel.votes_nppv || 0);
                     }
                   }}
-                  className="w-full text-xs font-medium bg-stone-50 border border-stone-200 rounded-lg p-2 text-stone-800 focus:outline-none focus:ring-1 focus:ring-[#102A4C]"
+                  className="w-full text-xs font-medium bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] p-2 text-[#171614] focus:outline-none focus:border-[#171614]"
                 >
                   {session.agenda_items.map(it => (
                     <option key={it.id} value={it.id}>
@@ -741,18 +729,18 @@ export function CouncilSessionView() {
                   const currentItem = session.agenda_items.find(it => it.id === (votingItemId || session.agenda_items[0]?.id));
                   if (!currentItem) return null;
                   return (
-                    <div className="bg-stone-50/70 p-3 rounded-lg border border-stone-200/60 text-xs space-y-1">
-                      <div className="font-bold text-[#102A4C]">{currentItem.deliberation_ref}</div>
-                      <div className="font-medium text-stone-800">{currentItem.title}</div>
-                      <div className="text-[11px] text-stone-500">Rapporteur : {currentItem.rapporteur}</div>
+                    <div className="bg-[#F4F1EA] p-3 rounded-[2px] border border-[#DDD7CB] text-xs space-y-1">
+                      <div className="font-bold text-[#171614]">{currentItem.deliberation_ref}</div>
+                      <div className="font-medium text-[#171614]">{currentItem.title}</div>
+                      <div className="text-[11px] text-[#706B62]">Rapporteur : {currentItem.rapporteur}</div>
                     </div>
                   );
                 })()}
 
                 {/* Saisie rapide des 4 compteurs */}
-                <div className="grid grid-cols-2 gap-3 pt-2">
-                  <div className="bg-emerald-50/60 border border-emerald-200 p-3 rounded-lg">
-                    <label className="text-[11px] font-bold text-emerald-900 uppercase block mb-1">
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div className="bg-[#E8F2EC] border border-[#1E5A3B]/30 p-2.5 rounded-[2px]">
+                    <label className="text-[11px] font-bold text-[#1E5A3B] uppercase block mb-1">
                       Pour
                     </label>
                     <input
@@ -761,12 +749,12 @@ export function CouncilSessionView() {
                       max={session.quorum_stats.total_voters}
                       value={votesPour}
                       onChange={e => setVotesPour(Number(e.target.value))}
-                      className="w-full text-lg font-bold text-emerald-900 bg-white border border-emerald-300 rounded px-2 py-1 tabular-nums focus:outline-none"
+                      className="w-full text-lg font-bold text-[#1E5A3B] bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] px-2 py-1 tabular-nums focus:outline-none"
                     />
                   </div>
 
-                  <div className="bg-red-50/60 border border-red-200 p-3 rounded-lg">
-                    <label className="text-[11px] font-bold text-red-900 uppercase block mb-1">
+                  <div className="bg-[#FDF2F2] border border-[#A62A22]/30 p-2.5 rounded-[2px]">
+                    <label className="text-[11px] font-bold text-[#A62A22] uppercase block mb-1">
                       Contre
                     </label>
                     <input
@@ -775,12 +763,12 @@ export function CouncilSessionView() {
                       max={session.quorum_stats.total_voters}
                       value={votesContre}
                       onChange={e => setVotesContre(Number(e.target.value))}
-                      className="w-full text-lg font-bold text-red-900 bg-white border border-red-300 rounded px-2 py-1 tabular-nums focus:outline-none"
+                      className="w-full text-lg font-bold text-[#A62A22] bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] px-2 py-1 tabular-nums focus:outline-none"
                     />
                   </div>
 
-                  <div className="bg-stone-100 border border-stone-300 p-3 rounded-lg">
-                    <label className="text-[11px] font-bold text-stone-800 uppercase block mb-1">
+                  <div className="bg-[#F4F1EA] border border-[#DDD7CB] p-2.5 rounded-[2px]">
+                    <label className="text-[11px] font-bold text-[#706B62] uppercase block mb-1">
                       Abstention
                     </label>
                     <input
@@ -789,12 +777,12 @@ export function CouncilSessionView() {
                       max={session.quorum_stats.total_voters}
                       value={votesAbs}
                       onChange={e => setVotesAbs(Number(e.target.value))}
-                      className="w-full text-lg font-bold text-stone-800 bg-white border border-stone-300 rounded px-2 py-1 tabular-nums focus:outline-none"
+                      className="w-full text-lg font-bold text-[#171614] bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] px-2 py-1 tabular-nums focus:outline-none"
                     />
                   </div>
 
-                  <div className="bg-purple-50/60 border border-purple-200 p-3 rounded-lg">
-                    <label className="text-[11px] font-bold text-purple-900 uppercase block mb-1" title="Ne prend pas part au vote (conflit d'intérêts)">
+                  <div className="bg-[#FAF3E7] border border-[#945A14]/30 p-2.5 rounded-[2px]">
+                    <label className="text-[11px] font-bold text-[#945A14] uppercase block mb-1" title="Ne prend pas part au vote (conflit d'intérêts)">
                       NPPV (art. L. 2131-11)
                     </label>
                     <input
@@ -803,14 +791,14 @@ export function CouncilSessionView() {
                       max={session.quorum_stats.total_voters}
                       value={votesNppv}
                       onChange={e => setVotesNppv(Number(e.target.value))}
-                      className="w-full text-lg font-bold text-purple-900 bg-white border border-purple-300 rounded px-2 py-1 tabular-nums focus:outline-none"
+                      className="w-full text-lg font-bold text-[#945A14] bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] px-2 py-1 tabular-nums focus:outline-none"
                     />
                   </div>
                 </div>
 
                 {/* 1-Click presets */}
                 <div className="flex items-center gap-2 pt-1 text-xs">
-                  <span className="text-stone-500 font-medium text-[11px]">Raccourcis :</span>
+                  <span className="text-[#706B62] font-medium text-[11px]">Raccourcis :</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -819,7 +807,7 @@ export function CouncilSessionView() {
                       setVotesAbs(0);
                       setVotesNppv(0);
                     }}
-                    className="text-[11px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 transition-colors cursor-pointer"
+                    className="text-[11px] px-2 py-0.5 rounded-[2px] bg-[#E8F2EC] text-[#1E5A3B] border border-[#1E5A3B]/30 hover:bg-[#E8F2EC]/80 transition-colors cursor-pointer"
                   >
                     Unanimité ({session.quorum_stats.total_voters} Pour)
                   </button>
@@ -831,16 +819,16 @@ export function CouncilSessionView() {
                       setVotesAbs(2);
                       setVotesNppv(0);
                     }}
-                    className="text-[11px] px-2 py-0.5 rounded bg-stone-100 text-stone-800 hover:bg-stone-200 border border-stone-300 transition-colors cursor-pointer"
+                    className="text-[11px] px-2 py-0.5 rounded-[2px] bg-[#F4F1EA] text-[#171614] border border-[#DDD7CB] hover:bg-[#ECE7DC] transition-colors cursor-pointer"
                   >
                     Majorité (25 Pour / 2 Contre)
                   </button>
                 </div>
 
                 {/* Total check */}
-                <div className="flex items-center justify-between text-xs pt-2 border-t border-stone-100 text-stone-600">
+                <div className="flex items-center justify-between text-xs pt-2 border-t border-[#DDD7CB] text-[#706B62]">
                   <span>Suffrages exprimés + NPPV :</span>
-                  <span className="font-bold tabular-nums text-stone-900">
+                  <span className="font-bold tabular-nums text-[#171614]">
                     {votesPour + votesContre + votesAbs + votesNppv} / {session.quorum_stats.total_voters} voix
                   </span>
                 </div>
@@ -850,7 +838,7 @@ export function CouncilSessionView() {
                   data-testid="btn-record-vote"
                   onClick={() => void handleRecordVote(votingItemId || session.agenda_items[0]?.id)}
                   disabled={actionBusy}
-                  className="w-full bg-[#102A4C] text-white hover:bg-[#193D6B] font-semibold text-xs py-2.5 rounded-lg shadow-xs cursor-pointer"
+                  className="w-full bg-[#171614] hover:bg-[#33312E] text-[#FCFBF8] font-medium text-xs py-2.5 rounded-[2px] cursor-pointer"
                 >
                   <CheckCircle2 size={14} className="mr-2" />
                   Enregistrer le vote au Procès-Verbal
@@ -865,29 +853,29 @@ export function CouncilSessionView() {
       {/* ONGLET 3 : PROCÈS-VERBAL & PUBLICATION (@CTES) */}
       {/* ========================================================================= */}
       {activeTab === 'publication' && (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {/* Synthèse des délibérations adoptées */}
-          <div className="bg-white border border-stone-200/90 rounded-xl p-5 shadow-3xs space-y-4">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-stone-100">
+          <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#DDD7CB] flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-bold uppercase tracking-wider text-[#102A4C]">
-                  Liste des Délibérations Examinées (Affichage Légal)
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#171614]">
+                  Délibérations examinées
                 </h3>
-                <p className="text-xs text-stone-500 mt-0.5">
+                <p className="text-xs text-[#706B62] mt-0.5">
                   Ordonnance n° 2021-1310 du 7 octobre 2021 · Affichage obligatoire sous 8 jours à la porte de la mairie et mise en ligne.
                 </p>
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                  Présidence : Dominique CAP, Maire
+                <span className="text-xs font-medium px-2 py-0.5 rounded-[2px] bg-[#E8F2EC] text-[#1E5A3B] border border-[#1E5A3B]/30">
+                  État de la séance
                 </span>
               </div>
             </div>
 
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
-                <thead className="bg-stone-50 text-stone-600 uppercase text-[10px] tracking-wider border-b border-stone-200">
+                <thead className="bg-[#F4F1EA] text-[#706B62] uppercase text-[10px] tracking-wider border-b border-[#DDD7CB]">
                   <tr>
                     <th className="py-2.5 px-3 font-semibold">Référence</th>
                     <th className="py-2.5 px-3 font-semibold">Objet de la délibération</th>
@@ -897,67 +885,40 @@ export function CouncilSessionView() {
                     <th className="py-2.5 px-3 font-semibold text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100">
+                <tbody className="divide-y divide-[#DDD7CB]">
                   {session.agenda_items.map(it => (
-                    <tr key={it.id} className="hover:bg-stone-50/60 transition-colors">
-                      <td className="py-3 px-3 font-mono font-bold text-[#102A4C]">
+                    <tr key={it.id} className="hover:bg-[#ECE7DC] transition-colors">
+                      <td className="py-3 px-3 font-mono font-bold text-[#171614]">
                         {it.deliberation_ref}
                       </td>
-                      <td className="py-3 px-3 font-medium text-stone-900 max-w-md">
+                      <td className="py-3 px-3 font-medium text-[#171614] max-w-md">
                         {it.title}
-                        <div className="text-[11px] text-stone-500 mt-0.5">
+                        <div className="text-[11px] text-[#706B62] mt-0.5">
                           Scrutin : {it.votes_pour} Pour, {it.votes_contre} Contre, {it.votes_abstention} Abs, {it.votes_nppv} NPPV
                         </div>
                       </td>
-                      <td className="py-3 px-3 text-stone-600">
+                      <td className="py-3 px-3 text-[#706B62]">
                         {it.rapporteur}
                       </td>
                       <td className="py-3 px-3 text-center">
                         {it.vote_result === 'adopte' ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-[2px] text-[11px] font-bold bg-[#E8F2EC] text-[#1E5A3B] border border-[#1E5A3B]/30">
                             ADOPTÉE
                           </span>
                         ) : it.vote_result === 'rejete' ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-red-50 text-red-800 border border-red-200">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-[2px] text-[11px] font-bold bg-[#FDF2F2] text-[#A62A22] border border-[#A62A22]/30">
                             REJETÉE
                           </span>
                         ) : (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-stone-100 text-stone-600">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-[2px] text-[11px] font-medium bg-[#F4F1EA] text-[#706B62]">
                             EN COURS
                           </span>
                         )}
                       </td>
                       <td className="py-3 px-3 text-center">
-                        {it.transmission_megalis_status === 'transmis' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-teal-50 text-[#0F766E] border border-teal-200">
-                            <CheckCircle2 size={12} />
-                            @CTES Télétransmis
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                            <Clock size={12} />
-                            En attente de télétransmission
-                          </span>
-                        )}
+                        Télétransmission indisponible
                       </td>
-                      <td className="py-3 px-3 text-right">
-                        {it.transmission_megalis_status !== 'transmis' ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={actionBusy}
-                            onClick={() => void handleTransmitMegalis(it.id)}
-                            className="text-[11px] border-stone-200 hover:bg-stone-100 text-[#102A4C]"
-                          >
-                            <Send size={12} className="mr-1" />
-                            Transmettre @CTES
-                          </Button>
-                        ) : (
-                          <span className="text-[11px] text-stone-400 font-medium">
-                            AR reçu
-                          </span>
-                        )}
-                      </td>
+                      <td className="py-3 px-3 text-right" />
                     </tr>
                   ))}
                 </tbody>
@@ -966,27 +927,200 @@ export function CouncilSessionView() {
           </div>
 
           {/* Sceau d'intégrité SHA-256 eIDAS */}
-          <div className="bg-white border border-stone-200/90 rounded-xl p-5 shadow-3xs space-y-3">
+          <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Lock size={16} className="text-[#102A4C]" />
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#102A4C]">
+                <Lock size={15} className="text-[#171614]" />
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#171614]">
                   Sceau d'intégrité numérique du Procès-Verbal (eIDAS)
                 </h3>
               </div>
-              <span className="text-[11px] font-mono text-stone-500">
+              <span className="text-[11px] font-mono text-[#706B62]">
                 Norme AFNOR NF Z42-013
               </span>
             </div>
 
-            <div className="bg-stone-50 border border-stone-200 p-3 rounded-lg font-mono text-xs text-stone-700 break-all select-all">
-              {session.pv_hash || 'SHA-256: d84f09a8264e1c2e4f0a991b15efb28491cba028198f8216ab7142013ce82810'}
+            <div className="bg-[#F4F1EA] border border-[#DDD7CB] p-3 rounded-[2px] font-mono text-xs text-[#171614] break-all select-all">
+              {session.pv_hash || 'En attente de clôture'}
             </div>
 
-            <p className="text-[11px] text-stone-500 leading-relaxed">
-              L'empreinte cryptographique ci-dessus garantit l'inaltérabilité des votes, de l'émargement et des délibérations
-              conformément aux exigences du contrôle de légalité en préfecture et à la jurisprudence du Conseil d'État.
+            <p className="text-xs text-[#706B62] leading-relaxed">
+              L’empreinte permet de comparer l’état du procès-verbal à la version archivée.
             </p>
+          </div>
+        </div>
+      )}
+
+      {/* Sheet de lecture latérale pour les délibérations */}
+      {selectedItemForSheet && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <div
+            className="fixed inset-0 bg-black/30 transition-opacity"
+            onClick={() => setSelectedItemForSheet(null)}
+            aria-hidden="true"
+          />
+          <div className="relative w-full sm:w-[680px] max-w-full bg-white h-full shadow-2xl flex flex-col z-50 animate-in slide-in-from-right duration-200 border-l border-[#E5E7EB]">
+            <div className="px-6 py-4 border-b border-[#E5E7EB] flex items-start justify-between gap-4 shrink-0 bg-white">
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-semibold text-[#171614]">
+                    {selectedItemForSheet.deliberation_ref}
+                  </span>
+                  <span className="text-stone-300">·</span>
+                  <span className="text-xs text-stone-500 font-medium">
+                    Ordre du jour n° {selectedItemForSheet.item_order}
+                  </span>
+                </div>
+                <h2 className="text-base sm:text-lg font-bold text-[#111827] font-serif leading-snug">
+                  {selectedItemForSheet.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedItemForSheet(null)}
+                className="p-1.5 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer shrink-0"
+                aria-label="Fermer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-6 py-6 overscroll-contain bg-white">
+              <div className="max-w-[65ch] mx-auto space-y-4 font-serif text-[#111827] leading-[1.7] text-sm sm:text-base">
+                <div className="text-center pb-3 border-b border-stone-200">
+                  <p className="text-[10px] font-bold tracking-widest uppercase text-stone-500 font-sans">
+                    RÉPUBLIQUE FRANÇAISE
+                  </p>
+                  <p className="text-xs font-bold text-stone-900 font-sans mt-0.5">
+                    {state.organization||'Collectivité'}
+                  </p>
+                  <p className="text-[10px] text-stone-500 font-sans">
+                    Conseil municipal · {formatDate(session.session_date,'Date à préciser',true)}
+                  </p>
+                </div>
+
+                <div className="text-stone-600 text-xs italic leading-relaxed py-1 space-y-1">
+                  <p>VU le Code Général des Collectivités Territoriales ;</p>
+                  <p>VU le rapport de présentation de M./Mme {selectedItemForSheet.rapporteur} ;</p>
+                  <p>VU l'avis préalable de la commission municipale compétente ;</p>
+                </div>
+
+                <div className="py-2 text-stone-900 leading-relaxed whitespace-pre-line border-t border-stone-100 pt-3">
+                  <h4 className="font-sans font-bold text-xs uppercase tracking-wider text-stone-700 mb-2">
+                    Note explicative de synthèse (art. L.2121-12 CGCT)
+                  </h4>
+                  {selectedItemForSheet.summary_note}
+                </div>
+
+
+              </div>
+            </div>
+
+            <div className="px-6 py-3.5 border-t border-[#E5E7EB] bg-stone-50 flex items-center justify-between shrink-0">
+              <span className="text-xs text-stone-500">
+                Rapporteur : <strong className="text-stone-800">{selectedItemForSheet.rapporteur}</strong>
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setSelectedItemForSheet(null)}
+                className="text-xs"
+              >
+                Fermer
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal d'ajout de point à l'ordre du jour */}
+      {isAddAgendaModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171614]/40 animate-in fade-in duration-150">
+          <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[6px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-150 text-[#171614]">
+            <div className="px-6 py-4 border-b border-[#DDD7CB] flex items-center justify-between bg-[#FCFBF8]">
+              <div className="flex items-center gap-2">
+                <FileText className="w-4 h-4 text-[#16379E]" />
+                <h3 className="text-sm font-semibold text-[#171614]">
+                  Ajouter un point à l'ordre du jour
+                </h3>
+              </div>
+              <button
+                onClick={() => setIsAddAgendaModalOpen(false)}
+                className="p-1 rounded-[2px] text-[#706B62] hover:text-[#171614] hover:bg-[#ECE7DC]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 text-xs">
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-[#4D4942]">
+                  Référence délibération <span className="text-[#A62A22]">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={newDelibRef}
+                  onChange={(e) => setNewDelibRef(e.target.value)}
+                  placeholder="ex: DELIB-2026-036"
+                  className="w-full px-3 py-2 rounded-[2px] border border-[#DDD7CB] bg-[#FCFBF8] text-xs font-mono focus:outline-none focus:border-[#16379E]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-[#4D4942]">
+                  Objet / Titre de la délibération <span className="text-[#A62A22]">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={newDelibTitle}
+                  onChange={(e) => setNewDelibTitle(e.target.value)}
+                  placeholder="ex: Rénovation énergétique du restaurant scolaire..."
+                  className="w-full px-3 py-2 rounded-[2px] border border-[#DDD7CB] bg-[#FCFBF8] text-xs focus:outline-none focus:border-[#16379E]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-[#4D4942]">
+                  Rapporteur (Élu municipal)
+                </label>
+                <input
+                  value={newDelibRapporteur}
+                  onChange={(event)=>setNewDelibRapporteur(event.target.value)}
+                  maxLength={200}
+                  className="w-full px-3 py-2 rounded-[2px] border border-[#DDD7CB] bg-[#FCFBF8] text-xs focus:outline-none focus:border-[#16379E]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-[#4D4942]">
+                  Note explicative de synthèse (art. L.2121-12 CGCT)
+                </label>
+                <textarea
+                  rows={4}
+                  value={newDelibNote}
+                  onChange={(e) => setNewDelibNote(e.target.value)}
+                  placeholder="Exposé des motifs et impact budgétaire ou juridique..."
+                  className="w-full px-3 py-2 rounded-[2px] border border-[#DDD7CB] bg-[#FCFBF8] text-xs font-serif focus:outline-none focus:border-[#16379E] resize-none"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-[#DDD7CB]">
+                <Button
+                  variant="outline"
+                  onClick={() => setIsAddAgendaModalOpen(false)}
+                  className="text-xs rounded-[4px] border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC]"
+                >
+                  Annuler
+                </Button>
+                <Button
+                  disabled={actionBusy || !newDelibRef.trim() || !newDelibTitle.trim()}
+                  onClick={() => void handleAddAgendaItem()}
+                  className="bg-[#171614] hover:bg-[#2B2925] text-[#FCFBF8] text-xs rounded-[4px] font-medium"
+                >
+                  {actionBusy ? 'Ajout en cours…' : 'Inscrire à l’ordre du jour'}
+                </Button>
+              </div>
+            </div>
           </div>
         </div>
       )}

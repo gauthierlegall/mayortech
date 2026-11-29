@@ -20,10 +20,50 @@ export interface DiffSummary {
  * Découpe un texte en jetons (mots, espaces et ponctuation).
  */
 function tokenize(text: string): string[] {
-  if (!text) return [];
-  // Découpe en gardant les espaces et la ponctuation pour préserver la mise en page
-  const matches = text.match(/([A-Za-zÀ-ÖØ-öø-ÿ0-9'’-]+|\s+|[.,;:"«»!?()\[\]\/\\–—-])/g);
-  return matches || [text];
+  return text.match(/[\p{L}\p{M}\p{N}]+(?:['’\-][\p{L}\p{M}\p{N}]+)*|\s+|[^\s]/gu) ?? [];
+}
+
+interface ActSection {
+  id: string;
+  label: string | null;
+  content: string;
+}
+
+export function splitActSections(text: string): ActSection[] {
+  const headings = Array.from(text.matchAll(/^[ \t]*ARTICLE[ \t]+(\d+(?:ER|RE|[ \t]+(?:BIS|TER|QUATER))?|PREMIER|[IVXLCDM]+)[ \t]*[:–—.][ \t]*/gimu));
+  if (!headings.length) return [{id: 'texte', label: null, content: text.trim()}];
+
+  const sections: ActSection[] = [];
+  const preamble = text.slice(0, headings[0].index).trim();
+  if (preamble) sections.push({id: 'preambule', label: 'Préambule', content: preamble});
+  const occurrences = new Map<string, number>();
+  headings.forEach((heading, index) => {
+    const number = heading[1].replace(/[ \t]+/g, ' ').toLocaleLowerCase('fr');
+    const occurrence = (occurrences.get(number) ?? 0) + 1;
+    occurrences.set(number, occurrence);
+    sections.push({
+      id: `article-${number.replace(' ', '-')}-${occurrence}`,
+      label: `Article ${number}`,
+      content: text.slice(heading.index + heading[0].length, headings[index + 1]?.index).trim(),
+    });
+  });
+  return sections;
+}
+
+export function compareActSections(oldText: string, newText: string) {
+  const before = new Map(splitActSections(oldText).map(section => [section.id, section]));
+  const after = new Map(splitActSections(newText).map(section => [section.id, section]));
+  return [...new Set([...after.keys(), ...before.keys()])].map(id => {
+    const oldSection = before.get(id);
+    const newSection = after.get(id);
+    return {
+      id,
+      label: newSection?.label ?? oldSection?.label ?? 'Texte de l’acte',
+      before: oldSection?.content ?? null,
+      after: newSection?.content ?? null,
+      changed: oldSection?.content !== newSection?.content,
+    };
+  });
 }
 
 /**
@@ -44,9 +84,19 @@ export function computeWordDiff(oldText: string, newText: string): DiffSummary {
   const n = tokensA.length;
   const m = tokensB.length;
 
-  // Matrice LCS (Longest Common Subsequence)
-  // Utilisation de tableaux typés pour une vitesse d'exécution optimale
-  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  // An unusually large section stays readable as whole versions without allocating a quadratic matrix.
+  if ((n + 1) * (m + 1) > 1_000_000) {
+    const parts: DiffPart[] = [];
+    if (oldText) parts.push({type: 'removed', value: oldText});
+    if (newText) parts.push({type: 'added', value: newText});
+    return {
+      parts,
+      additionsCount: tokensB.filter(isWord).length,
+      deletionsCount: tokensA.filter(isWord).length,
+      hasChanges: true,
+    };
+  }
+  const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
 
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < m; j++) {
@@ -86,10 +136,8 @@ export function computeWordDiff(oldText: string, newText: string): DiffSummary {
 
   for (const part of rawParts) {
     // Compter les mots réels (ignorer les espaces purs dans le comptage statistique)
-    const isWord = /[A-Za-zÀ-ÖØ-öø-ÿ0-9]/.test(part.value);
-
-    if (part.type === 'added' && isWord) additionsCount++;
-    if (part.type === 'removed' && isWord) deletionsCount++;
+    if (part.type === 'added' && isWord(part.value)) additionsCount++;
+    if (part.type === 'removed' && isWord(part.value)) deletionsCount++;
 
     if (merged.length > 0 && merged[merged.length - 1].type === part.type) {
       merged[merged.length - 1].value += part.value;
@@ -102,6 +150,10 @@ export function computeWordDiff(oldText: string, newText: string): DiffSummary {
     parts: merged,
     additionsCount,
     deletionsCount,
-    hasChanges: additionsCount > 0 || deletionsCount > 0,
+    hasChanges: true,
   };
+}
+
+function isWord(token: string) {
+  return /[\p{L}\p{N}]/u.test(token);
 }

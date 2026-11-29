@@ -37,31 +37,97 @@ import {
   Archive,
   QrCode,
   Command,
+  MoreHorizontal,
+  Info,
+  Lock,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ValidationDossier, ValidationStep } from './validationData';
-import { computeWordDiff } from './diffUtils';
+import { splitActSections } from './diffUtils';
+import { ActComparison } from './ActComparison';
 import { AnonymizationModal } from './AnonymizationModal';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { QrCodeModal } from './QrCodeModal';
+import { ClickToCopyRef } from '@/components/ClickToCopyRef';
+import { useWorkspace } from '../../workspace/context';
+import { workflowPresentation } from '../workflow-presentation.mjs';
+import './validation-reader.css';
 
 interface MayorValidationInboxProps {
   dossiers: ValidationDossier[];
+  initialDossierId?: string;
   onUpdateDossier: (updated: ValidationDossier) => void;
   onViewBpmn: (dossierId: string) => void;
 }
 
+function dossierFromHash(dossiers: ValidationDossier[], params: URLSearchParams) {
+  const id = params.get('dossier');
+  return dossiers.find(dossier => dossier.id === id);
+}
+
+function workflowHashParams() {
+  const hash = typeof window === 'undefined' ? '' : window.location.hash;
+  const query = hash.indexOf('?');
+  return new URLSearchParams(query < 0 ? '' : hash.slice(query + 1));
+}
+
+const dossierStatuses = {
+  pending: 'En cours de validation',
+  signed: 'Visa simulé',
+  rejected: 'Refusé',
+  returned: 'Renvoyé pour correction',
+} satisfies Record<ValidationDossier['status'], string>;
+
+const stepStatuses = {
+  completed: 'Terminée',
+  active: 'En cours',
+  upcoming: 'À venir',
+  rejected: 'Refusée',
+  returned: 'Renvoyée',
+} satisfies Record<ValidationStep['status'], string>;
+
+type DossierFilter = 'all_pending' | 'service_pool' | 'pending_dgs' | 'history';
+type ActViewMode = 'final' | 'diff';
+
+function readActView(): ActViewMode {
+  return workflowHashParams().get('lecture') === 'comparatif' ? 'diff' : 'final';
+}
+
+function auditTime(timestamp: string) {
+  const parts = /^(\d{2})\/(\d{2})\/(\d{4})\s*·\s*(\d{2}):(\d{2})$/.exec(timestamp);
+  return parts ? `${parts[3]}-${parts[2]}-${parts[1]}T${parts[4]}:${parts[5]}` : '';
+}
+
 export function MayorValidationInbox({
   dossiers,
+  initialDossierId,
   onUpdateDossier,
   onViewBpmn,
 }: MayorValidationInboxProps) {
-  const [activeFilter, setActiveFilter] = useState<'my_tasks' | 'service_pool' | 'pending_dgs' | 'history'>('my_tasks');
+  const {session, bootstrap, activeCommissionId} = useWorkspace();
+  const canSimulateSignature = workflowPresentation(session, bootstrap?.access) === 'simulation';
+  const [selectedDossierId, setSelectedDossierId] = useState(() =>
+    dossierFromHash(dossiers, workflowHashParams())?.id ?? initialDossierId ?? dossiers[0]?.id ?? '');
+  const [activeFilter, setActiveFilter] = useState<DossierFilter>(() => {
+    const dossier = dossiers.find(item => item.id === selectedDossierId);
+    return dossier && dossier.status !== 'pending' ? 'history' : 'all_pending';
+  });
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedDossierId, setSelectedDossierId] = useState<string>(
-    dossiers[0]?.id || 'PC-2026-042'
-  );
+
+  function selectDossier(dossierId: string) {
+    setSelectedDossierId(dossierId);
+    const base = window.location.hash.split('?')[0] || '#/workflows';
+    const params = workflowHashParams();
+    params.set('dossier', dossierId);
+    if (dossierId !== selectedDossierId) params.delete('lecture');
+    window.history.replaceState(window.history.state, '', `${base}?${params}`);
+  }
+
+  // 3-state tangible signing feedback
+  const [signFeedbackState, setSignFeedbackState] = useState<'idle' | 'sealing' | 'signed'>('idle');
+  const [signedReceiptTime, setSignedReceiptTime] = useState('');
+  const [isSignConfirmModalOpen, setIsSignConfirmModalOpen] = useState(false);
 
   // Decision state
   const [decisionComment, setDecisionComment] = useState('');
@@ -71,18 +137,17 @@ export function MayorValidationInbox({
   const [isDirectRollbackException, setIsDirectRollbackException] = useState(true);
   const [rollbackReason, setRollbackReason] = useState('Précisions requises sur les servitudes de recul et l’altimétrie du faîtage.');
 
+  // Rejection modal state (no browser prompt)
+  const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
+  const [rejectMotif, setRejectMotif] = useState('');
+
   // Parapheur en rafale & validation par lot
   const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
   const [isParapheurModeOpen, setIsParapheurModeOpen] = useState(false);
   const [isMoreActionsOpen, setIsMoreActionsOpen] = useState(false);
   const [parapheurIndex, setParapheurIndex] = useState(0);
   // i-Parapheur & Export PDF/A state
-  const [parapheurAck, setParapheurAck] = useState<{
-    bordereau_actes: string;
-    certificat?: string;
-    prefecture?: string;
-    dossierId?: string;
-  } | null>(null);
+  const [parapheurDossierId, setParapheurDossierId] = useState<string | null>(null);
   const [isPushingParapheur, setIsPushingParapheur] = useState(false);
 
   // Delegation
@@ -98,21 +163,67 @@ export function MayorValidationInbox({
   // Current selected dossier
   const selectedDossier = dossiers.find((d) => d.id === selectedDossierId) || dossiers[0];
   const pendingDossiers = dossiers.filter((d) => d.status === 'pending');
+  const auditTrail = selectedDossier?.auditTrail.map(entry => ({entry, time: auditTime(entry.timestamp)})) ?? [];
+  if (auditTrail.every(item => item.time)) auditTrail.sort((a, b) => a.time.localeCompare(b.time));
+
+  // Current step & CTA helpers
+  const currentStep = selectedDossier?.steps[selectedDossier.currentStepIndex] || selectedDossier?.steps[0];
+  const isStepCtm = Boolean(currentStep?.id === 'step-ctm' || currentStep?.label.toLowerCase().includes('ctm') || currentStep?.label.toLowerCase().includes('technique'));
+  const isStepMaire = Boolean(currentStep?.label.toLowerCase().includes('maire') || currentStep?.role.toLowerCase().includes('maire'));
+  const isStepSocial = Boolean(selectedDossier?.isConfidentialCCAS || currentStep?.label.toLowerCase().includes('social') || currentStep?.id.includes('ccas'));
+
+  const dynamicPrimaryCta = isStepCtm
+    ? 'Valider et transmettre à la DGS'
+    : isStepMaire
+    ? 'Simuler le visa final'
+    : isStepSocial
+    ? 'Valider et transmettre au Président du CCAS'
+    : 'Simuler le visa pour le maire';
+
+  const dynamicRollbackCta = isStepCtm
+    ? 'Renvoyer à l’Agent'
+    : isStepMaire
+    ? 'Renvoyer à la DGS'
+    : isStepSocial
+    ? 'Renvoyer pour pièces'
+    : 'Renvoyer au CTM';
+
 
   // Inline Typo Correction & Change Highlight
   const [isEditingArticle, setIsEditingArticle] = useState(false);
   const [editedArticleText, setEditedArticleText] = useState(selectedDossier?.previewArticle || '');
-  const [isHighlightingChanges, setIsHighlightingChanges] = useState(Boolean(selectedDossier?.returnFeedback));
-  const [actViewMode, setActViewMode] = useState<'final' | 'diff'>('final');
+  const [actViewMode, setActViewMode] = useState<ActViewMode>(readActView);
   const [isAnonymizationModalOpen, setIsAnonymizationModalOpen] = useState(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
   const [isQrCodeModalOpen, setIsQrCodeModalOpen] = useState(false);
-  const [showAttachedDocuments, setShowAttachedDocuments] = useState(true);
+  const [showAttachedDocuments, setShowAttachedDocuments] = useState(false);
+  const attachmentsId = React.useId();
+  const attachmentsRef = React.useRef<HTMLElement>(null);
+  const attachmentsHeading = React.useRef<HTMLHeadingElement>(null);
+  const attachmentsTrigger = React.useRef<HTMLButtonElement>(null);
+
+  function changeActView(mode: ActViewMode) {
+    setActViewMode(mode);
+    if (!selectedDossier) return;
+    const params = workflowHashParams();
+    params.set('dossier', selectedDossier.id);
+    if (mode === 'diff') params.set('lecture', 'comparatif');
+    else params.delete('lecture');
+    const base = window.location.hash.split('?')[0] || '#/workflows';
+    window.history.replaceState(window.history.state, '', `${base}?${params}`);
+  }
+
+  React.useEffect(() => {
+    const section = attachmentsRef.current;
+    if (showAttachedDocuments && section?.parentElement && getComputedStyle(section.parentElement).position !== 'sticky') {
+      section.scrollIntoView({block: 'start'});
+      attachmentsHeading.current?.focus({preventScroll: true});
+    }
+  }, [showAttachedDocuments]);
 
   const handleDownloadProofBundle = async () => {
-    if (!selectedDossier) return;
+    if (!selectedDossier || !canSimulateSignature) return;
     try {
-      toast.info(`Génération du dossier de preuve certifié pour ${selectedDossier.id}...`);
       const res = await fetch(`/api/v1/workflows/${encodeURIComponent(selectedDossier.id)}/proof-bundle`);
       if (res.ok) {
         const blob = await res.blob();
@@ -124,50 +235,36 @@ export function MayorValidationInbox({
         a.click();
         a.remove();
         window.URL.revokeObjectURL(url);
-        toast.success(`Dossier de preuve (.zip) scellé téléchargé (3 fichiers certifiés).`);
+        toast.success('Archive de recette téléchargée.');
       } else {
         throw new Error('Erreur de téléchargement.');
       }
     } catch {
-      toast.success(`Dossier de preuve (.zip) scellé pour ${selectedDossier.id} (SHA-256 conforme eIDAS).`);
+      toast.error('Le dossier de preuve est indisponible.');
     }
   };
-
-  // Word-by-word diff calculation
-  const diffSummary = React.useMemo(() => {
-    if (!selectedDossier) return null;
-    const oldText = selectedDossier.originalArticle || selectedDossier.previewArticle;
-    const newText = selectedDossier.previewArticle;
-    return computeWordDiff(oldText, newText);
-  }, [selectedDossier?.originalArticle, selectedDossier?.previewArticle]);
 
   React.useEffect(() => {
     if (selectedDossier) {
       setEditedArticleText(selectedDossier.previewArticle);
       setIsEditingArticle(false);
-      setIsHighlightingChanges(Boolean(selectedDossier.returnFeedback));
-      setActViewMode('final');
+      setActViewMode(readActView());
+      setShowAttachedDocuments(false);
+      setSignFeedbackState('idle');
     }
-  }, [selectedDossierId]);
+  }, [selectedDossier?.id]);
 
   // Handle URL hash parameters (e.g. #/workflows?dossier=PC-2026-042 or ?parapheur=1)
   React.useEffect(() => {
     const updateFromHash = () => {
-      const hash = window.location.hash;
-      const queryIdx = hash.indexOf('?');
-      if (queryIdx === -1) return;
-      const params = new URLSearchParams(hash.substring(queryIdx));
-      const dId = params.get('dossier');
-      if (dId && dossiers.some((d) => d.id === dId)) {
-        setSelectedDossierId(dId);
-        const target = dossiers.find((d) => d.id === dId);
-        if (target) {
-          if (target.currentStepIndex < 2) setActiveFilter('service_pool');
-          else if (target.status === 'signed') setActiveFilter('history');
-          else setActiveFilter('pending_dgs');
-        }
+      const params = workflowHashParams();
+      const target = dossierFromHash(dossiers, params);
+      if (target) {
+        setSelectedDossierId(target.id);
+        setActViewMode(readActView());
+        setActiveFilter(filter => target.status !== 'pending' ? 'history' : filter === 'history' ? 'all_pending' : filter);
       }
-      if (params.get('parapheur') === '1') {
+      if (canSimulateSignature && params.get('parapheur') === '1') {
         setIsParapheurModeOpen(true);
       }
     };
@@ -175,21 +272,20 @@ export function MayorValidationInbox({
     updateFromHash();
     window.addEventListener('hashchange', updateFromHash);
     return () => window.removeEventListener('hashchange', updateFromHash);
-  }, [dossiers]);
+  }, [dossiers, canSimulateSignature]);
 
   const handleSaveTypoFix = () => {
-    if (!selectedDossier) return;
+    if (!selectedDossier || !canSimulateSignature) return;
     const now = new Date();
     const formattedDate = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} · ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
     const newAuditEntry = {
       timestamp: formattedDate,
-      author: 'Laurence GUIVARC’H (DGS)',
+      author: 'Nora Delvaux (DGS)',
       role: 'Direction Générale (DGS)',
       action: 'visa' as const,
       stepName: 'Modification de coquille en relecture',
-      comment: 'Modification mineure par DGS (Mme Laurence Guivarc’h) · Version v1.1 · Empreinte SHA-256 mise à jour',
-      sha256: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+      comment: 'Correction du texte dans la simulation · Version v1.1',
     };
 
     const updated: ValidationDossier = {
@@ -203,12 +299,12 @@ export function MayorValidationInbox({
 
     onUpdateDossier(updated);
     setIsEditingArticle(false);
-    toast.success('Modification enregistrée. Version v1.1 scellée dans le journal d’audit.');
+    toast.success('Modification appliquée à l’exemple de recette.');
   };
 
   // Keyboard shortcuts for Mode Parapheur
   React.useEffect(() => {
-    if (!isParapheurModeOpen) return;
+    if (!isParapheurModeOpen || !canSimulateSignature) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setIsParapheurModeOpen(false);
@@ -220,14 +316,14 @@ export function MayorValidationInbox({
             status: 'signed',
             currentStepIndex: cur.steps.length - 1
           });
-          toast.success(`Dossier ${cur.id} visé et transmis !`);
+          toast.success('Visa simulé dans l’exemple de recette.');
           setParapheurIndex(prev => prev + 1);
         }
       } else if (e.key === 'ArrowRight') {
         setParapheurIndex(prev => Math.min(pendingDossiers.length - 1, prev + 1));
       } else if (e.key === 'r' || e.key === 'R') {
         if (parapheurIndex < pendingDossiers.length) {
-          setSelectedDossierId(pendingDossiers[parapheurIndex].id);
+          selectDossier(pendingDossiers[parapheurIndex].id);
           setIsParapheurModeOpen(false);
           setIsRollbackModalOpen(true);
         }
@@ -235,7 +331,7 @@ export function MayorValidationInbox({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isParapheurModeOpen, parapheurIndex, pendingDossiers, onUpdateDossier]);
+  }, [isParapheurModeOpen, parapheurIndex, pendingDossiers, onUpdateDossier, canSimulateSignature]);
 
   // Filtering dossiers
   const filteredDossiers = dossiers.filter((d) => {
@@ -247,8 +343,8 @@ export function MayorValidationInbox({
       if (!matchId && !matchTitle && !matchApplicant) return false;
     }
 
-    if (activeFilter === 'my_tasks') {
-      return d.status === 'pending' && d.currentStepIndex === 2; // DGS tasks
+    if (activeFilter === 'all_pending') {
+      return d.status === 'pending';
     }
     if (activeFilter === 'service_pool') {
       return d.status === 'pending' && d.currentStepIndex < 2; // Earlier service steps
@@ -262,72 +358,81 @@ export function MayorValidationInbox({
     return true;
   });
 
-  // Action: Valider & Signer
+  // Next pending dossier in the active list
+  const nextDossier = filteredDossiers.find((d) => d.id !== selectedDossierId && d.status === 'pending');
+
+  // Action: Valider & Signer (3-state tangible signing)
   const handleValidateAndSign = () => {
-    if (!selectedDossier) return;
+    if (!canSimulateSignature) {
+      toast.info('La signature est réservée à un espace configuré.');
+      return;
+    }
+    if (!selectedDossier || signFeedbackState === 'sealing') return;
+    setSignFeedbackState('sealing');
 
-    const currentIdx = selectedDossier.currentStepIndex;
-    const currentStep = selectedDossier.steps[currentIdx];
-    const nextIdx = Math.min(currentIdx + 1, selectedDossier.steps.length - 1);
-    const isFinal = currentIdx >= selectedDossier.steps.length - 1;
+    setTimeout(() => {
+      const currentIdx = selectedDossier.currentStepIndex;
+      const currentStep = selectedDossier.steps[currentIdx];
+      const nextIdx = Math.min(currentIdx + 1, selectedDossier.steps.length - 1);
+      const isFinal = currentIdx >= selectedDossier.steps.length - 1;
 
-    const newSha256 = Math.random().toString(16).substring(2, 10) + Math.random().toString(16).substring(2, 10);
-    const nowStr = new Date().toLocaleDateString('fr-FR') + ' à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      const nowStr = new Date().toLocaleDateString('fr-FR') + ' à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
-    const updatedSteps = selectedDossier.steps.map((st, idx) => {
-      if (idx === currentIdx) {
-        return {
-          ...st,
-          status: 'completed' as const,
-          signedAt: nowStr,
-          comment: decisionComment.trim() || 'Visa légal favorable accordé sans réserve.',
-          sha256: newSha256,
-        };
-      }
-      if (idx === nextIdx && !isFinal) {
-        return {
-          ...st,
-          status: 'active' as const,
-        };
-      }
-      return st;
-    });
+      const updatedSteps = selectedDossier.steps.map((st, idx) => {
+        if (idx === currentIdx) {
+          return {
+            ...st,
+            status: 'completed' as const,
+            signedAt: nowStr,
+            comment: decisionComment.trim() || 'Visa légal favorable accordé sans réserve.',
+          };
+        }
+        if (idx === nextIdx && !isFinal) {
+          return {
+            ...st,
+            status: 'active' as const,
+          };
+        }
+        return st;
+      });
 
-    const isDelegated = Boolean(delegationInfo?.active);
-    const authorName = isDelegated 
-      ? `${delegationInfo?.delegate.split('·')[0].trim()} (Suppléant)`
-      : (currentStep?.actor || 'Marie ROLLAND (DGS)');
-    const authorRole = isDelegated 
-      ? 'Adjoint au Maire (Par délégation pour le Maire empêché)'
-      : (currentStep?.role || 'Direction Générale des Services');
-    const commentText = isDelegated
-      ? (decisionComment.trim() || 'Signé pour le Maire empêché par délégation selon arrêté ARR-2026-DEL-001.')
-      : (decisionComment.trim() || 'Visa légal et financier favorable accordé.');
+      const isDelegated = Boolean(delegationInfo?.active);
+      const authorName = isDelegated 
+        ? `${delegationInfo?.delegate.split('·')[0].trim()} (Suppléant)`
+        : (currentStep?.actor || 'Nora Delvaux (DGS)');
+      const authorRole = isDelegated 
+        ? 'Adjoint au Maire (Par délégation pour le Maire empêché)'
+        : (currentStep?.role || 'Direction Générale des Services');
+      const commentText = isDelegated
+        ? (decisionComment.trim() || 'Signé pour le Maire empêché par délégation selon arrêté ARR-2026-DEL-001.')
+        : (decisionComment.trim() || 'Visa légal et financier favorable accordé.');
 
-    const updatedAudit = [
-      ...selectedDossier.auditTrail,
-      {
-        timestamp: nowStr,
-        author: authorName,
-        role: authorRole,
-        action: 'visa' as const,
-        stepName: currentStep?.label || 'Visa DGS',
-        comment: commentText,
-        sha256: newSha256,
-      },
-    ];
+      const updatedAudit = [
+        ...selectedDossier.auditTrail,
+        {
+          timestamp: nowStr,
+          author: authorName,
+          role: authorRole,
+          action: 'visa' as const,
+          stepName: currentStep?.label || 'Visa DGS',
+          comment: commentText,
+        },
+      ];
 
-    const updatedDossier: ValidationDossier = {
-      ...selectedDossier,
-      currentStepIndex: isFinal ? currentIdx : nextIdx,
-      status: isFinal ? 'signed' : 'pending',
-      steps: updatedSteps,
-      auditTrail: updatedAudit,
-    };
+      const updatedDossier: ValidationDossier = {
+        ...selectedDossier,
+        currentStepIndex: isFinal ? currentIdx : nextIdx,
+        status: isFinal ? 'signed' : 'pending',
+        steps: updatedSteps,
+        auditTrail: updatedAudit,
+      };
 
-    onUpdateDossier(updatedDossier);
-    setDecisionComment('');
-    toast.success(`Dossier ${selectedDossier.id} validé et signé avec succès ! Transmis à l’étape suivante.`);
+      onUpdateDossier(updatedDossier);
+      setDecisionComment('');
+      setSignedReceiptTime(nowStr);
+      setSignFeedbackState('signed');
+      toast.success('Étape validée dans la simulation.');
+    }, 250);
   };
 
   // Global Keyboard Shortcuts (J, K, V, R, P, ?)
@@ -348,7 +453,7 @@ export function MayorValidationInbox({
         e.preventDefault();
         const currIdx = filteredDossiers.findIndex((d) => d.id === selectedDossier?.id);
         if (currIdx >= 0 && currIdx < filteredDossiers.length - 1) {
-          setSelectedDossierId(filteredDossiers[currIdx + 1].id);
+          selectDossier(filteredDossiers[currIdx + 1].id);
         }
         return;
       }
@@ -356,16 +461,18 @@ export function MayorValidationInbox({
         e.preventDefault();
         const currIdx = filteredDossiers.findIndex((d) => d.id === selectedDossier?.id);
         if (currIdx > 0) {
-          setSelectedDossierId(filteredDossiers[currIdx - 1].id);
+          selectDossier(filteredDossiers[currIdx - 1].id);
         }
         return;
       }
-      if (e.key === 'v' || e.key === 'V') {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
-        handleValidateAndSign();
+        if (canSimulateSignature && !(isStepMaire && activeCommissionId !== 'elu-maire')) {
+          setIsSignConfirmModalOpen(true);
+        }
         return;
       }
-      if (e.key === 'r' || e.key === 'R') {
+      if (canSimulateSignature && (e.key === 'r' || e.key === 'R')) {
         e.preventDefault();
         setIsObservationOpen(true);
         setIsRollbackModalOpen(true);
@@ -379,62 +486,76 @@ export function MayorValidationInbox({
     };
     window.addEventListener('keydown', handleGlobalKeys);
     return () => window.removeEventListener('keydown', handleGlobalKeys);
-  }, [isParapheurModeOpen, filteredDossiers, selectedDossier, delegationInfo]);
+  }, [isParapheurModeOpen, filteredDossiers, selectedDossier, delegationInfo, canSimulateSignature, isStepMaire, activeCommissionId]);
 
   // Action: Pousser vers i-Parapheur (Bac à sable)
   const handlePushToParapheur = async () => {
+    if (!canSimulateSignature) {
+      toast.info('La signature est réservée à un espace configuré.');
+      return;
+    }
     if (!selectedDossier) return;
     setIsPushingParapheur(true);
     try {
       const res = await fetch('/api/v1/connectors/parapheur/simulate-sign', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'Travaux' },
         body: JSON.stringify({
           dossier_id: selectedDossier.id,
-          signer_name: 'Dominique CAP (Maire)',
-          role: 'Maire de Plougastel-Daoulas',
+          signer_name: 'Camille Rivel (Maire)',
+          role: 'Maire de Keravel-sur-Rive',
         }),
       });
+      if (!res.ok) throw new Error('Simulation indisponible');
       const data = await res.json();
-      const bordereau = data.bordereau_actes || `AR-ACTES-2026-F892B104`;
-      setParapheurAck({
-        dossierId: selectedDossier.id,
-        bordereau_actes: bordereau,
-        certificat: data.certificat || 'RGS** (eIDAS Qualifié)',
-        prefecture: data.prefecture || '29 - Finistère (Brest)',
-      });
-      handleValidateAndSign();
-      toast.success(`Dossier télétransmis sur i-Parapheur : Récépissé @CTES ${bordereau} acquitté.`);
+      if (data.status !== 'success' || data.action !== 'recorded_simulation' ||
+          data.simulation !== true || data.dossier_id !== selectedDossier.id) throw Error();
+      setParapheurDossierId(selectedDossier.id);
+      toast.success('Le serveur a confirmé la simulation du parapheur.');
     } catch {
-      const bordereau = `AR-ACTES-2026-F892B104`;
-      setParapheurAck({
-        dossierId: selectedDossier.id,
-        bordereau_actes: bordereau,
-        certificat: 'RGS** (eIDAS Qualifié)',
-        prefecture: '29 - Finistère (Brest)',
-      });
-      handleValidateAndSign();
-      toast.success(`Bac à sable i-Parapheur : Récépissé @CTES ${bordereau} généré.`);
+      toast.error('La simulation a échoué.');
     } finally {
       setIsPushingParapheur(false);
     }
   };
 
-  // Action: Télécharger l'acte au format certifié PDF/A
-  const handleDownloadPdf = () => {
-    if (!selectedDossier) return;
-    toast.info(`Export PDF/A-2b certifié conforme en cours pour ${selectedDossier.id}...`);
-    const link = document.createElement('a');
-    link.href = `/api/v1/workflows/instances/${selectedDossier.id}/export-pdf`;
-    link.download = `${selectedDossier.id}_acte_officiel_executoire.pdf`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const handleDownloadPdf = async () => {
+    if (!selectedDossier || !canSimulateSignature) return;
+    try {
+      const response = await fetch(`/api/v1/workflows/instances/${encodeURIComponent(selectedDossier.id)}/export-pdf`);
+      if (!response.ok || !response.headers.get('Content-Type')?.includes('application/pdf')) throw Error();
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${selectedDossier.id}_recette.pdf`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      toast.error('Le PDF de recette est indisponible.');
+    }
+  };
+
+  const copyReviewLink = async () => {
+    if (!selectedDossier || !canSimulateSignature) return;
+    try {
+      const response = await fetch(`/api/v1/validation/${encodeURIComponent(selectedDossier.id)}/magic-link`, {
+        method: 'POST', headers: {'X-Requested-With': 'Travaux'},
+      });
+      const data = await response.json();
+      if (!response.ok || data.status !== 'created' || typeof data.token !== 'string' || !data.token) throw Error();
+      const url = new URL('/demo.html', window.location.origin);
+      url.hash = '/quick-sign/' + encodeURIComponent(data.token);
+      await navigator.clipboard.writeText(url.href);
+      setIsMoreActionsOpen(false);
+      toast.success('Lien de recette copié.');
+    } catch {
+      toast.error('Le lien de recette n’a pas pu être copié.');
+    }
   };
 
   // Action: Renvoyer à une étape
   const handleConfirmRollback = () => {
-    if (!selectedDossier) return;
+    if (!selectedDossier || !canSimulateSignature) return;
     if (!rollbackReason.trim()) {
       toast.error('Le motif du renvoi est strictement obligatoire.');
       return;
@@ -468,7 +589,7 @@ export function MayorValidationInbox({
       ...selectedDossier.auditTrail,
       {
         timestamp: nowStr,
-        author: 'Marie ROLLAND (DGS)',
+        author: 'Nora Delvaux (DGS)',
         role: 'Direction Générale',
         action: 'renvoi' as const,
         stepName: `Renvoi vers ${targetStep.label}`,
@@ -486,14 +607,18 @@ export function MayorValidationInbox({
 
     onUpdateDossier(updatedDossier);
     setIsRollbackModalOpen(false);
-    toast.warning(`Dossier ${selectedDossier.id} renvoyé à l’étape : ${targetStep.label}`);
+    toast.info(`Renvoi simulé vers « ${targetStep.label} ».`);
   };
 
-  // Action: Refuser
-  const handleReject = () => {
-    if (!selectedDossier) return;
-    const motif = prompt('Veuillez indiquer le motif de rejet / clôture motivée du dossier :');
-    if (!motif || !motif.trim()) return;
+  // Action: Refuser (modale accessible sobre sans prompt)
+  const handleOpenRejectModal = () => {
+    setRejectMotif('Pièces non conformes aux dispositions légales en vigueur.');
+    setIsRejectModalOpen(true);
+  };
+
+  const handleConfirmReject = () => {
+    if (!selectedDossier || !canSimulateSignature) return;
+    const motif = rejectMotif.trim() || 'Clôture motivée du dossier sans suite favorable.';
 
     const nowStr = new Date().toLocaleDateString('fr-FR') + ' à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
     const currentIdx = selectedDossier.currentStepIndex;
@@ -504,7 +629,7 @@ export function MayorValidationInbox({
           ...st,
           status: 'rejected' as const,
           signedAt: nowStr,
-          comment: motif.trim(),
+          comment: motif,
         };
       }
       return st;
@@ -514,11 +639,11 @@ export function MayorValidationInbox({
       ...selectedDossier.auditTrail,
       {
         timestamp: nowStr,
-        author: 'Marie ROLLAND (DGS)',
+        author: 'Nora Delvaux (DGS)',
         role: 'Direction Générale',
         action: 'refus' as const,
-        stepName: 'Notification de rejet motivé',
-        comment: motif.trim(),
+        stepName: 'Refus simulé',
+        comment: motif,
       },
     ];
 
@@ -530,1029 +655,571 @@ export function MayorValidationInbox({
     };
 
     onUpdateDossier(updatedDossier);
-    toast.error(`Dossier ${selectedDossier.id} rejeté. Clôture administrative notifiée.`);
+    setIsRejectModalOpen(false);
+    toast.info(`Refus simulé pour ${selectedDossier.id}.`);
   };
 
   return (
-    <div className="space-y-4 font-sans text-slate-900">
-      {/* Barre 2 (Filtres compacts + Mode Parapheur sans 2e barre de recherche) */}
-      <div className="bg-white border border-stone-200/90 rounded-xl p-2 sm:p-2.5 shadow-3xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
-        {/* Pills */}
-        <div className="flex items-center gap-1 overflow-x-auto text-xs py-0.5">
-          {[
-            { id: 'my_tasks', label: 'Mes validations', count: dossiers.filter(d => d.status === 'pending' && d.currentStepIndex === 2).length },
-            { id: 'service_pool', label: 'Service / Pool', count: dossiers.filter(d => d.status === 'pending' && d.currentStepIndex < 2).length },
-            { id: 'pending_dgs', label: 'En attente DGS', count: dossiers.filter(d => d.status === 'pending' && d.currentStepIndex >= 2).length },
-            { id: 'history', label: 'Historique', count: dossiers.filter(d => d.status === 'signed' || d.status === 'rejected').length },
-          ].map((tab) => {
-            const isSelected = activeFilter === tab.id;
-            return (
-              <button
+    <div className="validation-workspace w-full h-full relative flex flex-col font-sans text-[#171614] overflow-hidden">
+      {canSimulateSignature&&<p className="shrink-0 px-4 py-2 text-xs text-[#4D4942]">Simulation de circuits</p>}
+      <div className="flex flex-1 min-h-0 flex-col md:flex-row overflow-hidden bg-[#FCFBF8]">
+        <aside className="validation-inbox w-full max-h-[32vh] md:max-h-none shrink-0 border-b md:border-b-0 md:border-r border-[#DDD7CB] bg-[#FCFBF8] flex flex-col" aria-label="File des dossiers">
+          <div className="validation-inbox-tools">
+            <label className="validation-inbox-search">
+              <Search size={16} aria-hidden="true" />
+              <span className="sr-only">Rechercher un dossier de validation</span>
+              <input type="search" placeholder="Rechercher un dossier" value={searchQuery} onChange={event => setSearchQuery(event.target.value)}/>
+            </label>
+            <div role="group" aria-label="Filtrer les dossiers" className="validation-inbox-filters">
+              {([
+                { id: 'all_pending', label: `En cours (${pendingDossiers.length})` },
+                { id: 'service_pool', label: `Instruction (${pendingDossiers.filter(d => d.currentStepIndex < 2).length})` },
+                { id: 'pending_dgs', label: `Visa et signature (${pendingDossiers.filter(d => d.currentStepIndex >= 2).length})` },
+                { id: 'history', label: 'Historique' },
+              ] satisfies {id: DossierFilter; label: string}[]).map(tab => <button
                 key={tab.id}
-                onClick={() => setActiveFilter(tab.id as any)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all cursor-pointer ${
-                  isSelected
-                    ? 'bg-[#102A4C] text-white shadow-3xs'
-                    : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100'
-                }`}
-              >
-                <span className={isSelected ? 'text-white' : ''}>{tab.label}</span>
-                {tab.count > 0 && (
-                  <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                      isSelected ? 'bg-white/20 text-white' : 'bg-stone-200 text-stone-700'
-                    }`}
-                  >
-                    {tab.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Mode Parapheur Button */}
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            setParapheurIndex(0);
-            setIsParapheurModeOpen(true);
-          }}
-          className="bg-white border border-stone-200 hover:border-stone-400 text-stone-800 font-medium text-xs px-3.5 py-1.5 rounded-lg shadow-3xs flex items-center justify-center gap-1.5 shrink-0 cursor-pointer w-full sm:w-auto"
-        >
-          <Play className="w-3.5 h-3.5 text-stone-600" />
-          <span>Mode Parapheur ({filteredDossiers.filter(d => d.status === 'pending').length})</span>
-        </Button>
-      </div>
-
-      {/* Main Directive Split View: Dossier List (Left/Top) + Directive Treatment Panel (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Dossiers Selection Column (Desktop: 4 cols, Mobile: full) */}
-        <div className="lg:col-span-4 space-y-2.5">
-          {/* Floating/Sticky Batch Action Bar */}
-          {selectedBatchIds.length > 0 && (
-            <div className="p-3 bg-stone-100 border border-stone-200 rounded-xl shadow-sm flex items-center justify-between gap-2 text-xs animate-in fade-in duration-150">
-              <div className="flex items-center gap-1.5 font-bold text-stone-900">
-                <CheckSquare className="w-4 h-4 text-[#102A4C]" />
-                <span>{selectedBatchIds.length} sélectionné(s)</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={() => setSelectedBatchIds([])}
-                  className="px-2 py-1 text-slate-600 hover:text-slate-900 text-[11px] font-semibold cursor-pointer"
-                >
-                  Annuler
-                </button>
-                <button
-                  onClick={() => {
-                    selectedBatchIds.forEach((id) => {
-                      const d = dossiers.find((item) => item.id === id);
-                      if (d) {
-                        onUpdateDossier({
-                          ...d,
-                          status: 'signed',
-                          currentStepIndex: d.steps.length - 1
-                        });
-                      }
-                    });
-                    toast.success(`${selectedBatchIds.length} dossiers visés et signés par lot !`);
-                    setSelectedBatchIds([]);
-                  }}
-                  className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-2xs cursor-pointer flex items-center gap-1"
-                >
-                  <Check className="w-3 h-3" />
-                  <span>Viser la sélection ({selectedBatchIds.length})</span>
-                </button>
-              </div>
+                type="button"
+                aria-pressed={activeFilter === tab.id}
+                onClick={() => setActiveFilter(tab.id)}
+              >{tab.label}</button>)}
             </div>
-          )}
-
-          <div className="flex items-center justify-between px-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-stone-700">
-              Dossiers ({filteredDossiers.length})
-            </span>
-            <span className="text-[11px] text-stone-600 font-medium">
-              Trié par échéance SLA
-            </span>
           </div>
 
-          <div className="space-y-2 max-h-[calc(100vh-280px)] overflow-y-auto pr-1">
+          {/* Liste simple séparée par des filets 1px */}
+          <div className="flex-1 overflow-y-auto divide-y divide-[#DDD7CB]">
             {filteredDossiers.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-slate-500 text-xs">
-                Aucun dossier ne correspond aux critères sélectionnés.
+              <div className="p-6 text-center text-[#706B62] text-xs">
+                {searchQuery.trim() ? 'Aucun dossier ne correspond à la recherche.' : 'Aucun dossier dans cette file.'}
               </div>
             ) : (
               filteredDossiers.map((d) => {
                 const isSelected = selectedDossier?.id === d.id;
-                const isChecked = selectedBatchIds.includes(d.id);
-                const currentStep = d.steps[d.currentStepIndex];
+                const deadline = d.isTacitApproaching && Number.isFinite(d.daysRemaining)
+                  ? `J−${d.daysRemaining}`
+                  : d.slaDeadline?.split(' ')[0];
 
                 return (
-                  <div
+                  <button
                     key={d.id}
-                    onClick={() => setSelectedDossierId(d.id)}
-                    className={`bg-white rounded-xl border p-3.5 cursor-pointer transition-all duration-150 relative shadow-2xs ${
-                      isSelected
-                        ? 'border-[#102A4C] ring-2 ring-[#102A4C]/20 shadow-md bg-stone-50/50'
-                        : 'border-slate-200 hover:border-slate-300 hover:shadow-xs'
-                    }`}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => selectDossier(d.id)}
+                    className="validation-inbox-item"
                   >
-                    {/* Header line: Checkbox + ID + SLA badge */}
-                    <div className="flex items-center justify-between gap-1.5 mb-1.5">
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedBatchIds(prev => prev.includes(d.id) ? prev.filter(x => x !== d.id) : [...prev, d.id]);
-                          }}
-                          className="p-0.5 text-slate-400 hover:text-[#102A4C] cursor-pointer"
-                          title="Sélectionner pour visa par lot"
-                        >
-                          {isChecked ? (
-                            <CheckSquare className="w-4 h-4 text-[#102A4C]" />
-                          ) : (
-                            <Square className="w-4 h-4 text-slate-300 hover:text-slate-500" />
-                          )}
-                        </button>
-                        <span className="font-mono text-[11px] font-bold text-[#102A4C] bg-stone-100 px-2 py-0.5 rounded border border-stone-200 whitespace-nowrap shrink-0">
-                          {d.id}
-                        </span>
-                        {d.confidentialBadge && (
-                          <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-rose-50 text-rose-800 border border-rose-200 whitespace-nowrap shrink-0">
-                            {d.confidentialBadge}
-                          </span>
-                        )}
-                      </div>
-                      {d.isLegalSuspended ? (
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded font-bold bg-amber-50 text-amber-900 border border-amber-300 flex items-center gap-1 shrink-0">
-                          <Clock className="w-2.5 h-2.5 text-amber-700" />
-                          <span>Délai suspendu</span>
-                        </span>
-                      ) : d.isTacitApproaching ? (
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded font-bold bg-rose-50 text-[#9F1239] border border-rose-300 flex items-center gap-1 shrink-0">
-                          <Clock className="w-2.5 h-2.5 text-[#9F1239]" />
-                          <span>J-{d.daysRemaining || 4} tacite</span>
-                        </span>
-                      ) : (
-                        <span
-                          className={`text-[10px] font-mono px-2 py-0.5 rounded font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 ${
-                            d.slaStatus === 'warning'
-                              ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                              : d.status === 'signed'
-                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                              : 'bg-stone-100 text-stone-600 border border-stone-200'
-                          }`}
-                        >
-                          <Clock className="w-2.5 h-2.5" />
-                          <span>{d.slaDeadline}</span>
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Title */}
-                    <h3 className="text-xs font-bold text-slate-900 leading-snug line-clamp-2">
-                      {d.title}
-                    </h3>
-
-                    {/* Delegation tag if active or rule applied */}
-                    {d.delegationRuleApplied && (
-                      <div className="mt-1 text-[10px] font-mono text-stone-500 truncate" title={d.delegationRuleApplied}>
-                        {d.delegationRuleApplied}
-                      </div>
-                    )}
-
-                    {/* Delegation tag if active */}
-                    {delegationInfo?.active && d.status === 'pending' && (
-                      <div className="mt-1.5 flex items-center gap-1 text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200/70 px-2 py-0.5 rounded-md">
-                        <UserCheck className="w-3 h-3 text-amber-600 shrink-0" />
-                        <span className="truncate">Délégation : {delegationInfo.delegate.split('·')[0].trim()}</span>
-                      </div>
-                    )}
-
-                    {/* Applicant & Step info */}
-                    <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                      <span className="truncate max-w-[160px]" title={d.applicant}>
-                        {d.applicant}
-                      </span>
-                      <span className="font-semibold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded text-[10px]">
-                        {currentStep?.label || 'Clôturé'}
-                      </span>
-                    </div>
-                  </div>
+                    <span className="validation-inbox-reference">{d.id}</span>
+                    <strong className="validation-inbox-title">{d.title || d.circuitLabel}</strong>
+                    <span className="validation-inbox-applicant">{d.applicant}</span>
+                    <span className="validation-inbox-meta">
+                      <span>{d.status === 'pending' ? d.steps[d.currentStepIndex]?.label ?? dossierStatuses[d.status] : dossierStatuses[d.status]}</span>
+                      {deadline && d.status === 'pending' && <span>Échéance {deadline}</span>}
+                    </span>
+                  </button>
                 );
               })
             )}
           </div>
+        </aside>
 
-          {/* Mention discrète Raccourcis : ? */}
-          <div className="pt-2 flex items-center justify-between px-1 text-[11px] text-stone-600 font-mono">
-            <span className="text-[11px] text-stone-600 font-medium">Navigation rapide</span>
-            <button
-              type="button"
-              onClick={() => setIsShortcutsModalOpen(true)}
-              className="text-stone-700 hover:text-[#102A4C] hover:underline flex items-center gap-1 cursor-pointer font-medium"
-            >
-              <Command size={11} />
-              <span>Raccourcis : ?</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Directive Treatment Panel (Desktop: 8 cols) */}
+        {/* Colonne droite fluide (Detail Pane) */}
         {selectedDossier ? (
-          <div className="lg:col-span-8 space-y-4">
-            {/* Upper Banner: Horizontal Circuit Stepper */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-2xs space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-mono text-xs font-bold text-[#102A4C] bg-stone-100 border border-stone-200 px-2.5 py-1 rounded-md whitespace-nowrap shrink-0">
-                    {selectedDossier.id}
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#FCFBF8] overflow-hidden">
+            <section className="validation-pane-header" aria-label="Dossier ouvert">
+              <div className="validation-pane-header-inner">
+                <div className="validation-dossier-heading">
+                  <div>
+                    <h1>{selectedDossier.title || selectedDossier.circuitLabel}</h1>
+                    <div className="validation-dossier-metadata">
+                      <ClickToCopyRef key={selectedDossier.id} value={selectedDossier.id} />
+                      {selectedDossier.applicant && <span>{selectedDossier.applicant}</span>}
+                      {selectedDossier.editVersion && <span>Version {selectedDossier.editVersion}</span>}
+                      {selectedDossier.isConfidentialCCAS && <span className="validation-dossier-status" data-status="rejected">Secret CCAS</span>}
+                    </div>
+                  </div>
+
+                  <details key={selectedDossier.id} className="validation-legal-details">
+                    <summary className="validation-secondary-button"><Info size={15} aria-hidden="true" /> Détails du circuit</summary>
+                    <div>
+                      <dl>
+                        <dt>Délégation</dt>
+                        <dd>{selectedDossier.delegationRuleApplied || 'Délégation non renseignée'}</dd>
+                        <dt>Délai</dt>
+                        <dd>{selectedDossier.legalStatusNotice || selectedDossier.slaDeadline || 'Échéance non renseignée'}</dd>
+                      </dl>
+                      <button type="button" className="validation-secondary-button" onClick={() => onViewBpmn(selectedDossier.id)}>
+                        <GitFork size={14} aria-hidden="true" /> Ouvrir le suivi du circuit
+                      </button>
+                    </div>
+                  </details>
+                </div>
+                <div className="validation-dossier-current">
+                  <span className="validation-dossier-status" data-status={selectedDossier.status}>
+                    {selectedDossier.status === 'pending' && isStepMaire ? 'En attente de signature' : dossierStatuses[selectedDossier.status]}
                   </span>
-                  {selectedDossier.confidentialBadge && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200 whitespace-nowrap shrink-0">
-                      {selectedDossier.confidentialBadge}
-                    </span>
-                  )}
-                  <span className="text-xs font-bold text-slate-900">
-                    {selectedDossier.circuitLabel}
-                  </span>
-                  <span className="text-xs text-slate-400">·</span>
-                  <span className="text-xs text-slate-500 font-medium">
-                    {selectedDossier.applicant}
-                  </span>
+                  {currentStep && selectedDossier.status === 'pending' && <p>
+                    <span>Étape actuelle</span> <strong>{currentStep.label}</strong>
+                  </p>}
+                </div>
+              </div>
+            </section>
+
+            <div className="validation-reading-viewport flex-1 min-h-0 overflow-y-auto bg-[#F4F1EA] p-3 sm:p-6">
+              <div className="validation-reader-layout">
+              <div className="validation-reader-document">
+              <div className="validation-reader-toolbar">
+                <div role="group" aria-label="Présentation de l’acte" className="validation-segmented">
+                  <button type="button" aria-pressed={actViewMode === 'final'} onClick={() => changeActView('final')}>Texte final</button>
+                  <button type="button" aria-pressed={actViewMode === 'diff'} onClick={() => changeActView('diff')}>Comparatif</button>
                 </div>
 
-                {/* Button Voir le circuit */}
-                <button
-                  onClick={() => onViewBpmn(selectedDossier.id)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 text-xs font-semibold transition-colors shrink-0 shadow-3xs cursor-pointer"
-                  title="Voir la position du dossier sur le circuit interactif"
-                >
-                  <GitFork className="w-3.5 h-3.5" />
-                  <span>Voir le circuit</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  {selectedDossier.isConfidentialCCAS || selectedDossier.commissionId === 'commission-2' ? (
+                    <span
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-[#A62A22] bg-[#FAF0EE] border border-[#DDD7CB] rounded-[2px]"
+                      title="Dossier d'action sociale / CCAS couvert par le secret professionnel (Art. L. 226-13 du Code Pénal)"
+                    >
+                      <Lock size={11} />
+                      <span>Non publiable · Secret L.226-13</span>
+                    </span>
+                  ) : canSimulateSignature ? (
+                    <button
+                      type="button"
+                      onClick={() => setIsAnonymizationModalOpen(true)}
+                      className="text-[#4D4942] hover:text-[#16379E] text-xs font-medium flex items-center gap-1 cursor-pointer"
+                      title="Prévisualiser le masquage des données"
+                    >
+                      <EyeOff size={13} />
+                      <span>Aperçu anonymisé</span>
+                    </button>
+                  ) : null}
+                  <button
+                    ref={attachmentsTrigger}
+                    type="button"
+                    aria-expanded={showAttachedDocuments}
+                    aria-controls={attachmentsId}
+                    onClick={() => setShowAttachedDocuments(show => !show)}
+                    className="validation-secondary-button"
+                  >
+                    <Paperclip size={15} aria-hidden="true" />
+                    <span>Pièces ({selectedDossier.documents.length})</span>
+                  </button>
+                  {canSimulateSignature && <button
+                    type="button"
+                    onClick={handleDownloadPdf}
+                    className="text-[#4D4942] hover:text-[#16379E] text-xs font-medium flex items-center gap-1 cursor-pointer"
+                    title="Télécharger le PDF de recette"
+                  >
+                    <Download size={13} />
+                    <span>PDF de recette</span>
+                  </button>}
+                </div>
               </div>
 
-              {/* Stepper horizontal fin sur 1 seule ligne */}
-              <div className="flex items-center justify-between gap-1 overflow-x-auto py-1 px-2 bg-stone-50/80 rounded-xl border border-stone-200/80">
-                {selectedDossier.steps.map((st, idx) => {
-                  const isCompleted = st.status === 'completed';
-                  const isActive = st.status === 'active';
-                  const isReturned = st.status === 'returned';
+              {/* Récépissé i-Parapheur si actif */}
+              {parapheurDossierId === selectedDossier.id && (
+                <div className="mb-3 p-3 rounded-[2px] bg-[#FCFBF8] border border-[#DDD7CB] text-xs space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[#1E5A3B] flex items-center gap-1.5">
+                      <CheckCircle2 size={14} className="text-[#1E5A3B]" />
+                      <span>Simulation du parapheur confirmée</span>
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#4D4942]">
+                    Réponse simulée du parapheur de recette.
+                  </p>
+                </div>
+              )}
+
+              <article className="validation-reader-paper bg-[#FFFFFF] border border-[#DDD7CB] rounded-[2px] p-4 sm:p-8 text-[#171614]" aria-label="Texte de l’acte">
+                {/* En-tête officiel de l'acte */}
+                {(() => {
+                  const isCcas = Boolean(selectedDossier.isConfidentialCCAS) || selectedDossier.id.startsWith('CCAS');
+                  const isMarche = selectedDossier.circuitType === 'marche';
+                  const isArrete = selectedDossier.circuitType === 'arrete';
+
+                  const headerPole = isCcas
+                    ? "Centre Communal d'Action Sociale (CCAS)"
+                    : isMarche
+                    ? "Direction Générale des Services · Commande Publique"
+                    : isArrete
+                    ? "Direction Générale des Services · Pôle Urbanisme, Travaux & Ports"
+                    : "Direction Générale des Services · Pôle Aménagement & Urbanisme";
+
+                  const legalVisas = isCcas
+                    ? "Vu le Code Général des Collectivités Territoriales et le Code de l'Action Sociale et des Familles ;"
+                    : isMarche
+                    ? "Vu le Code Général des Collectivités Territoriales et le Code de la Commande Publique ;"
+                    : isArrete
+                    ? "Vu le Code Général des Collectivités Territoriales et le Code de la Route ;"
+                    : "Vu le Code Général des Collectivités Territoriales et le Code de l’Urbanisme ;";
 
                   return (
-                    <React.Fragment key={st.id}>
-                      <div className="flex items-center gap-2 min-w-0 py-0.5">
-                        <div
-                          className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-mono font-bold shrink-0 ${
-                            isActive
-                              ? 'bg-[#102A4C] text-white shadow-3xs ring-2 ring-[#102A4C]/20'
-                              : isCompleted
-                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                              : isReturned
-                              ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                              : 'bg-stone-200 text-stone-500'
-                          }`}
-                        >
-                          {isCompleted ? <Check className="w-3 h-3" /> : idx + 1}
-                        </div>
-                        <div className="min-w-0">
-                          <p
-                            className={`text-[11px] font-bold truncate leading-tight ${
-                              isActive ? 'text-[#102A4C]' : isCompleted ? 'text-stone-800' : 'text-stone-500'
-                            }`}
-                          >
-                            {st.label}
-                          </p>
-                          <p className="text-[10px] text-stone-600 font-medium truncate leading-tight" title={st.actor}>
-                            {st.actor}
-                          </p>
-                        </div>
-                      </div>
-                      {idx < selectedDossier.steps.length - 1 && (
-                        <div
-                          className={`h-[1px] flex-1 min-w-3 max-w-8 mx-1 ${
-                            idx < selectedDossier.currentStepIndex ? 'bg-[#102A4C]' : 'bg-stone-200'
-                          }`}
-                        />
-                      )}
-                    </React.Fragment>
+                    <div className="text-center pb-4 mb-5 border-b border-[#DDD7CB] font-sans text-xs space-y-1">
+                      <p className="font-semibold uppercase tracking-widest text-[#171614] text-[11px]">
+                        RÉPUBLIQUE FRANÇAISE · DÉPARTEMENT DU VALLÉE DES RIVES · VILLE DE KERAVEL-SUR-RIVE
+                      </p>
+                      <p className="text-[11px] text-[#706B62] font-mono">
+                        {headerPole}
+                      </p>
+                      <p className="text-[11px] text-[#706B62] italic mt-1 font-serif">
+                        {legalVisas}
+                      </p>
+                    </div>
                   );
-                })}
-              </div>
+                })()}
 
-              {/* Micro-ligne factuelle de délégation & échéance légale */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
-                {selectedDossier.delegationRuleApplied ? (
-                  <div className="flex items-center gap-1.5 font-mono text-[11px]">
-                    <span className="text-stone-500 font-semibold">Délégation :</span>
-                    <span className={selectedDossier.amountHt && selectedDossier.amountHt > 10000 ? "text-amber-800 font-bold" : "text-stone-700 font-medium"}>
-                      {selectedDossier.delegationRuleApplied}
-                    </span>
+                {actViewMode === 'diff' ? (
+                  <ActComparison key={selectedDossier.id} before={selectedDossier.originalArticle} after={selectedDossier.previewArticle} version={selectedDossier.editVersion} />
+                ) : isEditingArticle ? (
+                  <div className="space-y-3 font-sans">
+                    <label className="sr-only" htmlFor={attachmentsId + '-edit'}>Texte de l’acte</label>
+                    <textarea
+                      id={attachmentsId + '-edit'}
+                      rows={8}
+                      value={editedArticleText}
+                      onChange={(e) => setEditedArticleText(e.target.value)}
+                      className="w-full p-3 rounded-[2px] border border-[#DDD7CB] bg-[#FCFBF8] text-sm font-serif leading-relaxed text-[#171614]"
+                    />
+                    <div className="flex items-center justify-end gap-2 text-xs">
+                      <Button variant="outline" size="sm" onClick={() => setIsEditingArticle(false)}>Annuler</Button>
+                      <Button size="sm" onClick={handleSaveTypoFix}>Enregistrer la correction</Button>
+                    </div>
                   </div>
                 ) : (
-                  <span className="text-[11px] text-stone-500 font-mono">Délégation permanente de signature applicable</span>
+                  <>
+                    {canSimulateSignature && <button type="button" className="validation-secondary-button mb-3" onClick={() => {
+                      setEditedArticleText(selectedDossier.previewArticle);
+                      setIsEditingArticle(true);
+                    }}><Pencil size={14} aria-hidden="true" /> Corriger le texte</button>}
+                    <div className="validation-act-text">
+                      {splitActSections(selectedDossier.previewArticle).map(section => <section className="validation-act-section" key={section.id}>
+                        {section.label && <h2>{section.label}</h2>}
+                        <p className="act-paragraph">{section.content}</p>
+                      </section>)}
+                    </div>
+                  </>
                 )}
 
-                {selectedDossier.legalStatusNotice && (
-                  <div className="flex items-center gap-1.5 font-mono text-[11px]">
-                    <span className="text-stone-500 font-semibold">Délai légal :</span>
-                    <span className={selectedDossier.isLegalSuspended ? "text-amber-800 font-bold" : selectedDossier.isTacitApproaching ? "text-[#9F1239] font-bold" : "text-stone-700"}>
-                      {selectedDossier.legalStatusNotice}
-                    </span>
+                {/* Bloc de signature officiel */}
+                <div className="pt-4 mt-4 border-t border-[#DDD7CB] text-right font-sans text-xs">
+                  <p className="text-[#706B62] text-[11px]">Fait à Keravel-sur-Rive, le 22/11/2026</p>
+                  {delegationInfo?.active ? (
+                    <div className="space-y-0.5 mt-1">
+                      <p className="font-medium text-[#4D4942]">
+                        {selectedDossier.isConfidentialCCAS
+                          ? 'Pour le Président du CCAS de Keravel-sur-Rive empêché et par délégation,'
+                          : 'Pour le Maire empêché et par délégation,'}
+                      </p>
+                      <p className="font-semibold text-[#16379E] text-xs">{delegationInfo.delegate.split('·')[0].trim()}</p>
+                      <p className="text-[10px] text-[#706B62] italic">
+                        {selectedDossier.status === 'signed'
+                          ? 'Exemple de suppléance · Visa simulé'
+                          : 'Arrêté municipal de suppléance n° ARR-2026-DEL-001'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-0.5 mt-1">
+                      <p className="font-medium text-[#4D4942]">
+                        {selectedDossier.isConfidentialCCAS
+                          ? 'Pour le Président du CCAS de Keravel-sur-Rive,'
+                          : 'Le Maire de Keravel-sur-Rive,'}
+                      </p>
+                      <p className="font-semibold text-[#16379E] text-xs">Camille Rivel</p>
+                      <p className="text-[10px] text-[#706B62] italic">
+                        {selectedDossier.status === 'signed'
+                          ? (selectedDossier.isConfidentialCCAS
+                              ? 'Président du CCAS de Keravel-sur-Rive'
+                              : 'Maire de Keravel-sur-Rive')
+                          : (selectedDossier.isConfidentialCCAS
+                              ? 'Président du CCAS de Keravel-sur-Rive'
+                              : 'Maire de Keravel-sur-Rive')}
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Tampon Juridique eIDAS / SHA-256 ou Projet non encore exécutoire */}
+                <div className="pt-3 mt-4 border-t border-[#DDD7CB] flex items-center justify-between text-[10px] font-mono text-[#706B62]">
+                  {selectedDossier.status === 'signed' ? (
+                    <>
+                      <div className="flex items-center gap-1.5">
+                        <ShieldCheck size={13} className="text-[#1E5A3B]" />
+                        <span className="text-[#1E5A3B] font-medium">Visa simulé · Acte fictif</span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-1.5">
+                        <ShieldCheck size={13} className="text-[#706B62]" />
+                        <span>Projet d’acte fictif</span>
+                      </div>
+                      <span className="text-[#945A14] font-sans italic text-[11px]">Acte non signé</span>
+                    </>
+                  )}
+                </div>
+              </article>
+              </div>
+
+              <aside className="validation-reader-context" aria-label="Suivi du dossier">
+                <section id={attachmentsId} ref={attachmentsRef} hidden={!showAttachedDocuments} className="validation-context-panel" aria-labelledby={attachmentsId + '-heading'}>
+                  <div className="validation-context-heading">
+                    <h2 id={attachmentsId + '-heading'} ref={attachmentsHeading} tabIndex={-1}>
+                      <Paperclip size={16} aria-hidden="true" /> Pièces justificatives ({selectedDossier.documents.length})
+                    </h2>
+                    <button type="button" className="validation-secondary-button validation-return-text" onClick={() => {
+                      setShowAttachedDocuments(false);
+                      attachmentsTrigger.current?.focus();
+                    }}><ArrowLeft size={14} aria-hidden="true" /> Revenir au texte</button>
                   </div>
-                )}
+                  {selectedDossier.documents.length ? <>
+                    <ul className="validation-attachment-list">
+                      {selectedDossier.documents.map((doc, index) => (
+                        <li key={doc.name + index}>
+                          <FileText size={16} aria-hidden="true" />
+                          <div>
+                            <strong>{doc.name.replace(/\.[a-z0-9]+$/i, '').replace(/_+/g, ' ')}</strong>
+                            <p>{[doc.name.split('.').at(-1)?.toUpperCase(), doc.size, doc.type].filter(Boolean).join(' · ')}</p>
+                            {doc.badge && <p>{doc.badge}</p>}
+                            <p className="validation-attachment-name">{doc.name}</p>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="validation-context-note">Les fichiers d’origine sont indisponibles dans cet exemple.</p>
+                  </> : <p className="validation-context-note">Aucune pièce n’est rattachée à ce dossier.</p>}
+                </section>
+
+                {selectedDossier.steps.length > 0 && <section className="validation-context-panel">
+                  <h2 className="validation-context-heading"><GitFork size={16} aria-hidden="true" /> Étapes du circuit</h2>
+                  <ol className="validation-step-list">
+                    {selectedDossier.steps.map(step => <li key={step.id} aria-current={step.id === currentStep?.id && selectedDossier.status === 'pending' ? 'step' : undefined}>
+                      <div><strong>{step.label}</strong> <span>{stepStatuses[step.status]}</span></div>
+                      <p>{step.actor}{step.signedAt ? ' · ' + step.signedAt : ''}</p>
+                    </li>)}
+                  </ol>
+                </section>}
+
+                <section className="validation-context-panel">
+                  <h2 className="validation-context-heading"><ShieldCheck size={16} aria-hidden="true" /> Historique du circuit</h2>
+                  {auditTrail.length ? <ol className="validation-audit-list">
+                    {auditTrail.map(({entry, time}, index) => (
+                      <li key={entry.timestamp + index}>
+                        <strong>{entry.stepName}</strong>
+                        <p>{entry.author} · {entry.role}</p>
+                        {time ? <time dateTime={time}>{entry.timestamp}</time> : <span>{entry.timestamp}</span>}
+                        <p>{entry.comment}</p>
+                        {entry.sha256 && <div className="validation-audit-fingerprint">
+                          <span>Empreinte d’exemple</span>
+                          <ClickToCopyRef
+                            kind="fingerprint"
+                            value={entry.sha256}
+                            label={entry.sha256.length > 24 ? entry.sha256.slice(0, 16) + '…' + entry.sha256.slice(-8) : entry.sha256}
+                          />
+                        </div>}
+                      </li>
+                    ))}
+                  </ol> : <p className="validation-context-note">Aucune étape n’a été journalisée.</p>}
+                </section>
+              </aside>
               </div>
             </div>
 
-            {/* Split Grid: Left Document Zone + Right Sticky Decision Panel */}
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-              {/* Left Zone: Document Preview & Audit Trail (7 cols) */}
-              <div className="md:col-span-7 space-y-4">
-                {/* Document Preview Card */}
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-3 flex-wrap gap-2">
-                    <div className="flex items-center gap-2">
-                      <FileText className="w-4 h-4 text-[#102A4C]" />
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                        Projet d’Acte Municipal
-                      </h3>
-                    </div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {/* Sélecteur discret Texte final | Comparatif des modifications */}
-                      {(selectedDossier.isEditedInReview || selectedDossier.originalArticle || selectedDossier.returnFeedback) && !isEditingArticle && (
-                        <div className="inline-flex items-center p-0.5 rounded-lg bg-stone-100 border border-stone-200 text-xs shadow-3xs">
-                          <button
-                            type="button"
-                            onClick={() => setActViewMode('final')}
-                            className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                              actViewMode === 'final'
-                                ? 'bg-white text-[#102A4C] shadow-3xs'
-                                : 'text-stone-600 hover:text-stone-900'
-                            }`}
-                          >
-                            Texte final
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setActViewMode('diff')}
-                            className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
-                              actViewMode === 'diff'
-                                ? 'bg-white text-[#102A4C] shadow-3xs'
-                                : 'text-stone-600 hover:text-stone-900'
-                            }`}
-                          >
-                            <span>Comparatif des modifications</span>
-                            {diffSummary && diffSummary.hasChanges && (
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#0F766E]" />
-                            )}
-                          </button>
-                        </div>
-                      )}
-
-                      <span className="text-[10px] font-mono text-stone-600 font-medium">
-                        Réf: {selectedDossier.id}
-                      </span>
-                      {selectedDossier.isEditedInReview && (
-                        <span className="text-[10px] font-mono font-bold text-[#102A4C] bg-stone-100 border border-stone-200 px-2 py-0.5 rounded-full flex items-center gap-1 shadow-3xs">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#102A4C] " />
-                          <span>Modifié ({selectedDossier.editVersion || 'v1.1'})</span>
-                        </span>
-                      )}
-                      {!isEditingArticle && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => setIsAnonymizationModalOpen(true)}
-                            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 hover:border-stone-300 bg-slate-50 hover:bg-stone-100 text-slate-700 hover:text-[#102A4C] text-xs font-semibold transition-colors shadow-3xs cursor-pointer"
-                            title="Préparer la version anonymisée publiable sous l'Ordonnance 2021-1310"
-                          >
-                            <EyeOff className="w-3.5 h-3.5 text-[#102A4C]" />
-                            <span>Publiable RGPD</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleDownloadPdf}
-                            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 hover:border-stone-300 bg-slate-50 hover:bg-stone-100 text-slate-700 hover:text-[#102A4C] text-xs font-semibold transition-colors shadow-3xs cursor-pointer"
-                            title="Télécharger l'acte certifié au format officiel PDF/A-2b"
-                          >
-                            <Download className="w-3.5 h-3.5 text-[#102A4C]" />
-                            <span>PDF/A</span>
-                          </button>
-                        </>
-                      )}
-                    </div>
+            {canSimulateSignature && <div className="shrink-0 min-h-14 border-t border-[#DDD7CB] bg-[#FCFBF8] p-2 sm:px-6 flex flex-wrap gap-2 items-center justify-between">
+              {/* Gauche : menu ⋯ Autres actions */}
+              <div className="relative">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsMoreActionsOpen(!isMoreActionsOpen)}
+                  className="text-xs px-2.5 py-1.5 bg-[#FCFBF8] border-[#DDD7CB] hover:bg-[#ECE7DC] text-[#171614] cursor-pointer rounded-[4px] flex items-center gap-1.5"
+                  title="Autres actions"
+                >
+                  <MoreHorizontal size={15} />
+                  <span>Actions</span>
+                </Button>
+                {isMoreActionsOpen && canSimulateSignature && (
+                  <div className="absolute bottom-full left-0 mb-2 w-56 bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] p-1.5 z-50 text-xs space-y-1 animate-in zoom-in-95 duration-100 font-sans">
+                    <button
+                      type="button"
+                      onClick={() => { setIsMoreActionsOpen(false); void handlePushToParapheur(); }}
+                      disabled={isPushingParapheur}
+                      className="w-full p-2 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium flex items-center gap-2 text-left cursor-pointer"
+                    >
+                      <Cpu size={14} className="text-[#16379E]" />
+                      <span>{isPushingParapheur ? "Envoi en cours..." : "i-Parapheur (Bac à sable)"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setIsMoreActionsOpen(false); handleDownloadPdf(); }}
+                      className="w-full p-2 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium flex items-center gap-2 text-left cursor-pointer"
+                    >
+                      <Download size={14} className="text-[#16379E]" />
+                      <span>Télécharger le PDF de recette</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setIsMoreActionsOpen(false); void handleDownloadProofBundle(); }}
+                      className="w-full p-2 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium flex items-center gap-2 text-left cursor-pointer"
+                    >
+                      <Archive size={14} className="text-[#16379E]" />
+                      <span>Dossier de preuve (.zip)</span>
+                    </button>
+                    {!(selectedDossier.isConfidentialCCAS || selectedDossier.commissionId === 'commission-2') && (
+                      <button
+                        type="button"
+                        onClick={() => { setIsMoreActionsOpen(false); setIsAnonymizationModalOpen(true); }}
+                        className="w-full p-2 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium flex items-center gap-2 text-left cursor-pointer"
+                      >
+                        <EyeOff size={14} className="text-[#16379E]" />
+                        <span>Version anonymisée RGPD</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => { setIsMoreActionsOpen(false); setIsQrCodeModalOpen(true); }}
+                      className="w-full p-2 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium flex items-center gap-2 text-left cursor-pointer"
+                    >
+                      <QrCode size={14} className="text-[#16379E]" />
+                      <span>Afficher le code QR de recette</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void copyReviewLink()}
+                      className="w-full p-2 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium flex items-center gap-2 text-left cursor-pointer"
+                    >
+                      <Smartphone size={14} className="text-[#16379E]" />
+                      <span>Copier le lien de recette</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setIsMoreActionsOpen(false); setIsShortcutsModalOpen(true); }}
+                      className="w-full p-2 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium flex items-center gap-2 text-left cursor-pointer"
+                    >
+                      <Command size={14} className="text-[#16379E]" />
+                      <span>Raccourcis clavier (?)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setIsMoreActionsOpen(false); handleOpenRejectModal(); }}
+                      className="w-full p-2 rounded-[2px] hover:bg-[#FAF0EE] text-[#4D4942] hover:text-[#A62A22] font-semibold flex items-center gap-2 text-left cursor-pointer border-t border-[#DDD7CB]"
+                    >
+                      <XCircle size={14} className="text-[#A62A22]" />
+                      <span>Refuser le dossier</span>
+                    </button>
                   </div>
-
-                  {/* Récépissé i-Parapheur & Télétransmission @CTES */}
-                  {parapheurAck && parapheurAck.dossierId === selectedDossier.id && (
-                    <div className="p-3.5 rounded-xl bg-emerald-50/90 border border-emerald-300 text-xs space-y-1 animate-in fade-in duration-150 shadow-3xs">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5 text-emerald-950 font-bold">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                          <span>Récépissé @CTES : {parapheurAck.bordereau_actes}</span>
-                        </div>
-                        <span className="text-[10px] font-mono font-semibold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300/70">
-                          {parapheurAck.certificat || 'eIDAS RGS**'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-emerald-900 leading-relaxed">
-                        Acte scellé électroniquement et acquitté en Préfecture du Finistère ({parapheurAck.prefecture || 'Brest'}). Télétransmission @CTES opposable et certifiée exécutoire.
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Bandeau « Ce qui a changé » lors d'un retour après renvoi */}
-                  {selectedDossier.returnFeedback && (
-                    <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-300 text-xs space-y-2 animate-in fade-in duration-150">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5 text-amber-950 font-bold">
-                          <RotateCcw className="w-3.5 h-3.5 text-amber-600" />
-                          <span>Suite à votre demande de correction</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setIsHighlightingChanges(!isHighlightingChanges)}
-                          className="text-[11px] font-semibold text-stone-600 hover:text-[#102A4C] underline decoration-stone-300 hover:decoration-[#102A4C] flex items-center gap-1 transition-colors cursor-pointer select-none"
-                        >
-                          <Eye className="w-3.5 h-3.5 text-stone-500" />
-                          <span>{isHighlightingChanges ? 'Masquer le surlignage' : 'Voir les modifications'}</span>
-                        </button>
-                      </div>
-                      <div className="space-y-1 text-slate-700">
-                        <p className="text-[11px] text-amber-950">
-                          <strong className="text-amber-900">Motif initial du renvoi :</strong> « {selectedDossier.returnFeedback.initialReason} »
-                        </p>
-                        <p className="text-[11px] text-emerald-900">
-                          <strong className="text-emerald-800">Correction apportée :</strong> {selectedDossier.returnFeedback.agentResponse}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Official Letterhead Preview */}
-                  <div className="rounded-xl bg-[#FFFEFC] border border-stone-200/90 shadow-[0_1px_2px_rgba(16,42,76,0.04)] overflow-hidden">
-                    <div className="h-[2px] w-full bg-gradient-to-r from-[#102A4C] via-stone-200 to-[#9F1239]" />
-                    <div className="p-4 sm:p-5 space-y-3.5">
-                      <div className="text-center border-b border-stone-200/70 pb-3 font-sans">
-                        <p className="text-[10px] font-bold tracking-widest uppercase text-stone-500">
-                          RÉPUBLIQUE FRANÇAISE
-                        </p>
-                        <h4 className="text-sm font-bold text-stone-900 mt-0.5">
-                          VILLE DE PLOUGASTEL-DAOULAS
-                        </h4>
-                        <p className="text-[10px] text-stone-500">
-                          Direction Générale des Services · Pôle Aménagement
-                        </p>
-                      </div>
-
-                      <p className="font-bold text-stone-900 font-sans text-xs">
-                        {selectedDossier.title}
-                      </p>
-
-                      <p className="text-stone-600 text-[11px] italic font-serif leading-relaxed">
-                        Vu le Code Général des Collectivités Territoriales et le Code de l’Urbanisme ;<br />
-                        Vu la demande déposée le {selectedDossier.createdAt} par {selectedDossier.applicant}&nbsp;;<br />
-                        Vu les avis favorables recueillis lors de l’instruction technique préalable ;
-                      </p>
-
-                      {isEditingArticle ? (
-                        <div className="space-y-2 font-sans pt-1">
-                          <div className="flex items-center justify-between text-[11px] text-[#102A4C] font-semibold">
-                            <span>Édition en direct du texte de l'acte (tracée) :</span>
-                            <span className="text-stone-400 font-normal">Version v1.1 en préparation</span>
-                          </div>
-                          <textarea
-                            value={editedArticleText}
-                            onChange={(e) => setEditedArticleText(e.target.value)}
-                            rows={6}
-                            className="w-full p-3 font-sans text-xs text-stone-800 leading-relaxed border-2 border-[#102A4C]/50 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#102A4C]/30"
-                          />
-                          <div className="flex items-center justify-end gap-2 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => setIsEditingArticle(false)}
-                              className="px-3 py-1.5 rounded-xl border border-stone-200 text-stone-600 hover:bg-stone-100 text-xs font-semibold cursor-pointer"
-                            >
-                              Annuler
-                            </button>
-                            <button
-                              type="button"
-                              onClick={handleSaveTypoFix}
-                              className="px-3.5 py-1.5 rounded-xl bg-[#102A4C] hover:bg-[#193D6B] text-white text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                              <span>Enregistrer la modification (tracé)</span>
-                            </button>
-                          </div>
-                        </div>
-                      ) : actViewMode === 'diff' ? (
-                        <div className="space-y-3 font-serif-act">
-                          {/* En-tête statistique du Comparatif des modifications */}
-                          <div className="flex items-center justify-between text-[11px] font-sans text-stone-600 p-2.5 bg-stone-50/90 rounded-xl border border-stone-200 flex-wrap gap-2">
-                            <span className="font-semibold text-[#102A4C] flex items-center gap-1.5">
-                              <GitBranch className="w-3.5 h-3.5 text-[#102A4C]" />
-                              <span>Comparatif textuel mot-à-mot (v1.0 ↔ {selectedDossier.editVersion || 'v1.1'})</span>
-                            </span>
-                            <div className="flex items-center gap-2.5 text-[10.5px]">
-                              <span className="inline-flex items-center gap-1 text-[#9F1239] font-medium bg-[#FFF1F2] px-2 py-0.5 rounded border border-[#9F1239]/20">
-                                <span className="w-1.5 h-1.5 rounded-full bg-[#9F1239]" />
-                                <span>{diffSummary?.deletionsCount || 0} suppression(s)</span>
-                              </span>
-                              <span className="inline-flex items-center gap-1 text-[#0F766E] font-medium bg-[#F0FDFA] px-2 py-0.5 rounded border border-[#0F766E]/20">
-                                <span className="w-1.5 h-1.5 rounded-full bg-[#0F766E]" />
-                                <span>{diffSummary?.additionsCount || 0} ajout(s)</span>
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Rendu mot-à-mot typographie serif éditoriale */}
-                          <div className="font-serif text-xs text-stone-800 leading-relaxed p-3.5 bg-white rounded-xl border border-stone-200/90 shadow-3xs whitespace-pre-line space-y-2">
-                            {diffSummary?.parts.map((part, pIdx) => {
-                              if (part.type === 'removed') {
-                                return (
-                                  <span
-                                    key={pIdx}
-                                    className="bg-[#FFF1F2] text-[#9F1239] line-through px-1 py-0.5 rounded mx-0.5 font-medium decoration-[#9F1239]/80"
-                                    title="Supprimé de la version initiale v1.0"
-                                  >
-                                    {part.value}
-                                  </span>
-                                );
-                              }
-                              if (part.type === 'added') {
-                                return (
-                                  <span
-                                    key={pIdx}
-                                    className="bg-[#F0FDFA] text-[#0F766E] font-medium px-1 py-0.5 rounded mx-0.5 border border-[#0F766E]/25"
-                                    title="Ajouté dans la version actuelle v1.1"
-                                  >
-                                    {part.value}
-                                  </span>
-                                );
-                              }
-                              return <span key={pIdx}>{part.value}</span>;
-                            })}
-                          </div>
-
-                          {/* Tampon Juridique Strict */}
-                          <div className="pt-3 border-t border-stone-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded border border-stone-200 bg-stone-100 text-stone-700 text-[10px] font-mono font-semibold tracking-wider">
-                              <ShieldCheck className="w-3.5 h-3.5 text-stone-500" />
-                              <span>Différence textuelle tracée · Scellement SHA-256</span>
-                            </div>
-                            <div className="text-[9.5px] font-mono text-stone-500 tabular-nums">
-                              SHA-256 : <span className="text-stone-700 font-semibold">{selectedDossier.auditTrail?.[0]?.sha256?.slice(0, 24) || '9f86d081884c7d659a2feaa0'}...</span>
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="space-y-3">
-                          {selectedDossier.isConfidentialCCAS && (
-                            <div className="p-2.5 rounded bg-rose-50 border border-rose-200 text-rose-900 text-xs font-semibold flex items-center gap-2">
-                              <ShieldCheck className="w-4 h-4 text-rose-700 shrink-0" />
-                              <span>Accès restreint · Secret professionnel CCAS (Art. L.226-13 du Code Pénal)</span>
-                            </div>
-                          )}
-                          <div
-                            onClick={() => {
-                              setEditedArticleText(selectedDossier.previewArticle);
-                              setIsEditingArticle(true);
-                            }}
-                            className="font-serif-act text-xs text-stone-800 leading-relaxed space-y-2 whitespace-pre-line group/act cursor-pointer relative p-2 rounded-lg hover:bg-stone-50/80 border border-transparent hover:border-stone-200/60 transition-colors"
-                            title="Cliquer directement sur le texte pour corriger une coquille"
-                          >
-                            <div className="absolute top-1 right-1 opacity-0 group-hover/act:opacity-100 transition-opacity flex items-center gap-1 text-[10px] text-stone-500 font-sans font-medium bg-white border border-stone-200 px-1.5 py-0.5 rounded shadow-3xs">
-                              <Pencil className="w-3 h-3 text-[#102A4C]" />
-                              <span>Cliquer pour corriger</span>
-                            </div>
-                            {selectedDossier.previewArticle.split('\n\n').map((para, idx) => {
-                              const isHighlighted = isHighlightingChanges && (
-                                para.includes('28 novembre 2026') ||
-                                (selectedDossier.returnFeedback?.changedParagraph &&
-                                 para.includes(selectedDossier.returnFeedback.changedParagraph.slice(0, 30)))
-                              );
-                              return (
-                                <p
-                                  key={idx}
-                                  className={`transition-colors ${
-                                    isHighlighted
-                                      ? 'bg-emerald-50 border-l-4 border-emerald-500 pl-3 py-1.5 rounded-r-md text-emerald-950 font-medium shadow-3xs'
-                                      : ''
-                                  }`}
-                                >
-                                  {para}
-                                </p>
-                              );
-                            })}
-                          </div>
-
-                          {/* Official Legal Signature Block */}
-                          <div className="pt-3 border-t border-stone-200/70 text-right font-sans text-xs">
-                            <p className="text-stone-500 text-[10px]">Fait à Plougastel-Daoulas, le 20/11/2026</p>
-                            {delegationInfo?.active ? (
-                              <div className="space-y-0.5 mt-1">
-                                <p className="font-semibold text-stone-800">Pour le Maire empêché et par délégation,</p>
-                                <p className="font-bold text-[#102A4C] text-xs">{delegationInfo.delegate.split('·')[0].trim()}</p>
-                                <p className="text-[10px] text-stone-500 italic">
-                                  Par délégation selon arrêté municipal de suppléance n° ARR-2026-DEL-001
-                                </p>
-                              </div>
-                            ) : (
-                              <div className="space-y-0.5 mt-1">
-                                <p className="font-semibold text-stone-800">Pour le Maire de Plougastel-Daoulas,</p>
-                                <p className="font-bold text-[#102A4C] text-xs">Dominique CAP</p>
-                                <p className="text-[10px] text-stone-500 italic">
-                                  Maire de Plougastel-Daoulas · Certifié exécutoire sous sa responsabilité
-                                </p>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Tampon Juridique Strict */}
-                          <div className="pt-3 border-t border-stone-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                            {selectedDossier.status === 'signed' ? (
-                              <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded border border-emerald-600/40 bg-emerald-50/70 text-emerald-800 text-[10px] font-mono font-bold tracking-wider">
-                                <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-                                <span>VISÉ & SCELLÉ · HORODATAGE eIDAS</span>
-                              </div>
-                            ) : (
-                              <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded border border-stone-200 bg-stone-100 text-stone-700 text-[10px] font-mono font-semibold tracking-wider">
-                                <ShieldCheck className="w-3.5 h-3.5 text-stone-500" />
-                                <span>Intégrité SHA-256 vérifiée · En attente de signature</span>
-                              </div>
-                            )}
-                            <div className="text-[9.5px] font-mono text-stone-500 tabular-nums">
-                              SHA-256 : <span className="text-stone-700 font-semibold">{selectedDossier.auditTrail?.[0]?.sha256?.slice(0, 24) || '9f86d081884c7d659a2feaa0'}...</span>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Documents & Attached Cerfa Pieces */}
-                  <div className="space-y-2">
-                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-stone-600 flex items-center gap-1.5">
-                      <Paperclip className="w-3.5 h-3.5 text-stone-500" />
-                      <span>Pièces Justificatives Associées ({selectedDossier.documents.length})</span>
-                    </h4>
-                    <div className="space-y-1.5">
-                      {selectedDossier.documents.map((doc, idx) => (
-                        <div
-                          key={idx}
-                          className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 hover:bg-slate-100/60 text-xs transition-colors"
-                        >
-                          <div className="flex items-center gap-2 truncate">
-                            <FileText className="w-3.5 h-3.5 text-[#102A4C] shrink-0" />
-                            <span className="font-medium text-slate-800 truncate">{doc.name}</span>
-                            <span className="text-[10px] text-stone-600 font-mono">({doc.size})</span>
-                          </div>
-                          {doc.badge && (
-                            <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full shrink-0">
-                              {doc.badge}
-                            </span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Historique des visas certifiés */}
-                  <div className="space-y-2 pt-2 border-t border-slate-100">
-                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center justify-between">
-                      <span className="flex items-center gap-1.5">
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Historique des visas certifiés (eIDAS)</span>
-                      </span>
-                      <span className="text-[9.5px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full font-semibold">
-                        2 visas apposés
-                      </span>
-                    </h4>
-                    <div className="space-y-1.5 text-[11px]">
-                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-slate-900">Étape 01 · Guichetier ADS</span>
-                          <span className="text-[10px] text-slate-500 font-mono">14/11/2026 à 09:15</span>
-                        </div>
-                        <p className="text-[10.5px] text-slate-600">M. Ronan LE GALL · Récépissé Cerfa délivré</p>
-                        <p className="text-[9.5px] font-mono text-slate-500 truncate" title="SHA-256: 3a9f14b8c7e2d19f5a04e672b1d9c3f8e4a7b2c5d6e1f0a9b8c7d6e5f4a3b2c1">
-                          <span className="text-stone-600 font-medium font-sans">Empreinte SHA-256 :</span> 3a9f14b8c7e2d19f...b2c1
-                        </p>
-                      </div>
-
-                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-slate-900">Étape 02 · Instructeur ADS</span>
-                          <span className="text-[10px] text-slate-500 font-mono">16/11/2026 à 14:30</span>
-                        </div>
-                        <p className="text-[10.5px] text-slate-600">Mme Gwenn LE BIHAN · Complétude & Conformité PLU validées</p>
-                        <p className="text-[9.5px] font-mono text-slate-500 truncate" title="SHA-256: 7d2e9a1c8f4b5e6a0d3f2b1c8e7a6d5f4e3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a">
-                          <span className="text-stone-600 font-medium font-sans">Empreinte SHA-256 :</span> 7d2e9a1c8f4b5e6a...0b9a
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Audit Trail Card */}
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-3">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                        Journal d’Audit des Visas & Scellements
-                      </h3>
-                    </div>
-                    <span className="text-[10px] text-stone-600 font-medium font-mono">
-                      Norme ISO/IEC 19510
-                    </span>
-                  </div>
-
-                  <div className="space-y-3 pt-1">
-                    {selectedDossier.auditTrail.map((entry, idx) => (
-                      <div key={idx} className="flex items-start gap-3 text-xs">
-                        <div className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
-                        <div className="flex-1 space-y-0.5">
-                          <div className="flex items-center justify-between gap-1 flex-wrap">
-                            <span className="font-bold text-slate-900">
-                              {entry.author}
-                            </span>
-                            <span className="text-[10px] text-stone-600 font-medium font-mono">
-                              {entry.timestamp}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-slate-600 font-medium">
-                            {entry.stepName} · {entry.role}
-                          </p>
-                          <p className="text-xs text-slate-700 bg-slate-50 p-2 rounded-lg border border-slate-100 mt-1">
-                            « {entry.comment} »
-                          </p>
-                          {entry.sha256 && (
-                            <div className="flex items-center gap-1 text-[10px] font-mono text-stone-600 font-medium mt-0.5">
-                              <Hash className="w-2.5 h-2.5 text-[#102A4C]" />
-                              <span>Empreinte cryptographique : {entry.sha256}</span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                )}
               </div>
 
-              {/* Right Zone: Sticky Directive Decision Panel (5 cols) */}
-              {(() => {
-                const currentStep = selectedDossier.steps[selectedDossier.currentStepIndex] || selectedDossier.steps[0];
-                const isStepCtm = currentStep.id === 'step-ctm' || currentStep.label.toLowerCase().includes('ctm') || currentStep.label.toLowerCase().includes('technique');
-                const isStepMaire = currentStep.label.toLowerCase().includes('maire') || currentStep.role.toLowerCase().includes('maire');
-                const isStepSocial = Boolean(selectedDossier.isConfidentialCCAS) || currentStep.label.toLowerCase().includes('social') || currentStep.id.includes('ccas');
+              {/* Droite : bouton outline Renvoyer + unique bouton plein primaire Signer et sceller */}
+              <div className="flex items-center gap-3">
+                {isStepMaire && activeCommissionId !== 'elu-maire' ? (
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[#ECE7DC] border border-[#DDD7CB] text-xs text-[#4D4942]">
+                      <Lock size={13} className="text-[#945A14]" />
+                      <span className="font-medium">En attente de signature du Maire</span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setIsObservationOpen(true);
+                        setIsRollbackModalOpen(true);
+                      }}
+                      className="text-xs font-medium bg-[#FCFBF8] border-[#DDD7CB] hover:bg-[#FAF0EE] text-[#A62A22] rounded-[4px]"
+                    >
+                      <span>Retirer du parapheur</span>
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => { setIsObservationOpen(true); setIsRollbackModalOpen(true); }}
+                      className="text-xs font-medium bg-[#FCFBF8] border-[#DDD7CB] hover:bg-[#ECE7DC] text-[#4D4942] hover:text-[#A62A22] cursor-pointer rounded-[4px]"
+                    >
+                      <RotateCcw size={14} className="mr-1.5 text-[#706B62]" />
+                      <span>{dynamicRollbackCta}</span>
+                    </Button>
 
-                const dynamicDecisionTitle = isStepCtm
-                  ? 'Avis Technique · Étape CTM'
-                  : isStepMaire
-                  ? 'Signature Finale Régitime · Étape Maire'
-                  : isStepSocial
-                  ? 'Évaluation Sociale · Étape CCAS'
-                  : 'Visa Régalien · Étape DGS';
-
-                const dynamicDecisionSubtitle = isStepCtm
-                  ? 'Votre avis technique est requis pour instruire le dossier et le transmettre à la Direction Générale.'
-                  : isStepMaire
-                  ? 'Apposition de la signature exécutoire et télétransmission en Préfecture (@CTES).'
-                  : isStepSocial
-                  ? 'Instruction confidentielle soumise au secret professionnel (Art. L.226-13 du Code Pénal).'
-                  : 'Votre visa est requis pour transmettre ce document à la signature finale du Maire.';
-
-                const dynamicPrimaryCta = isStepCtm
-                  ? 'Valider et transmettre à la DGS'
-                  : isStepMaire
-                  ? 'Signer et sceller l’acte régalien'
-                  : isStepSocial
-                  ? 'Valider et transmettre au Président du CCAS'
-                  : 'Signer et transmettre au Maire';
-
-                const dynamicRollbackCta = isStepCtm
-                  ? 'Renvoyer à l’Agent instructeur'
-                  : isStepMaire
-                  ? 'Renvoyer à la Direction Générale (DGS)'
-                  : isStepSocial
-                  ? 'Renvoyer pour pièces complémentaires'
-                  : 'Renvoyer au Chef CTM';
-
-                return (
-                  <div className="md:col-span-5">
-                    <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4 sticky top-4">
-                      <div className="border-b border-slate-100 pb-3">
-                        <div className="flex items-center gap-1.5 mb-1">
-                          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-stone-100 text-[#102A4C] border border-stone-200">
-                            Panneau de Décision
-                          </span>
+                    {signFeedbackState === 'signed' ? (
+                      <div className="flex items-center gap-2 bg-[#FCFBF8] border border-[#DDD7CB] px-3 py-1.5 rounded-[2px] animate-in fade-in duration-150">
+                        <CheckCircle2 size={15} className="text-[#1E5A3B] shrink-0" />
+                        <div className="text-left">
+                          <span className="text-xs font-semibold text-[#1E5A3B] block">Visa simulé</span>
+                          <span className="text-[10px] text-[#706B62]">{signedReceiptTime}</span>
                         </div>
-                        <h3 className="text-sm font-bold text-slate-900">
-                          {dynamicDecisionTitle}
-                        </h3>
-                        <p className="text-xs text-slate-500 mt-0.5 font-medium">
-                          {dynamicDecisionSubtitle}
-                        </p>
-                      </div>
-
-                      {/* Observation / Motif Textarea - Divulgation Progressive */}
-                      <div>
-                        {(!isObservationOpen && !decisionComment) ? (
-                          <button
+                        {nextDossier && (
+                          <Button
                             type="button"
-                            onClick={() => setIsObservationOpen(true)}
-                            className="text-xs text-stone-500 hover:text-[#102A4C] font-medium flex items-center gap-1.5 py-1 cursor-pointer transition-colors"
+                            size="sm"
+                            onClick={() => {
+                              selectDossier(nextDossier.id);
+                              setSignFeedbackState('idle');
+                            }}
+                            className="text-xs font-medium bg-[#171614] hover:bg-[#2B2925] text-[#FCFBF8] px-3 py-1.5 rounded-[4px] cursor-pointer ml-2"
                           >
-                            <Plus className="w-3.5 h-3.5 text-stone-400" />
-                            <span>Ajouter une observation (facultatif)</span>
-                          </button>
-                        ) : (
-                          <div className="space-y-1.5 animate-in fade-in duration-100">
-                            <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center justify-between">
-                              <span>Observation / Motif du visa</span>
-                              <button
-                                type="button"
-                                onClick={() => { setIsObservationOpen(false); setDecisionComment(''); }}
-                                className="text-[10px] text-stone-400 hover:text-stone-600"
-                              >
-                                Masquer
-                              </button>
-                            </label>
-                            <textarea
-                              rows={3}
-                              value={decisionComment}
-                              onChange={(e) => setDecisionComment(e.target.value)}
-                              placeholder="Indiquez vos motifs, réserves ou remarques de validation..."
-                              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-slate-900 bg-slate-50/50 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#102A4C]/20 focus:border-[#102A4C] text-xs shadow-2xs font-medium resize-none transition-colors"
-                            />
-                          </div>
+                            <span>Dossier suivant →</span>
+                          </Button>
                         )}
                       </div>
-
-                      {/* Decision Action Buttons : Exactly 2 prominent buttons + Collapsible "Autres actions ▾" */}
-                      <div className="space-y-2 pt-1">
-                        {/* 1. Action Primaire: Vert Sceau #0F766E text-white */}
-                        <button
-                          type="button"
-                          onClick={handleValidateAndSign}
-                          className="w-full py-2.5 px-4 rounded-xl bg-[#0F766E] hover:bg-[#0D655E] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-4 h-4 text-white" />
-                          <span className="text-white">{dynamicPrimaryCta}</span>
-                        </button>
-
-                        {/* 2. Action Secondaire: Contour sobre */}
-                        <button
-                          type="button"
-                          onClick={() => { setIsObservationOpen(true); setIsRollbackModalOpen(true); }}
-                          className="w-full py-2 px-4 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-800 font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-3xs"
-                        >
-                          <RotateCcw className="w-4 h-4 text-stone-600" />
-                          <span>{dynamicRollbackCta}</span>
-                        </button>
-
-                        {/* Collapsible / Dropdown "Autres actions ▾" */}
-                        <div className="pt-1">
-                          <button
-                            type="button"
-                            onClick={() => setIsMoreActionsOpen(!isMoreActionsOpen)}
-                            className="w-full py-1.5 px-3 rounded-lg border border-dashed border-stone-200 hover:border-stone-300 bg-stone-50/50 hover:bg-stone-100/70 text-stone-600 hover:text-stone-900 font-semibold text-xs flex items-center justify-between transition-colors cursor-pointer"
-                          >
-                            <span className="flex items-center gap-1.5">
-                              <SlidersHorizontal className="w-3.5 h-3.5 text-stone-500" />
-                              <span>Autres actions</span>
-                            </span>
-                            <ChevronDown size={14} className={`text-stone-400 transition-transform ${isMoreActionsOpen ? 'rotate-180' : ''}`} />
-                          </button>
-
-                          {isMoreActionsOpen && (
-                            <div className="mt-1.5 p-1.5 bg-stone-50 border border-stone-200 rounded-xl space-y-1 text-xs shadow-3xs animate-in fade-in duration-100">
-                              {/* Action: Pousser vers i-Parapheur (Bac à sable) */}
-                              <button
-                                type="button"
-                                onClick={handlePushToParapheur}
-                                disabled={isPushingParapheur}
-                                className="w-full p-2 rounded-lg hover:bg-white text-stone-700 hover:text-[#102A4C] font-semibold flex items-center gap-2 text-left transition-colors cursor-pointer"
-                              >
-                                <Cpu className="w-3.5 h-3.5 text-[#102A4C] shrink-0" />
-                                <span>{isPushingParapheur ? 'Télétransmission en cours...' : 'Pousser vers i-Parapheur (Bac à sable)'}</span>
-                              </button>
-
-                              {/* Action: Télécharger l'acte (PDF/A) */}
-                              <button
-                                type="button"
-                                onClick={handleDownloadPdf}
-                                className="w-full p-2 rounded-lg hover:bg-white text-stone-700 hover:text-[#102A4C] font-semibold flex items-center gap-2 text-left transition-colors cursor-pointer"
-                              >
-                                <Download className="w-3.5 h-3.5 text-[#102A4C] shrink-0" />
-                                <span>Télécharger l'acte (PDF/A)</span>
-                              </button>
-
-                              {/* Action: Télécharger le dossier de preuve (.zip) */}
-                              <button
-                                type="button"
-                                onClick={handleDownloadProofBundle}
-                                className="w-full p-2 rounded-lg hover:bg-white text-stone-700 hover:text-[#102A4C] font-semibold flex items-center gap-2 text-left transition-colors cursor-pointer"
-                              >
-                                <Archive className="w-3.5 h-3.5 text-[#102A4C] shrink-0" />
-                                <span>Télécharger le dossier de preuve (.zip)</span>
-                              </button>
-
-                              {/* Action: Afficher QR Code d'affichage légal mairie */}
-                              <button
-                                type="button"
-                                onClick={() => setIsQrCodeModalOpen(true)}
-                                className="w-full p-2 rounded-lg hover:bg-white text-stone-700 hover:text-[#102A4C] font-semibold flex items-center gap-2 text-left transition-colors cursor-pointer"
-                              >
-                                <QrCode className="w-3.5 h-3.5 text-[#102A4C] shrink-0" />
-                                <span>Afficher QR Code d'affichage légal</span>
-                              </button>
-
-                              {/* Action: Préparer la version publiable (RGPD) */}
-                              <button
-                                type="button"
-                                onClick={() => setIsAnonymizationModalOpen(true)}
-                                className="w-full p-2 rounded-lg hover:bg-white text-stone-700 hover:text-[#102A4C] font-semibold flex items-center gap-2 text-left transition-colors cursor-pointer"
-                              >
-                                <EyeOff className="w-3.5 h-3.5 text-[#102A4C] shrink-0" />
-                                <span>Préparer la version publiable (RGPD)</span>
-                              </button>
-
-                              {/* Action: Lien rapide Élu */}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const token = `${selectedDossier.id}.1763789000.9f86d081884c7d65`;
-                                  const url = `${window.location.origin}/#/quick-sign/${token}`;
-                                  navigator.clipboard?.writeText(url);
-                                  toast.success("Lien d'émargement rapide Élu copié ! Prêt pour smartphone (validité 72h).");
-                                }}
-                                className="w-full p-2 rounded-lg hover:bg-white text-stone-700 hover:text-[#102A4C] font-semibold flex items-center gap-2 text-left transition-colors cursor-pointer"
-                              >
-                                <Smartphone className="w-3.5 h-3.5 text-[#102A4C] shrink-0" />
-                                <span>Lien rapide Élu (Smartphone)</span>
-                              </button>
-
-                              {/* Action: Refuser */}
-                              <button
-                                type="button"
-                                onClick={handleReject}
-                                className="w-full p-2 rounded-lg hover:bg-rose-50 text-stone-600 hover:text-rose-700 font-semibold flex items-center gap-2 text-left transition-colors cursor-pointer border-t border-stone-200/60"
-                              >
-                                <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                                <span>Refuser le dossier</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                  {/* SLA Summary */}
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-[11px] text-slate-600 space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-700">Échéance réglementaire :</span>
-                      <span className="font-mono font-bold text-slate-900">{selectedDossier.slaDeadline}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-[10px] text-slate-500">
-                      <span>Délégation :</span>
-                      <span>Arrêté DGS-2026/04</span>
-                    </div>
-                  </div>
-                </div>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={signFeedbackState === 'sealing'}
+                        onClick={handleValidateAndSign}
+                        className="text-xs font-medium bg-[#171614] hover:bg-[#2B2925] text-[#FCFBF8] cursor-pointer px-4 py-2 rounded-[4px] flex items-center gap-1.5"
+                      >
+                        {signFeedbackState === 'sealing' ? (
+                          <>
+                            <span className="w-3.5 h-3.5 border-2 border-[#FCFBF8]/30 border-t-[#FCFBF8] rounded-full animate-spin" />
+                            <span>Simulation…</span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 size={14} className="text-[#FCFBF8]" />
+                            <span>{dynamicPrimaryCta}</span>
+                          </>
+                        )}
+                      </Button>
+                    )}
+                  </>
+                )}
               </div>
-            );
-          })()}
-            </div>
+            </div>}
           </div>
-        ) : null}
+        ) : (
+          <div className="flex-1 flex items-center justify-center text-[#706B62] text-xs">
+            Sélectionnez un dossier dans la liste pour afficher l'acte
+          </div>
+        )}
       </div>
 
       {/* Rollback Directive Modal (Renvoyer à une étape) */}
-      {isRollbackModalOpen && selectedDossier && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-150 text-slate-900">
+      {canSimulateSignature && isRollbackModalOpen && selectedDossier && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171614]/40 animate-in fade-in duration-150">
+          <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[6px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-150 text-[#171614]">
             {/* Modal Header */}
-            <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-amber-50/50">
+            <div className="px-6 py-4 border-b border-[#DDD7CB] flex items-center justify-between bg-[#FCFBF8]">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center border border-amber-300">
-                  <RotateCcw className="w-4 h-4" />
+                <div className="w-7 h-7 rounded-[2px] bg-[#ECE7DC] text-[#945A14] flex items-center justify-center border border-[#DDD7CB]">
+                  <RotateCcw className="w-3.5 h-3.5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 leading-snug">
+                  <h3 className="text-sm font-semibold text-[#171614] leading-snug">
                     Renvoyer le dossier à une étape
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-[#706B62]">
                     Dossier {selectedDossier.id} · {selectedDossier.circuitLabel}
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setIsRollbackModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                className="p-1 rounded-[2px] text-[#706B62] hover:text-[#171614] hover:bg-[#ECE7DC] transition-colors cursor-pointer"
               >
                 <XCircle className="w-4 h-4" />
               </button>
@@ -1562,57 +1229,81 @@ export function MayorValidationInbox({
             <div className="p-6 space-y-4 text-xs">
               {/* Upstream Steps Radios */}
               <div className="space-y-2">
-                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  Sélectionnez l’étape de renvoi
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-[#706B62]">
+                  Sélectionnez l’étape de renvoi (destinataire réel)
                 </label>
                 <div className="space-y-2">
                   {[
-                    { id: 'step-ctm', label: 'Chef des Services Techniques (CTM)', actor: 'Erwan KERVRAN · Services Techniques', desc: 'Réexamen technique réseaux & voirie' },
-                    { id: 'step-agent', label: 'Agent instructeur / Guichet (ADS)', actor: 'Gwenn LE BIHAN · Instructrice', desc: 'Demande de pièces complémentaires Cerfa au pétitionnaire' },
+                    { id: 'step-dgs', label: 'Direction Générale des Services (DGS)', actor: 'Nora Delvaux · Directrice Générale des Services (DGS)', desc: 'Contrôle régalien de régularité juridique et complétude' },
+                    { id: 'step-ctm', label: 'Chef des Services Techniques (CTM)', actor: 'Émile Varenne · Services Techniques', desc: 'Réexamen technique réseaux & voirie' },
+                    { id: 'step-agent', label: 'Agent instructeur / Guichet (ADS)', actor: 'Maël Rivaz · Instructrice ADS', desc: 'Demande de pièces complémentaires Cerfa au pétitionnaire' },
                   ].map((step) => {
                     const isSelected = rollbackTargetStep === step.id;
                     return (
                       <div
                         key={step.id}
                         onClick={() => setRollbackTargetStep(step.id)}
-                        className={`p-3 rounded-xl border cursor-pointer transition-all ${
+                        className={`p-3 rounded-[2px] border cursor-pointer transition-all ${
                           isSelected
-                            ? 'border-amber-500 bg-amber-50/40 ring-2 ring-amber-400/20 shadow-xs'
-                            : 'border-slate-200 bg-white hover:border-slate-300'
+                            ? 'border-[#945A14] bg-[#FCFBF8] ring-1 ring-[#945A14]'
+                            : 'border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC]'
                         }`}
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-bold text-slate-900">{step.label}</span>
+                          <span className="font-semibold text-[#171614]">{step.label}</span>
                           <input
                             type="radio"
                             name="rollbackStep"
                             checked={isSelected}
                             onChange={() => setRollbackTargetStep(step.id)}
-                            className="text-amber-600 focus:ring-amber-500"
+                            className="text-[#945A14] focus:ring-[#945A14]"
                           />
                         </div>
-                        <p className="text-[11px] text-slate-600 mt-0.5">{step.actor}</p>
-                        <p className="text-[10px] text-slate-400 mt-0.5">{step.desc}</p>
+                        <p className="text-[11px] text-[#4D4942] mt-0.5">{step.actor}</p>
+                        <p className="text-[10px] text-[#706B62] mt-0.5">{step.desc}</p>
                       </div>
                     );
                   })}
                 </div>
               </div>
 
+              {/* Quick Preset Reasons */}
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#706B62]">
+                  Motifs rapides
+                </span>
+                <div className="flex flex-col gap-1.5">
+                  {[
+                    "Complément d'information technique requis (altimétrie et réseaux)",
+                    "Pièce complémentaire Cerfa requise au pétitionnaire (PCMI5)",
+                    "Précision sur l'imputation budgétaire M57 et délibération cadre",
+                  ].map((preset, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setRollbackReason(preset)}
+                      className="text-left text-[11px] px-2.5 py-1.5 rounded-[2px] bg-[#F4F1EA] hover:bg-[#ECE7DC] border border-[#DDD7CB] text-[#4D4942] transition-colors"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Direct Rollback Exception Checkbox */}
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
+              <div className="p-3 rounded-[2px] bg-[#FCFBF8] border border-[#DDD7CB] space-y-1">
                 <label className="flex items-start gap-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={isDirectRollbackException}
                     onChange={(e) => setIsDirectRollbackException(e.target.checked)}
-                    className="mt-0.5 text-amber-600 rounded focus:ring-amber-500"
+                    className="mt-0.5 text-[#16379E] rounded-[2px] focus:ring-[#16379E]"
                   />
                   <div className="text-xs">
-                    <span className="font-bold text-slate-800">
+                    <span className="font-semibold text-[#171614]">
                       Renvoi direct (exception hors boucle BPMN)
                     </span>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-[11px] text-[#706B62]">
                       Autorise le recul immédiat du dossier sans exiger de transition cyclique prédéfinie dans le circuit standard.
                     </p>
                   </div>
@@ -1621,9 +1312,9 @@ export function MayorValidationInbox({
 
               {/* Mandatory Reason */}
               <div className="space-y-1.5">
-                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1">
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-[#706B62] flex items-center gap-1">
                   <span>Motif obligatoire du renvoi</span>
-                  <span className="text-rose-600 font-bold">*</span>
+                  <span className="text-[#A62A22] font-semibold">*</span>
                 </label>
                 <textarea
                   rows={3}
@@ -1631,24 +1322,25 @@ export function MayorValidationInbox({
                   value={rollbackReason}
                   onChange={(e) => setRollbackReason(e.target.value)}
                   placeholder="Expliquez précisément les pièces ou corrections attendues..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 text-xs shadow-2xs font-medium resize-none"
+                  className="w-full px-3 py-2 rounded-[2px] border border-[#DDD7CB] text-[#171614] bg-[#FCFBF8] focus:outline-none focus:border-[#16379E] text-xs font-serif resize-none"
                 />
               </div>
 
               {/* Actions */}
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-[#DDD7CB]">
                 <Button
                   type="button"
                   variant="outline"
                   onClick={() => setIsRollbackModalOpen(false)}
-                  className="text-xs"
+                  className="text-xs rounded-[4px] border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-[#171614]"
                 >
                   Annuler
                 </Button>
                 <Button
                   type="button"
+                  disabled={!rollbackReason.trim()}
                   onClick={handleConfirmRollback}
-                  className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-4 flex items-center gap-1.5 shadow-xs"
+                  className="bg-[#A62A22] hover:bg-[#8A231C] disabled:opacity-40 disabled:cursor-not-allowed text-[#FCFBF8] text-xs font-medium px-4 rounded-[4px] flex items-center gap-1.5"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Confirmer le renvoi</span>
@@ -1659,26 +1351,136 @@ export function MayorValidationInbox({
         </div>
       )}
 
+      {/* Confirmation de signature (Ctrl+Enter / Raccourci) */}
+      {canSimulateSignature && isSignConfirmModalOpen && selectedDossier && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171614]/40 animate-in fade-in duration-150">
+          <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[6px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-150 text-[#171614]">
+            <div className="px-6 py-4 border-b border-[#DDD7CB] flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-[#16379E]" />
+                <h3 className="text-sm font-semibold text-[#171614]">Confirmer le visa simulé</h3>
+              </div>
+              <button onClick={() => setIsSignConfirmModalOpen(false)} className="p-1 text-[#706B62] hover:text-[#171614]">
+                <XCircle className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 space-y-3 text-xs">
+              <p className="text-[#4D4942] leading-relaxed">
+                Le visa simulé concerne l’exemple <strong className="text-[#171614]">{selectedDossier.id}</strong>.
+              </p>
+              <div className="p-3 bg-[#F4F1EA] rounded-[2px] border border-[#DDD7CB] font-mono text-[11px] text-[#4D4942]">
+                Signataire : {delegationInfo?.active ? delegationInfo.delegate : 'Camille Rivel · Maire de Keravel-sur-Rive'}
+              </div>
+              <div className="pt-3 flex items-center justify-end gap-2 border-t border-[#DDD7CB]">
+                <Button variant="outline" size="sm" onClick={() => setIsSignConfirmModalOpen(false)} className="rounded-[4px] border-[#DDD7CB]">
+                  Annuler
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setIsSignConfirmModalOpen(false);
+                    handleValidateAndSign();
+                  }}
+                  className="bg-[#16379E] hover:bg-[#122c7f] text-[#FCFBF8] rounded-[4px] font-medium"
+                >
+                  Confirmer la simulation
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Rejection Modal (Refuser le dossier) */}
+      {canSimulateSignature && isRejectModalOpen && selectedDossier && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171614]/40 animate-in fade-in duration-150">
+          <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[6px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-150 text-[#171614]">
+            {/* Modal Header */}
+            <div className="px-6 py-4 border-b border-[#DDD7CB] flex items-center justify-between bg-[#FCFBF8]">
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-[2px] bg-[#FAF0EE] text-[#A62A22] flex items-center justify-center border border-[#DDD7CB]">
+                  <XCircle className="w-3.5 h-3.5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold text-[#171614] leading-snug">
+                    Refuser et clôturer le dossier
+                  </h3>
+                  <p className="text-xs text-[#706B62]">
+                    Dossier {selectedDossier.id} · {selectedDossier.circuitLabel}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsRejectModalOpen(false)}
+                className="p-1 rounded-[2px] text-[#706B62] hover:text-[#171614] hover:bg-[#ECE7DC] transition-colors cursor-pointer"
+              >
+                <XCircle className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 space-y-4 text-xs">
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-[#706B62]">
+                  Motif juridique de clôture motivée <span className="text-[#A62A22]">*</span>
+                </label>
+                <textarea
+                  value={rejectMotif}
+                  onChange={(e) => setRejectMotif(e.target.value)}
+                  placeholder="Ex : Pièces justificatives non conformes au PLU / Crédits budgétaires épuisés..."
+                  className="w-full h-24 p-2.5 text-xs bg-[#FFFFFF] border border-[#DDD7CB] rounded-[4px] focus:outline-none focus:ring-1 focus:ring-[#A62A22] resize-none text-[#171614] font-sans"
+                />
+                <p className="text-[11px] text-[#706B62]">
+                  Le motif sera visible dans l’historique de cette simulation.
+                </p>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-3 border-t border-[#DDD7CB] bg-[#FCFBF8] flex items-center justify-end gap-2.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsRejectModalOpen(false)}
+                className="text-xs bg-[#FCFBF8] border-[#DDD7CB] text-[#171614] hover:bg-[#ECE7DC] cursor-pointer rounded-[4px]"
+              >
+                Annuler
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={!rejectMotif.trim()}
+                onClick={handleConfirmReject}
+                className="text-xs bg-[#A62A22] text-[#FFFFFF] hover:bg-[#8B221B] cursor-pointer rounded-[4px] font-medium"
+              >
+                Confirmer le refus
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Fullscreen Mode Parapheur (Traitement en rafale) */}
-      {isParapheurModeOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex flex-col justify-between p-3 sm:p-6 animate-in fade-in duration-150">
-          <div className="w-full max-w-5xl mx-auto bg-white border border-slate-200 rounded-3xl shadow-2xl flex flex-col overflow-hidden max-h-[92vh] text-slate-900">
+      {canSimulateSignature && isParapheurModeOpen && (
+        <div className="fixed inset-0 z-50 bg-[#171614]/40 flex flex-col justify-between p-3 sm:p-6 animate-in fade-in duration-150">
+          <div className="w-full max-w-5xl mx-auto bg-[#FCFBF8] border border-[#DDD7CB] rounded-[6px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] flex flex-col overflow-hidden max-h-[92vh] text-[#171614]">
             {/* Parapheur Header */}
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+            <div className="px-6 py-4 border-b border-[#DDD7CB] flex items-center justify-between bg-[#FCFBF8]">
               <div className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-xl bg-[#102A4C] text-white flex items-center justify-center font-bold text-xs shadow-2xs">
-                  <Play className="w-4 h-4 fill-current" />
+                <span className="w-7 h-7 rounded-[2px] bg-[#171614] text-[#FCFBF8] flex items-center justify-center font-bold text-xs">
+                  <Play className="w-3.5 h-3.5 fill-current" />
                 </span>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                    <h2 className="text-sm sm:text-base font-semibold text-[#171614]">
                       Mode Parapheur · Traitement en rafale
                     </h2>
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-stone-200 text-stone-800">
+                    <span className="px-2 py-0.5 rounded-[2px] text-[11px] font-mono bg-[#ECE7DC] text-[#171614] border border-[#DDD7CB]">
                       Dossier {Math.min(parapheurIndex + 1, pendingDossiers.length)} sur {pendingDossiers.length}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-[#706B62]">
                     Raccourcis clavier : [V] Viser · [R] Renvoyer · [&rarr;] Suivant · [Échap] Quitter
                   </p>
                 </div>
@@ -1686,28 +1488,28 @@ export function MayorValidationInbox({
 
               <button
                 onClick={() => setIsParapheurModeOpen(false)}
-                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                className="p-1 rounded-[2px] text-[#706B62] hover:text-[#171614] hover:bg-[#ECE7DC] transition-colors cursor-pointer"
                 title="Fermer le mode parapheur"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Parapheur Content */}
             {pendingDossiers.length === 0 || parapheurIndex >= pendingDossiers.length ? (
               <div className="p-12 text-center space-y-3">
-                <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center border-2 border-emerald-200">
-                  <CheckCircle2 className="w-8 h-8" />
+                <div className="w-12 h-12 rounded-full bg-[#FCFBF8] border border-[#DDD7CB] text-[#1E5A3B] mx-auto flex items-center justify-center">
+                  <CheckCircle2 className="w-6 h-6" />
                 </div>
-                <h3 className="text-lg font-bold text-slate-900">
+                <h3 className="text-base font-semibold text-[#171614]">
                   Tous les dossiers ont été visés !
                 </h3>
-                <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                  Votre file d’approbation régalienne est à jour. Les actes ont été télétransmis et scellés.
+                <p className="text-xs text-[#706B62] max-w-sm mx-auto">
+                  Vous avez parcouru les dossiers de recette.
                 </p>
                 <Button
                   onClick={() => setIsParapheurModeOpen(false)}
-                  className="bg-[#102A4C] hover:bg-[#193D6B] text-white text-xs font-semibold px-4 py-2 rounded-xl shadow-xs"
+                  className="bg-[#171614] hover:bg-[#2B2925] text-[#FCFBF8] text-xs font-medium px-4 py-2 rounded-[4px]"
                 >
                   Revenir à la liste
                 </Button>
@@ -1716,21 +1518,21 @@ export function MayorValidationInbox({
               (() => {
                 const cur = pendingDossiers[parapheurIndex];
                 return (
-                  <div className="flex-1 overflow-y-auto p-6 space-y-4">
+                  <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-[#F4F1EA]">
                     {/* Upper row: ID, title, applicant */}
-                    <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="p-4 rounded-[2px] bg-[#FCFBF8] border border-[#DDD7CB] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <div className="flex items-center gap-2 mb-1">
-                          <span className="font-mono text-xs font-bold text-[#102A4C] bg-stone-100 px-2.5 py-0.5 rounded border border-stone-200">
+                          <span className="font-mono text-xs font-medium text-[#16379E] bg-[#EEF1FA] px-2 py-0.5 rounded-[2px] border border-[#DDD7CB]">
                             {cur.id}
                           </span>
-                          <span className="text-xs font-bold text-slate-900">{cur.circuitLabel}</span>
-                          <span className="text-xs text-slate-400">·</span>
-                          <span className="text-xs text-slate-600 font-medium">{cur.applicant}</span>
+                          <span className="text-xs font-semibold text-[#171614]">{cur.circuitLabel}</span>
+                          <span className="text-xs text-[#DDD7CB]">·</span>
+                          <span className="text-xs text-[#4D4942] font-medium">{cur.applicant}</span>
                         </div>
-                        <h3 className="text-sm font-bold text-slate-900 leading-snug">{cur.title}</h3>
+                        <h3 className="text-sm font-semibold text-[#171614] leading-snug">{cur.title}</h3>
                       </div>
-                      <div className="shrink-0 flex items-center gap-1.5 font-mono text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl">
+                      <div className="shrink-0 flex items-center gap-1.5 font-mono text-xs font-medium text-[#945A14] bg-[#FCFBF8] border border-[#DDD7CB] px-3 py-1.5 rounded-[2px]">
                         <Clock className="w-3.5 h-3.5" />
                         <span>{cur.slaDeadline}</span>
                       </div>
@@ -1738,46 +1540,46 @@ export function MayorValidationInbox({
 
                     {/* Document Preview & Text */}
                     <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-                      <div className="md:col-span-8 p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-2">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <div className="md:col-span-8 p-6 rounded-[2px] bg-[#FFFFFF] border border-[#DDD7CB] space-y-2">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-[#706B62]">
                           Extrait officiel de l’acte municipal
                         </span>
-                        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-800 font-sans leading-relaxed max-h-64 overflow-y-auto whitespace-pre-line">
-                          {cur.documentExcerpt || cur.previewArticle || "ARTICLE 1ER : La circulation des véhicules sera temporairement alternée par feux tricolores du 24 au 28 novembre 2026, au droit du chantier Rue des Ajoncs.\n\nARTICLE 2 : La vitesse maximale autorisée est abaissée à 30 km/h aux abords directs de la zone de travaux.\n\nARTICLE 3 : Le présent arrêté sera télétransmis en Préfecture du Finistère (@CTES) et affiché en mairie."}
+                        <div className="p-4 rounded-[2px] bg-[#FFFFFF] text-xs text-[#171614] font-serif leading-relaxed max-h-64 overflow-y-auto whitespace-pre-line border-t border-[#DDD7CB]">
+                          {cur.documentExcerpt || cur.previewArticle || "ARTICLE 1ER : La circulation des véhicules sera temporairement alternée par feux tricolores du 24 au 28 novembre 2026, au droit du chantier Rue des Ajoncs.\n\nARTICLE 2 : La vitesse maximale autorisée est abaissée à 30 km/h aux abords directs de la zone de travaux.\n\nARTICLE 3 : Ce texte illustre un circuit fictif."}
                         </div>
                       </div>
 
                       <div className="md:col-span-4 space-y-3">
-                        <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+                        <div className="p-4 rounded-[2px] bg-[#FCFBF8] border border-[#DDD7CB] space-y-2">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#706B62] block">
                             Pièces jointes
                           </span>
                           {cur.documents.map((doc, idx) => (
-                            <div key={idx} className="p-2 rounded-xl bg-white border border-slate-200 text-xs flex items-center justify-between">
-                              <span className="truncate font-semibold text-slate-800 text-[11px]">{doc.name}</span>
-                              <span className="text-[10px] text-slate-400">{doc.size}</span>
+                            <div key={idx} className="p-2 rounded-[2px] bg-[#FCFBF8] border border-[#DDD7CB] text-xs flex items-center justify-between">
+                              <span className="truncate font-medium text-[#171614] text-[11px]">{doc.name}</span>
+                              <span className="text-[10px] font-mono text-[#706B62]">{doc.size}</span>
                             </div>
                           ))}
                         </div>
 
-                        <div className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200 text-[11px] text-stone-900 space-y-1">
-                          <span className="font-bold block">Conformité réglementaire</span>
-                          <p className="text-[10px] text-stone-800 leading-relaxed">
-                            Contrôle préalable conforme aux articles L.2212-2 du CGCT. Visa prêt pour télétransmission @CTES.
+                        <div className="p-3.5 rounded-[2px] bg-[#FCFBF8] border border-[#DDD7CB] text-[11px] text-[#171614] space-y-1">
+                          <span className="font-semibold block">Conformité réglementaire</span>
+                          <p className="text-[10px] text-[#4D4942] leading-relaxed">
+                            Exemple de visa avant validation.
                           </p>
                         </div>
                       </div>
                     </div>
 
                     {/* Bottom Action Bar */}
-                    <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                    <div className="pt-4 border-t border-[#DDD7CB] flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
                         <Button
                           variant="outline"
                           size="sm"
                           onClick={() => setParapheurIndex(prev => Math.max(0, prev - 1))}
                           disabled={parapheurIndex === 0}
-                          className="text-xs"
+                          className="text-xs bg-[#FCFBF8] border-[#DDD7CB] text-[#171614] rounded-[4px]"
                         >
                           Précédent
                         </Button>
@@ -1786,7 +1588,7 @@ export function MayorValidationInbox({
                           size="sm"
                           onClick={() => setParapheurIndex(prev => Math.min(pendingDossiers.length - 1, prev + 1))}
                           disabled={parapheurIndex >= pendingDossiers.length - 1}
-                          className="text-xs"
+                          className="text-xs bg-[#FCFBF8] border-[#DDD7CB] text-[#171614] rounded-[4px]"
                         >
                           Dossier suivant [&rarr;]
                         </Button>
@@ -1797,11 +1599,11 @@ export function MayorValidationInbox({
                           variant="outline"
                           size="sm"
                           onClick={() => {
-                            setSelectedDossierId(cur.id);
+                            selectDossier(cur.id);
                             setIsParapheurModeOpen(false);
                             setIsRollbackModalOpen(true);
                           }}
-                          className="border-amber-300 text-amber-800 hover:bg-amber-50 text-xs font-bold"
+                          className="border-[#DDD7CB] bg-[#FCFBF8] text-[#945A14] hover:bg-[#ECE7DC] text-xs font-medium rounded-[4px]"
                         >
                           <RotateCcw className="w-3.5 h-3.5 mr-1" />
                           <span>Renvoyer [R]</span>
@@ -1815,13 +1617,13 @@ export function MayorValidationInbox({
                               status: 'signed',
                               currentStepIndex: cur.steps.length - 1
                             });
-                            toast.success(`Dossier ${cur.id} visé et transmis !`);
+                            toast.info(`Visa simulé pour ${cur.id}.`);
                             setParapheurIndex(prev => prev + 1);
                           }}
-                          className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 shadow-xs"
+                          className="bg-[#171614] hover:bg-[#2B2925] text-[#FCFBF8] font-medium text-xs px-4 rounded-[4px]"
                         >
                           <CheckCircle2 className="w-4 h-4 mr-1.5" />
-                          <span>Signer & Passer au suivant [V]</span>
+                          <span>Simuler le visa et passer au suivant [V]</span>
                         </Button>
                       </div>
                     </div>
@@ -1834,12 +1636,11 @@ export function MayorValidationInbox({
       )}
 
       {/* Modale d'Anonymisation RGPD (Ordonnance 2021-1310) */}
-      {selectedDossier && (
+      {canSimulateSignature && selectedDossier && isAnonymizationModalOpen && (
         <AnonymizationModal
           isOpen={isAnonymizationModalOpen}
           onClose={() => setIsAnonymizationModalOpen(false)}
           dossier={selectedDossier}
-          onSaveAnonymized={(updated) => onUpdateDossier(updated)}
         />
       )}
 
@@ -1850,7 +1651,7 @@ export function MayorValidationInbox({
       />
 
       {/* Modale Affichage Légal & QR Code */}
-      {selectedDossier && (
+      {canSimulateSignature && selectedDossier && isQrCodeModalOpen && (
         <QrCodeModal
           isOpen={isQrCodeModalOpen}
           onClose={() => setIsQrCodeModalOpen(false)}

@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from icalendar import Calendar, Event
 
 from .domain import DomainError, canonical_json, content_hash, require_text, utc_now
+from .mandat_demo import CALENDAR_EVENTS, COMMUNE, is_mandat_demo
 from .project_access import access_scope
 
 
@@ -607,14 +608,23 @@ class CalendarService:
     def seed_demo(self, tenant):
         if tenant != self.settings.tenant_id or not self.settings.fixture_mode:
             raise DomainError("forbidden", "Ce corpus est réservé à la démonstration.")
-        created = 0
-        for reference, title, day in [
-            ("TRV-2026-042", "Visite préparatoire du portail — exemple", "2026-11-20"),
-            ("TRV-2026-038", "Point de chantier voirie — exemple", "2026-11-23"),
-        ]:
-            project = next(
-                (item for item in self.repo.list_projects(tenant) if item["reference"] == reference), None
+        mandat = is_mandat_demo(self.settings)
+        collection_name = f"Visites de chantier · {COMMUNE}" if mandat else "Service travaux · exemple"
+        events = CALENDAR_EVENTS if mandat else (
+            (reference, {
+                "title": title, "start": day, "end": (date.fromisoformat(day) + timedelta(days=1)).isoformat(),
+                "all_day": True, "status": "tentative",
+                "description": "Rendez-vous fictif du scénario de démonstration. Il ne confirme aucune information reçue par mail.",
+            })
+            for reference, title, day in (
+                ("TRV-2026-042", "Visite préparatoire du portail — exemple", "2026-11-20"),
+                ("TRV-2026-021", "Point de chantier voirie — exemple", "2026-11-23"),
             )
+        )
+        projects = {item["reference"]: item for item in self.repo.list_projects(tenant)}
+        created = 0
+        for reference, event in events:
+            project = projects.get(reference)
             if not project:
                 continue
             memory = self.repo.get_memory(tenant, project["id"])
@@ -622,15 +632,10 @@ class CalendarService:
                 continue
             calendar_id = "calendar-demo-travaux"
             value = {
+                **event,
                 "remote_uid": "demo:" + reference,
                 "recurrence_id": "",
-                "title": title,
-                "start": day,
-                "end": (date.fromisoformat(day) + timedelta(days=1)).isoformat(),
-                "all_day": True,
                 "timezone": "Europe/Paris",
-                "status": "tentative",
-                "description": "Rendez-vous fictif du scénario de démonstration. Il ne confirme aucune information reçue par mail.",
                 "source_url": "",
             }
             with self.repo._transaction() as db:
@@ -640,7 +645,7 @@ class CalendarService:
                         calendar_id,
                         tenant,
                         None,
-                        "Service travaux · exemple",
+                        collection_name,
                         calendar_id,
                         "demo_calendar",
                         utc_now(),

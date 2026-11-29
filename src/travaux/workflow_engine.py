@@ -8,16 +8,12 @@ Zero proprietary licenses. 0 € vendor dependency.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import hashlib
 import json
-import re
 import uuid
-from typing import Any, Dict, List, Literal, Optional, Tuple
-
-from fastapi import APIRouter, Depends, Query, Response
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Any, Dict, List, Optional
+from xml.sax.saxutils import escape as xml_escape
 
 from .domain import DomainError
 
@@ -209,19 +205,21 @@ class WorkflowEngineRepository:
             )
             db.commit()
 
-        return self.get_definition(def_id)
+        return self.get_definition(def_id, tenant_id=tenant_id)
 
-    def get_definition(self, definition_id: str) -> Dict[str, Any]:
+    def get_definition(self, definition_id: str, tenant_id: Optional[str] = None) -> Dict[str, Any]:
         with self.repo._lock:
             db = self.repo._db
-            row = db.execute(
-                """
+            query = """
                 SELECT id, tenant_id, key, name, category, commission_id, description,
                        current_version, created_at, updated_at
-                FROM workflow_definitions WHERE id = ?
-                """,
-                (definition_id,),
-            ).fetchone()
+                FROM workflow_definitions WHERE (id = ? OR key = ?)
+            """
+            params = [definition_id, definition_id]
+            if tenant_id:
+                query += " AND tenant_id = ?"
+                params.append(tenant_id)
+            row = db.execute(query, tuple(params)).fetchone()
             if not row:
                 raise DomainError("not_found", f"Workflow {definition_id} introuvable.")
 
@@ -232,7 +230,7 @@ class WorkflowEngineRepository:
                 FROM workflow_versions
                 WHERE definition_id = ? AND version_number = ?
                 """,
-                (definition_id, def_dict["current_version"]),
+                (def_dict["id"], def_dict["current_version"]),
             ).fetchone()
 
             if ver_row:
@@ -259,10 +257,21 @@ class WorkflowEngineRepository:
         name: Optional[str] = None,
         description: Optional[str] = None,
         commission_id: Optional[str] = None,
+        tenant_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         with self.repo._lock:
             db = self.repo._db
             now = utc_now_iso()
+            query_check = "SELECT id, tenant_id FROM workflow_definitions WHERE (id = ? OR key = ?)"
+            params_check = [definition_id, definition_id]
+            if tenant_id:
+                query_check += " AND tenant_id = ?"
+                params_check.append(tenant_id)
+            cur = db.execute(query_check, tuple(params_check)).fetchone()
+            if not cur:
+                raise DomainError("not_found", f"Workflow {definition_id} introuvable.")
+            actual_id = cur["id"]
+
             fields = []
             vals = []
             if name is not None:
@@ -275,29 +284,33 @@ class WorkflowEngineRepository:
                 fields.append("commission_id = ?")
                 vals.append(commission_id)
             if not fields:
-                return self.get_definition(definition_id)
+                return self.get_definition(actual_id, tenant_id=tenant_id)
             fields.append("updated_at = ?")
             vals.append(now)
-            vals.append(definition_id)
+            vals.append(actual_id)
             db.execute(f"UPDATE workflow_definitions SET {', '.join(fields)} WHERE id = ?", tuple(vals))
             db.commit()
-        return self.get_definition(definition_id)
+        return self.get_definition(actual_id, tenant_id=tenant_id)
 
     def publish_new_version(
         self,
         definition_id: str,
         bpmn_xml: str,
         bpmn_json: Dict[str, Any],
+        tenant_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         now = utc_now_iso()
         with self.repo._lock:
             db = self.repo._db
-            cur = db.execute(
-                "SELECT current_version FROM workflow_definitions WHERE id = ?",
-                (definition_id,),
-            ).fetchone()
+            query_check = "SELECT id, current_version FROM workflow_definitions WHERE (id = ? OR key = ?)"
+            params_check = [definition_id, definition_id]
+            if tenant_id:
+                query_check += " AND tenant_id = ?"
+                params_check.append(tenant_id)
+            cur = db.execute(query_check, tuple(params_check)).fetchone()
             if not cur:
                 raise DomainError("not_found", "Workflow introuvable.")
+            actual_id = cur["id"]
 
             new_ver_num = cur["current_version"] + 1
             ver_id = f"ver_{uuid.uuid4().hex[:12]}"
@@ -307,14 +320,14 @@ class WorkflowEngineRepository:
                     id, definition_id, version_number, bpmn_xml, bpmn_json, state, created_at
                 ) VALUES (?, ?, ?, ?, ?, 'published', ?)
                 """,
-                (ver_id, definition_id, new_ver_num, bpmn_xml, json.dumps(bpmn_json), now),
+                (ver_id, actual_id, new_ver_num, bpmn_xml, json.dumps(bpmn_json), now),
             )
             db.execute(
                 "UPDATE workflow_definitions SET current_version = ?, updated_at = ? WHERE id = ?",
-                (new_ver_num, now, definition_id),
+                (new_ver_num, now, actual_id),
             )
             db.commit()
-        return self.get_definition(definition_id)
+        return self.get_definition(actual_id, tenant_id=tenant_id)
 
     # ----------------- Instance Operations -----------------
 
@@ -330,9 +343,8 @@ class WorkflowEngineRepository:
     ) -> Dict[str, Any]:
         inst_id = f"inst_{uuid.uuid4().hex[:12]}"
         now = utc_now_iso()
-        definition = self.get_definition(definition_id)
+        definition = self.get_definition(definition_id, tenant_id=tenant_id)
         version_id = definition.get("version", {}).get("id", "")
-        bpmn_data = definition.get("version", {}).get("bpmn_json", {})
 
         variables = initial_variables or {}
 
@@ -369,21 +381,23 @@ class WorkflowEngineRepository:
             variables_diff={"initial": variables},
         )
 
-        return self.get_instance(inst_id)
+        return self.get_instance(inst_id, tenant_id=tenant_id)
 
-    def get_instance(self, instance_id: str) -> Dict[str, Any]:
+    def get_instance(self, instance_id: str, tenant_id: Optional[str] = None) -> Dict[str, Any]:
         with self.repo._lock:
             db = self.repo._db
-            row = db.execute(
-                """
+            query = """
                 SELECT i.*, d.name as definition_name, d.category as definition_category,
                        d.commission_id as definition_commission
                 FROM workflow_instances i
                 JOIN workflow_definitions d ON d.id = i.definition_id
                 WHERE i.id = ?
-                """,
-                (instance_id,),
-            ).fetchone()
+            """
+            params = [instance_id]
+            if tenant_id:
+                query += " AND i.tenant_id = ?"
+                params.append(tenant_id)
+            row = db.execute(query, tuple(params)).fetchone()
             if not row:
                 raise DomainError("not_found", f"Instance de workflow {instance_id} introuvable.")
 
@@ -446,14 +460,17 @@ class WorkflowEngineRepository:
         current_step_id: Optional[str] = None,
         current_step_name: Optional[str] = None,
         new_variables: Optional[Dict[str, Any]] = None,
+        tenant_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         now = utc_now_iso()
         with self.repo._lock:
             db = self.repo._db
-            cur = db.execute(
-                "SELECT variables_json FROM workflow_instances WHERE id = ?",
-                (instance_id,),
-            ).fetchone()
+            query_cur = "SELECT variables_json FROM workflow_instances WHERE id = ?"
+            params_cur = [instance_id]
+            if tenant_id:
+                query_cur += " AND tenant_id = ?"
+                params_cur.append(tenant_id)
+            cur = db.execute(query_cur, tuple(params_cur)).fetchone()
             if not cur:
                 raise DomainError("not_found", "Instance introuvable.")
 
@@ -481,7 +498,7 @@ class WorkflowEngineRepository:
                 ),
             )
             db.commit()
-        return self.get_instance(instance_id)
+        return self.get_instance(instance_id, tenant_id=tenant_id)
 
     # ----------------- Token & Task Operations -----------------
 
@@ -535,10 +552,19 @@ class WorkflowEngineRepository:
         )
         return self.get_token(token_id)
 
-    def get_token(self, token_id: str) -> Dict[str, Any]:
+    def get_token(self, token_id: str, tenant_id: Optional[str] = None) -> Dict[str, Any]:
         with self.repo._lock:
             db = self.repo._db
-            row = db.execute("SELECT * FROM workflow_tokens WHERE id = ?", (token_id,)).fetchone()
+            query = """
+                SELECT t.* FROM workflow_tokens t
+                JOIN workflow_instances i ON i.id = t.instance_id
+                WHERE t.id = ?
+            """
+            params = [token_id]
+            if tenant_id:
+                query += " AND i.tenant_id = ?"
+                params.append(tenant_id)
+            row = db.execute(query, tuple(params)).fetchone()
             if not row:
                 raise DomainError("not_found", f"Jeton {token_id} introuvable.")
             d = dict(row)
@@ -550,19 +576,16 @@ class WorkflowEngineRepository:
         token_id: str,
         actor_id: str,
         completion_payload: Optional[Dict[str, Any]] = None,
+        tenant_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         now = utc_now_iso()
+        tok_dict = self.get_token(token_id, tenant_id=tenant_id)
+        payload = dict(tok_dict["payload"])
+        if completion_payload:
+            payload.update(completion_payload)
+
         with self.repo._lock:
             db = self.repo._db
-            cur = db.execute("SELECT * FROM workflow_tokens WHERE id = ?", (token_id,)).fetchone()
-            if not cur:
-                raise DomainError("not_found", "Jeton introuvable.")
-
-            tok_dict = dict(cur)
-            payload = json.loads(tok_dict["payload_json"])
-            if completion_payload:
-                payload.update(completion_payload)
-
             db.execute(
                 """
                 UPDATE workflow_tokens
@@ -581,16 +604,15 @@ class WorkflowEngineRepository:
             actor_id=actor_id,
             variables_diff=completion_payload or {},
         )
-        return self.get_token(token_id)
+        return self.get_token(token_id, tenant_id=tenant_id)
 
-    def claim_token(self, token_id: str, user_id: str) -> Dict[str, Any]:
+    def claim_token(self, token_id: str, user_id: str, tenant_id: Optional[str] = None) -> Dict[str, Any]:
+        cur = self.get_token(token_id, tenant_id=tenant_id)
+        if cur["assigned_user_id"] and cur["assigned_user_id"] != user_id:
+            raise DomainError("conflict", "Tâche déjà prise en charge par un autre agent.")
+
         with self.repo._lock:
             db = self.repo._db
-            cur = db.execute("SELECT * FROM workflow_tokens WHERE id = ?", (token_id,)).fetchone()
-            if not cur:
-                raise DomainError("not_found", "Jeton introuvable.")
-            if cur["assigned_user_id"] and cur["assigned_user_id"] != user_id:
-                raise DomainError("conflict", f"Tâche déjà prise en charge par un autre agent.")
             db.execute(
                 "UPDATE workflow_tokens SET assigned_user_id = ? WHERE id = ?",
                 (user_id, token_id),
@@ -604,7 +626,7 @@ class WorkflowEngineRepository:
             action="token_claimed",
             actor_id=user_id,
         )
-        return self.get_token(token_id)
+        return self.get_token(token_id, tenant_id=tenant_id)
 
     def list_inbox_tasks(
         self,
@@ -650,16 +672,21 @@ class WorkflowEngineRepository:
         node_id: str,
         schema: Dict[str, Any],
         uischema: Optional[Dict[str, Any]] = None,
+        tenant_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         form_id = f"form_{uuid.uuid4().hex[:12]}"
         now = utc_now_iso()
         with self.repo._lock:
             db = self.repo._db
             # Resolve definition key to primary id if needed
-            cur = db.execute(
-                "SELECT id FROM workflow_definitions WHERE id = ? OR key = ?",
-                (definition_id, definition_id),
-            ).fetchone()
+            query_cur = "SELECT id, tenant_id FROM workflow_definitions WHERE (id = ? OR key = ?)"
+            params_cur = [definition_id, definition_id]
+            if tenant_id:
+                query_cur += " AND tenant_id = ?"
+                params_cur.append(tenant_id)
+            cur = db.execute(query_cur, tuple(params_cur)).fetchone()
+            if not cur and tenant_id:
+                raise DomainError("not_found", f"Workflow {definition_id} introuvable.")
             actual_def_id = cur["id"] if cur else definition_id
 
             db.execute(
@@ -673,15 +700,19 @@ class WorkflowEngineRepository:
                 (form_id, actual_def_id, node_id, json.dumps(schema), json.dumps(uischema or {}), now),
             )
             db.commit()
-        return self.get_task_form(actual_def_id, node_id)
+        return self.get_task_form(actual_def_id, node_id, tenant_id=tenant_id)
 
-    def get_task_form(self, definition_id: str, node_id: str) -> Dict[str, Any]:
+    def get_task_form(self, definition_id: str, node_id: str, tenant_id: Optional[str] = None) -> Dict[str, Any]:
         with self.repo._lock:
             db = self.repo._db
-            cur = db.execute(
-                "SELECT id FROM workflow_definitions WHERE id = ? OR key = ?",
-                (definition_id, definition_id),
-            ).fetchone()
+            query_cur = "SELECT id FROM workflow_definitions WHERE (id = ? OR key = ?)"
+            params_cur = [definition_id, definition_id]
+            if tenant_id:
+                query_cur += " AND tenant_id = ?"
+                params_cur.append(tenant_id)
+            cur = db.execute(query_cur, tuple(params_cur)).fetchone()
+            if not cur and tenant_id:
+                raise DomainError("not_found", f"Workflow {definition_id} introuvable.")
             actual_def_id = cur["id"] if cur else definition_id
 
             row = db.execute(
@@ -743,7 +774,7 @@ class WorkflowEngineRepository:
             db.commit()
         return {"timer_id": timer_id, "trigger_at": trigger_at, "status": "pending"}
 
-    def check_expired_timers(self) -> List[Dict[str, Any]]:
+    def check_expired_timers(self, tenant_id: str) -> List[Dict[str, Any]]:
         now = utc_now_iso()
         with self.repo._lock:
             db = self.repo._db
@@ -753,9 +784,10 @@ class WorkflowEngineRepository:
                 FROM workflow_timers t
                 JOIN workflow_tokens tok ON tok.id = t.token_id
                 JOIN workflow_instances i ON i.id = t.instance_id
-                WHERE t.status = 'pending' AND t.trigger_at <= ? AND tok.state IN ('active', 'waiting')
+                WHERE i.tenant_id = ? AND t.status = 'pending' AND t.trigger_at <= ?
+                    AND tok.state IN ('active', 'waiting')
                 """,
-                (now,),
+                (tenant_id, now),
             ).fetchall()
             return [dict(r) for r in rows]
 
@@ -796,7 +828,9 @@ class WorkflowEngineRepository:
             )
             db.commit()
 
-    def get_instance_audit_trail(self, instance_id: str) -> List[Dict[str, Any]]:
+    def get_instance_audit_trail(self, instance_id: str, tenant_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        if tenant_id:
+            self.get_instance(instance_id, tenant_id=tenant_id)
         with self.repo._lock:
             db = self.repo._db
             rows = db.execute(
@@ -886,12 +920,21 @@ class BpmnXmlBuilder:
     """Generates standard, validated BPMN 2.0 XML for bpmn-js and SpiffWorkflow."""
 
     @staticmethod
+    def _esc(val: Any) -> str:
+        if val is None:
+            return ""
+        return xml_escape(str(val), {'"': '&quot;'})
+
+    @classmethod
     def to_xml(
+        cls,
         process_id: str,
         process_name: str,
         nodes: List[Dict[str, Any]],
         edges: List[Dict[str, Any]],
     ) -> str:
+        esc_pid = cls._esc(process_id)
+        esc_pname = cls._esc(process_name)
         xml_lines = [
             '<?xml version="1.0" encoding="UTF-8"?>',
             '<bpmn:definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
@@ -899,71 +942,72 @@ class BpmnXmlBuilder:
             'xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" '
             'xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" '
             'xmlns:di="http://www.omg.org/spec/DD/20100524/DI" '
-            f'id="Definitions_{process_id}" targetNamespace="http://mayortech.fr/bpmn/municipal">',
-            f'  <bpmn:process id="{process_id}" name="{process_name}" isExecutable="true">',
+            f'id="Definitions_{esc_pid}" targetNamespace="http://mayortech.fr/bpmn/municipal">',
+            f'  <bpmn:process id="{esc_pid}" name="{esc_pname}" isExecutable="true">',
         ]
 
         # Nodes
         for n in nodes:
-            nid = n["id"]
-            name = n.get("name", nid)
+            nid = cls._esc(n["id"])
+            name = cls._esc(n.get("name", n["id"]))
             ntype = n.get("type", "userTask")
 
             if ntype == "startEvent":
                 xml_lines.append(f'    <bpmn:startEvent id="{nid}" name="{name}">')
                 for e in edges:
-                    if e["sourceRef"] == nid:
-                        xml_lines.append(f'      <bpmn:outgoing>{e["id"]}</bpmn:outgoing>')
+                    if e["sourceRef"] == n["id"]:
+                        xml_lines.append(f'      <bpmn:outgoing>{cls._esc(e["id"])}</bpmn:outgoing>')
                 xml_lines.append("    </bpmn:startEvent>")
             elif ntype == "endEvent":
                 xml_lines.append(f'    <bpmn:endEvent id="{nid}" name="{name}">')
                 for e in edges:
-                    if e["targetRef"] == nid:
-                        xml_lines.append(f'      <bpmn:incoming>{e["id"]}</bpmn:incoming>')
+                    if e["targetRef"] == n["id"]:
+                        xml_lines.append(f'      <bpmn:incoming>{cls._esc(e["id"])}</bpmn:incoming>')
                 xml_lines.append("    </bpmn:endEvent>")
             elif ntype == "exclusiveGateway":
                 xml_lines.append(f'    <bpmn:exclusiveGateway id="{nid}" name="{name}">')
                 for e in edges:
-                    if e["targetRef"] == nid:
-                        xml_lines.append(f'      <bpmn:incoming>{e["id"]}</bpmn:incoming>')
-                    if e["sourceRef"] == nid:
-                        xml_lines.append(f'      <bpmn:outgoing>{e["id"]}</bpmn:outgoing>')
+                    if e["targetRef"] == n["id"]:
+                        xml_lines.append(f'      <bpmn:incoming>{cls._esc(e["id"])}</bpmn:incoming>')
+                    if e["sourceRef"] == n["id"]:
+                        xml_lines.append(f'      <bpmn:outgoing>{cls._esc(e["id"])}</bpmn:outgoing>')
                 xml_lines.append("    </bpmn:exclusiveGateway>")
             elif ntype == "parallelGateway":
                 xml_lines.append(f'    <bpmn:parallelGateway id="{nid}" name="{name}">')
                 for e in edges:
-                    if e["targetRef"] == nid:
-                        xml_lines.append(f'      <bpmn:incoming>{e["id"]}</bpmn:incoming>')
-                    if e["sourceRef"] == nid:
-                        xml_lines.append(f'      <bpmn:outgoing>{e["id"]}</bpmn:outgoing>')
+                    if e["targetRef"] == n["id"]:
+                        xml_lines.append(f'      <bpmn:incoming>{cls._esc(e["id"])}</bpmn:incoming>')
+                    if e["sourceRef"] == n["id"]:
+                        xml_lines.append(f'      <bpmn:outgoing>{cls._esc(e["id"])}</bpmn:outgoing>')
                 xml_lines.append("    </bpmn:parallelGateway>")
             elif ntype == "serviceTask":
                 xml_lines.append(f'    <bpmn:serviceTask id="{nid}" name="{name}">')
                 for e in edges:
-                    if e["targetRef"] == nid:
-                        xml_lines.append(f'      <bpmn:incoming>{e["id"]}</bpmn:incoming>')
-                    if e["sourceRef"] == nid:
-                        xml_lines.append(f'      <bpmn:outgoing>{e["id"]}</bpmn:outgoing>')
+                    if e["targetRef"] == n["id"]:
+                        xml_lines.append(f'      <bpmn:incoming>{cls._esc(e["id"])}</bpmn:incoming>')
+                    if e["sourceRef"] == n["id"]:
+                        xml_lines.append(f'      <bpmn:outgoing>{cls._esc(e["id"])}</bpmn:outgoing>')
                 xml_lines.append("    </bpmn:serviceTask>")
             else:  # userTask
                 xml_lines.append(f'    <bpmn:userTask id="{nid}" name="{name}">')
                 for e in edges:
-                    if e["targetRef"] == nid:
-                        xml_lines.append(f'      <bpmn:incoming>{e["id"]}</bpmn:incoming>')
-                    if e["sourceRef"] == nid:
-                        xml_lines.append(f'      <bpmn:outgoing>{e["id"]}</bpmn:outgoing>')
+                    if e["targetRef"] == n["id"]:
+                        xml_lines.append(f'      <bpmn:incoming>{cls._esc(e["id"])}</bpmn:incoming>')
+                    if e["sourceRef"] == n["id"]:
+                        xml_lines.append(f'      <bpmn:outgoing>{cls._esc(e["id"])}</bpmn:outgoing>')
                 xml_lines.append("    </bpmn:userTask>")
 
         # Edges (Sequence Flows)
         for e in edges:
-            eid = e["id"]
-            sref = e["sourceRef"]
-            tref = e["targetRef"]
+            eid = cls._esc(e["id"])
+            sref = cls._esc(e["sourceRef"])
+            tref = cls._esc(e["targetRef"])
             cond = e.get("condition")
             if cond:
+                esc_cond = cls._esc(cond)
                 xml_lines.append(
                     f'    <bpmn:sequenceFlow id="{eid}" sourceRef="{sref}" targetRef="{tref}">'
-                    f'      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">{cond}</bpmn:conditionExpression>'
+                    f'      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">{esc_cond}</bpmn:conditionExpression>'
                     f'    </bpmn:sequenceFlow>'
                 )
             else:
@@ -972,11 +1016,11 @@ class BpmnXmlBuilder:
         xml_lines.append("  </bpmn:process>")
 
         # Diagram Interchange (DI) layout coordinates
-        xml_lines.append(f'  <bpmndi:BPMNDiagram id="BPMNDiagram_{process_id}">')
-        xml_lines.append(f'    <bpmndi:BPMNPlane id="BPMNPlane_{process_id}" bpmnElement="{process_id}">')
+        xml_lines.append(f'  <bpmndi:BPMNDiagram id="BPMNDiagram_{esc_pid}">')
+        xml_lines.append(f'    <bpmndi:BPMNPlane id="BPMNPlane_{esc_pid}" bpmnElement="{esc_pid}">')
 
         for n in nodes:
-            nid = n["id"]
+            nid = cls._esc(n["id"])
             x = n.get("x", 100)
             y = n.get("y", 100)
             w = 36 if n.get("type") in {"startEvent", "endEvent"} else 50 if "Gateway" in n.get("type", "") else 160
@@ -986,7 +1030,7 @@ class BpmnXmlBuilder:
             xml_lines.append("      </bpmndi:BPMNShape>")
 
         for e in edges:
-            eid = e["id"]
+            eid = cls._esc(e["id"])
             xml_lines.append(f'      <bpmndi:BPMNEdge id="{eid}_di" bpmnElement="{eid}">')
             waypoints = e.get("waypoints", [])
             if not waypoints:

@@ -1,9 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
-from pathlib import Path
 
 from travaux.config import Settings
-from travaux.repository import Repository
 from travaux.api import create_app
 from travaux.municipal_directory import MunicipalDirectoryRepository, MunicipalEntryInput, MunicipalEntryUpdate, MunicipalDelegationInput, JoinDecisionInput
 

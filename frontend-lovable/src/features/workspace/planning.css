@@ -13,7 +13,7 @@
 .planning-section .gantt-legend .project-dot{background:var(--primary)}
 .planning-section .gantt-scroll{overflow:auto;border:1px solid var(--border);border-radius:6px;max-width:100%;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
 .planning-section .gantt-scroll:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
-.planning-section .gantt-board{min-width:1160px}
+.planning-section .gantt-board{min-width:100%;width:100%}
 .planning-section .gantt-line{display:grid;grid-template-columns:260px minmax(0,1fr);border-bottom:1px solid var(--border);min-height:65px}
 .planning-section .gantt-project>.gantt-line:last-child{border-bottom:0}
 .planning-section .gantt-heading{min-height:53px;background:var(--muted)}
@@ -31,10 +31,10 @@
 .planning-section .gantt-day.weekend,.planning-section .gantt-cell.weekend{background:var(--muted)}
 .planning-section .gantt-action-name{min-height:44px;height:auto;padding:0;justify-content:flex-start;white-space:normal;text-align:left;font-size:11px;line-height:1.6}
 .planning-section .gantt-bar{position:relative;z-index:1;align-self:center;margin:0 2px;border:0;background:transparent;color:var(--primary-foreground);height:44px;min-width:0;padding:0 6px;overflow:hidden;box-shadow:none;cursor:pointer;display:flex;align-items:center;justify-content:center}
-.planning-section .gantt-bar::before{content:'';position:absolute;inset:9.5px 0;background:var(--primary);border-radius:4px}
+.planning-section .gantt-bar::before{content:'';position:absolute;inset:9.5px 0;background:#171614;border-radius:2px}
 .planning-section .gantt-bar span{position:relative;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px}
-.planning-section .gantt-bar.completed::before{background:var(--success)}
-.planning-section .gantt-bar.waiting::before{background:var(--warning)}
+.planning-section .gantt-bar.completed::before{background:#16379E}
+.planning-section .gantt-bar.waiting::before{background:#706B62}
 .planning-section .gantt-bar:hover::before{filter:brightness(.93)}
 .planning-section .gantt-bar:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
 .planning-section .gantt-milestone{z-index:1;align-self:center;justify-self:center;display:grid;place-items:center;color:var(--success);background:transparent;border:0;width:44px;height:44px;padding:0;cursor:pointer}
@@ -85,4 +85,55 @@
  .global-planning .page-heading .planning-heading-actions{width:100%;justify-content:flex-end}
  .planning-section .planning-project-filter{width:100%}
  .planning-section .planning-project-filter select{max-width:100%;min-width:0;flex:1}
+}
+
+.planning-section .gantt-scroll{max-height:clamp(310px,66vh,710px)}
+.planning-section .gantt-board{--gantt-label-width:245px;--gantt-day-width:25px;min-width:max(100%,calc(var(--gantt-label-width) + var(--gantt-columns) * var(--gantt-day-width)))}
+.planning-section .gantt-board[data-scale=quarter]{--gantt-day-width:16px}
+.planning-section .gantt-line{grid-template-columns:var(--gantt-label-width) minmax(0,1fr);min-height:56px}
+.planning-section .gantt-heading{position:sticky;top:0;z-index:4;min-height:60px}
+.planning-section .gantt-action-label{padding-block:5px}
+.planning-section .gantt-action-name{min-height:24px;padding-block:2px;font-size:12px}
+.planning-section .gantt-action-label small{font-size:11px}
+.planning-section .gantt-line[data-timeline-focused] .gantt-action-label{background:#e9eff8}
+.planning-section .gantt-day.weekend,.planning-section .gantt-cell.weekend{background:#edeef1}
+.planning-section .gantt-today{position:relative;background:#e6edf9;box-shadow:inset 2px 0 #255499}
+.planning-section .gantt-today-label{position:absolute;z-index:1;top:2px;left:3px;border-radius:3px;background:#172947;color:white;font-size:9px;line-height:1.2;padding:2px 4px;white-space:nowrap;pointer-events:none}
+.planning-section .gantt-bar::before,.planning-section .gantt-legend .project-dot{background:#172947}
+.planning-section .gantt-bar.completed::before{background:#315278}
+.planning-section .gantt-bar.waiting::before{background:#576579}
+.planning-section .gantt-bar[data-gantt-editable]{cursor:grab;touch-action:pan-y;user-select:none}
+.planning-section .gantt-bar[data-gantt-preview]{cursor:grabbing}
+.planning-section .gantt-bar[data-gantt-preview]::before{background:#315c94}
+.planning-section .gantt-bar[data-gantt-outside]{opacity:.6}
+.planning-section .gantt-bar-text{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;pointer-events:none}
+.planning-section .gantt-bar .gantt-continuation{flex-shrink:0;font-size:16px;line-height:1;font-weight:800}
+.planning-section .gantt-bar .gantt-handle{position:absolute;z-index:1;inset-block:0;width:min(14px,30%);cursor:ew-resize;overflow:visible;touch-action:pan-y}
+.planning-section .gantt-handle[data-gantt-edge=start]{left:0}
+.planning-section .gantt-handle[data-gantt-edge=end]{right:0}
+.planning-section .gantt-handle::after{content:'';position:absolute;left:calc(50% - 1px);top:15px;height:14px;border-left:2px solid #f8fbff;border-radius:2px}
+.planning-section .gantt-bar:not([data-gantt-editable]) .gantt-handle{display:none}
+.planning-section .gantt-marker-stack{display:flex;flex-direction:column;justify-content:center;align-items:center;z-index:1;min-width:0}
+.planning-section .gantt-point{width:29px;height:30px}
+.planning-section .gantt-point--confirmed{color:#172947}
+.planning-section .gantt-point--event{color:#225188}
+.planning-section .gantt-point--confirmed svg,.planning-section .gantt-point--event svg{fill:#e9eff8}
+.planning-section .gantt-point--proposal{color:#805700}
+.planning-section .gantt-point--proposal svg{stroke-dasharray:3 2;fill:#fff7e2}
+.planning-section .gantt-legend-proposal{width:9px;height:9px;border:1.5px dashed #805700;transform:rotate(45deg)}
+.planning-section .planning-month-toolbar{margin-bottom:10px}
+.planning-section .gantt-legend{margin-bottom:9px}
+.planning-section .planning-drag-help{margin:0 0 12px;color:#526783;font-size:12px;line-height:1.5}
+.planning-section .planning-trial{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;border:1px solid #d1ddea;border-radius:6px;padding:8px 12px;margin:0 0 12px;color:#243e63;background:#f1f6fc;font-size:12px}
+.planning-section .planning-trial button{color:#1b477e;min-height:32px}
+.planning-section .gantt-scroll+ .planning-milestones{margin-top:18px}
+.planning-section .planning-period-link{color:#1b477e;text-decoration:underline;text-underline-offset:3px;padding:4px 0;min-height:26px;font-size:12px}
+.planning-section .planning-calendar li a strong{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:640px){
+ .planning-section .gantt-board{--gantt-label-width:145px;--gantt-day-width:32px}
+ .planning-section .gantt-board[data-scale=quarter]{--gantt-day-width:22px}
+ .planning-section .gantt-action-name{min-height:34px;font-size:11px}
+ .planning-section .gantt-action-label small{font-size:10px}
+ .planning-section .planning-milestones li .planning-period-link{position:static;width:auto;min-width:0;margin:0;padding:4px 0;text-align:left;overflow-wrap:anywhere}
+ .planning-section .planning-milestones li button:not(.planning-period-link){right:0}
 }

@@ -173,14 +173,15 @@ def test_council_sessions_lifecycle_and_voting(council_repo):
     # 5. Compilation Dossier des Élus PDF
     pdf_bytes = generate_council_dossier_pdf(session)
     assert pdf_bytes.startswith(b"%PDF-1.4")
-    assert b"PLOUGASTEL-DAOULAS" in pdf_bytes
-    assert b"DOSSIER DES ELUS" in pdf_bytes
+    assert b"DOSSIER DES" in pdf_bytes
+    assert "DOSSIER DES ÉLUS".encode("cp1252") in pdf_bytes
 
     # 6. Synthèse des délibérations publiable
     summary = generate_deliberations_summary_data(session)
-    assert summary["commune"] == "Ville de Plougastel-Daoulas"
+    assert summary["commune"] == "Collectivité territoriale"
     assert len(summary["deliberations"]) == 4
-    assert "L. 2121-25" in summary["mentions_legales"]
+    assert summary["date_affichage_legal"] is None
+    assert "relire avant publication" in summary["mentions_legales"]
 
     # 7. Clôture et scellement SHA-256
     closed = council_repo.close_council_session(tenant_id, session["id"], closed_by="Dominique CAP")

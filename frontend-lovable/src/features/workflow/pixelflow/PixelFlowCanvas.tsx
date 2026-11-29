@@ -69,7 +69,7 @@ const NODE_DETAILS: Record<string, BpmnDrawerDetails> = {
   depot: {
     id: 'depot',
     title: 'Guichet & Dépôt Cerfa 13406*12',
-    actor: 'Guichetier ADS · Mairie de Plougastel',
+    actor: 'Guichetier ADS · Mairie de Keravel-sur-Rive',
     sla: 'SLA < 2h',
     description: 'Enregistrement de la demande de Permis de Construire Cerfa 13406*12 déposée par le pétitionnaire. Horodatage officiel et délivrance immédiate du récépissé.',
     piecesCerfa: [
@@ -79,7 +79,7 @@ const NODE_DETAILS: Record<string, BpmnDrawerDetails> = {
     ],
     articlesPlu: [
       'Art. R.423-1 Code de l’Urbanisme',
-      'Zone UB & Zone AUP du PLU de Plougastel-Daoulas'
+      'Zone UB & Zone AUP du PLU de Keravel-sur-Rive'
     ],
     status: 'valid'
   },
@@ -112,7 +112,7 @@ const NODE_DETAILS: Record<string, BpmnDrawerDetails> = {
     ],
     articlesPlu: [
       'Art. UB.4 du PLU : Desserte par les réseaux',
-      'Schéma directeur d’assainissement de Brest Métropole'
+      'Schéma directeur d’assainissement de Keravel-sur-Rive métropole'
     ],
     status: 'valid'
   },
@@ -121,7 +121,7 @@ const NODE_DETAILS: Record<string, BpmnDrawerDetails> = {
     title: 'Consultation ABF & Patrimoine',
     actor: 'Architecte des Bâtiments de France (ABF)',
     sla: 'SLA 15j',
-    description: 'Instruction patrimoniale en parallèle dans le périmètre de protection des monuments historiques (Calvaire de Plougastel et chapelles côtières).',
+    description: 'Instruction patrimoniale en parallèle dans le périmètre de protection des monuments historiques (Calvaire de Keravel-sur-Rive et chapelles côtières).',
     piecesCerfa: [
       'PCMI6 : Document graphique d’insertion paysagère 3D',
       'Photographies en environnement proche et lointain'
@@ -135,7 +135,7 @@ const NODE_DETAILS: Record<string, BpmnDrawerDetails> = {
   visa: {
     id: 'visa',
     title: 'Visa & Signature Maire / Adjoint',
-    actor: 'Jean-Luc LE GALL · Adjoint Urbanisme / Dominique CAP · Maire',
+    actor: 'Élior SELVAN · Adjoint Urbanisme / Camille Rivel · Maire',
     sla: 'SLA 72h',
     description: 'Arbitrage régalien et signature officielle de l’arrêté de permis de construire par l’autorité municipale délégataire.',
     piecesCerfa: [
@@ -151,7 +151,7 @@ const NODE_DETAILS: Record<string, BpmnDrawerDetails> = {
   scellement: {
     id: 'scellement',
     title: 'Scellement & Télétransmission @CTES',
-    actor: 'Coffre-fort Électronique DGS · Titulaire DGS',
+    actor: 'Coffre-fort Électronique DGS · Nora Delvaux (DGS)',
     sla: 'SLA Immédiat',
     description: 'Calcul de l’empreinte cryptographique SHA-256 du dossier complet et transmission légale en Préfecture via l’application @CTES conforme eIDAS/RGS**.',
     piecesCerfa: [
@@ -267,7 +267,7 @@ const initialNodes: Node[] = [
       actor: 'Guichetier ADS',
       sla: 'SLA < 2h',
       iconName: 'Building2',
-      iconColor: '#2563eb',
+      iconColor: '#16379E',
       bgColor: '#eff6ff',
       stepNumber: 1,
       isActive: false
@@ -615,6 +615,7 @@ export interface PixelFlowCanvasProps {
   selectedDossierId?: string;
   onSelectDossierId?: (id: string) => void;
   dossiers?: ValidationDossier[];
+  canSimulate?: boolean;
 }
 
 function InnerPixelFlowCanvas({
@@ -624,6 +625,7 @@ function InnerPixelFlowCanvas({
   selectedDossierId,
   onSelectDossierId,
   dossiers = INITIAL_DOSSIERS,
+  canSimulate = false,
 }: PixelFlowCanvasProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
@@ -960,12 +962,12 @@ function InnerPixelFlowCanvas({
   }, []);
 
   return (
-    <div className="relative w-full h-[calc(100vh-210px)] min-h-[620px] bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col font-sans">
+    <div className="relative w-full h-[calc(100vh-210px)] min-h-[620px] bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] overflow-hidden shadow-xs flex flex-col font-sans">
       {/* Top Dossier Switcher Bar */}
-      <div className="p-2.5 sm:p-3 bg-white border-b border-slate-200/90 flex items-center justify-between gap-2 z-20">
+      <div className="p-2.5 sm:p-3 bg-[#FCFBF8] border-b border-[#DDD7CB] flex items-center justify-between gap-2 z-20">
         {/* Desktop View: Pills */}
         <div className="hidden md:flex items-center gap-2 flex-wrap text-xs">
-          <span className="font-bold text-slate-500 uppercase tracking-wider text-[10px] mr-1">
+          <span className="font-mono text-[#706B62] uppercase tracking-wider text-[10px] mr-1">
             Dossier municipal en cours :
           </span>
           {dossiers.map((d) => {
@@ -977,13 +979,13 @@ function InnerPixelFlowCanvas({
                   setCurrentDossierId(d.id);
                   onSelectDossierId?.(d.id);
                 }}
-                className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer border ${
+                className={`px-2.5 py-1 rounded-[2px] font-mono text-xs transition-colors cursor-pointer border ${
                   isSel
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-2xs font-semibold'
-                    : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                    ? 'bg-[#171614] text-[#FCFBF8] border-[#171614] font-medium'
+                    : 'bg-[#ECE7DC] text-[#4D4942] border-[#DDD7CB] hover:bg-[#DDD7CB]'
                 }`}
               >
-                <span className="font-mono font-bold mr-1.5">{d.id}</span>
+                <span className="font-mono font-medium mr-1.5">{d.id}</span>
                 <span>{d.circuitLabel}</span>
               </button>
             );
@@ -999,7 +1001,7 @@ function InnerPixelFlowCanvas({
                 setCurrentDossierId(e.target.value);
                 onSelectDossierId?.(e.target.value);
               }}
-              className="w-full text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500 truncate"
+              className="w-full text-xs font-medium text-[#171614] bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-[#16379E] truncate"
             >
               {dossiers.map((d) => (
                 <option key={d.id} value={d.id}>
@@ -1011,13 +1013,13 @@ function InnerPixelFlowCanvas({
 
           <button
             onClick={() => setIsDemoMode(!isDemoMode)}
-            className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-semibold transition-colors flex items-center gap-1 shrink-0 ${
+            className={`px-2.5 py-1.5 rounded-[2px] border text-[10px] font-medium transition-colors flex items-center gap-1 shrink-0 ${
               isDemoMode
-                ? 'bg-blue-50 text-blue-800 border-blue-300 ring-1 ring-blue-300'
-                : 'bg-slate-50 text-slate-600 border-slate-200'
+                ? 'bg-[#171614] text-[#FCFBF8] border-[#171614]'
+                : 'bg-[#FCFBF8] text-[#706B62] border-[#DDD7CB]'
             }`}
           >
-            <SlidersHorizontal className="w-3 h-3 text-slate-500" />
+            <SlidersHorizontal className="w-3 h-3 text-[#706B62]" />
             <span>Démo</span>
           </button>
         </div>
@@ -1027,24 +1029,24 @@ function InnerPixelFlowCanvas({
           {onOpenDecision && (
             <button
               onClick={onOpenDecision}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer whitespace-nowrap"
+              className="px-3 py-1.5 rounded-[2px] bg-[#171614] hover:bg-[#2D2A26] text-[#FCFBF8] font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Traiter dans « À valider »</span>
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#1E5A3B]" />
+              <span>{canSimulate ? 'Reprendre la simulation' : 'Consulter l’exemple'}</span>
             </button>
           )}
 
           {/* Toggle Mode Démo / Simulation Desktop */}
           <button
             onClick={() => setIsDemoMode(!isDemoMode)}
-            className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap ${
+            className={`px-2.5 py-1.5 rounded-[2px] border text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
               isDemoMode
-                ? 'bg-blue-50 text-blue-800 border-blue-300 ring-2 ring-blue-400/20'
-                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                ? 'bg-[#ECE7DC] text-[#171614] border-[#BFB7A8]'
+                : 'bg-[#FCFBF8] text-[#706B62] border-[#DDD7CB] hover:bg-[#ECE7DC]'
             }`}
             title="Activer/désactiver les commandes de transport pour démonstration"
           >
-            <SlidersHorizontal className="w-3 h-3 text-slate-500" />
+            <SlidersHorizontal className="w-3 h-3 text-[#706B62]" />
             <span>Mode démo / simulation</span>
           </button>
         </div>
@@ -1052,9 +1054,9 @@ function InnerPixelFlowCanvas({
 
       {/* Demo Controls Bar (Only visible when isDemoMode is TRUE) */}
       {isDemoMode && (
-        <div className="px-4 py-2 bg-blue-50/60 border-b border-blue-200 flex flex-wrap items-center justify-between gap-3 text-xs z-20 animate-in fade-in duration-150">
+        <div className="px-4 py-2 bg-[#ECE7DC] border-b border-[#DDD7CB] flex flex-wrap items-center justify-between gap-3 text-xs z-20">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="font-bold text-blue-900 text-[11px] mr-1">Scénario de test :</span>
+            <span className="font-mono text-[#4D4942] text-[11px] mr-1">Scénario de test :</span>
             {SCENARIOS.map((sc) => (
               <button
                 key={sc.id}
@@ -1063,10 +1065,10 @@ function InnerPixelFlowCanvas({
                   setCurrentStepIndex(sc.id === 'sla_escalation' ? 2 : 0);
                   setIsPlaying(false);
                 }}
-                className={`px-2 py-0.5 rounded-md font-medium text-[11px] border transition-colors ${
+                className={`px-2 py-0.5 rounded-[2px] font-medium text-[11px] border transition-colors ${
                   selectedScenario === sc.id
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-100/50'
+                    ? 'bg-[#171614] text-[#FCFBF8] border-[#171614]'
+                    : 'bg-[#FCFBF8] text-[#4D4942] border-[#DDD7CB] hover:bg-[#ECE7DC]'
                 }`}
               >
                 {sc.label}
@@ -1077,7 +1079,7 @@ function InnerPixelFlowCanvas({
           <div className="flex items-center gap-2">
             <button
               onClick={() => setIsPlaying(!isPlaying)}
-              className="p-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 shadow-xs flex items-center gap-1 font-semibold text-[11px] px-2.5"
+              className="p-1.5 rounded-[2px] bg-[#171614] text-[#FCFBF8] hover:bg-[#2D2A26] flex items-center gap-1 font-medium text-[11px] px-2.5"
             >
               {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
               <span>{isPlaying ? 'Pause' : 'Lecture'}</span>
@@ -1086,7 +1088,7 @@ function InnerPixelFlowCanvas({
               onClick={() => {
                 setCurrentStepIndex((prev) => Math.min(activeSteps.length - 1, prev + 1));
               }}
-              className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 text-[11px] flex items-center gap-1"
+              className="p-1.5 rounded-[2px] bg-[#FCFBF8] border border-[#DDD7CB] text-[#171614] hover:bg-[#ECE7DC] text-[11px] flex items-center gap-1"
             >
               <StepForward className="w-3 h-3" />
               <span>Pas à pas</span>
@@ -1096,18 +1098,18 @@ function InnerPixelFlowCanvas({
                 setCurrentStepIndex(selectedScenario === 'sla_escalation' ? 2 : 0);
                 setIsPlaying(false);
               }}
-              className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-500 hover:bg-slate-100"
+              className="p-1.5 rounded-[2px] bg-[#FCFBF8] border border-[#DDD7CB] text-[#706B62] hover:bg-[#ECE7DC]"
               title="Réinitialiser"
             >
               <RotateCcw className="w-3 h-3" />
             </button>
-            <div className="flex items-center border border-slate-200 rounded-lg overflow-hidden bg-white text-[10px]">
+            <div className="flex items-center border border-[#DDD7CB] rounded-[2px] overflow-hidden bg-[#FCFBF8] text-[10px]">
               {([1, 2, 4] as const).map((spd) => (
                 <button
                   key={spd}
                   onClick={() => setSpeedMultiplier(spd)}
-                  className={`px-2 py-1 font-mono font-bold ${
-                    speedMultiplier === spd ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                  className={`px-2 py-1 font-mono font-medium ${
+                    speedMultiplier === spd ? 'bg-[#171614] text-[#FCFBF8]' : 'text-[#706B62] hover:bg-[#ECE7DC]'
                   }`}
                 >
                   {spd}x
@@ -1133,10 +1135,10 @@ function InnerPixelFlowCanvas({
           proOptions={{ hideAttribution: true }}
           className="bg-transparent"
         >
-          <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="#CBD5E1" />
+          <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="#DDD7CB" />
           <Controls 
             showInteractive={false} 
-            className="!bg-white !border !border-slate-200 !shadow-sm !rounded-xl !text-slate-700 m-4" 
+            className="!bg-[#FCFBF8] !border !border-[#DDD7CB] !shadow-xs !rounded-[2px] !text-[#171614] m-4" 
           />
         </ReactFlow>
       </div>
@@ -1144,28 +1146,28 @@ function InnerPixelFlowCanvas({
       {/* Mobile View (< 768px): Continuous Vertical Timeline */}
       <div className="block md:hidden w-full h-full overflow-y-auto px-4 py-3 pb-36 flex-1">
         {/* Compact Header */}
-        <div className="mb-3 bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
+        <div className="mb-3 bg-[#FCFBF8] p-3 rounded-[4px] border border-[#DDD7CB]">
           <div className="flex items-center justify-between gap-2 mb-1">
-            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-md">
+            <span className="text-[10px] font-mono font-medium uppercase tracking-wider text-[#16379E] bg-[#F5F7FD] border border-[#16379E]/20 px-2 py-0.5 rounded-[2px]">
               {activeDossier?.id || 'PC-2026-042'}
             </span>
-            <span className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md flex items-center gap-1">
+            <span className="text-[10px] font-mono font-medium text-[#945A14] bg-[#FAF6EE] border border-[#945A14]/20 px-2 py-0.5 rounded-[2px] flex items-center gap-1">
               <Clock className="w-2.5 h-2.5" />
               <span>{activeDossier?.slaDeadline || 'Reste 18h'}</span>
             </span>
           </div>
-          <h2 className="text-sm font-bold text-slate-900 leading-snug">
+          <h2 className="text-sm font-medium text-[#171614] leading-snug">
             {activeDossier?.title}
           </h2>
-          <p className="text-[11px] text-slate-500 mt-0.5">
-            Demandeur : <strong className="text-slate-700">{activeDossier?.applicant}</strong>
+          <p className="text-[11px] text-[#706B62] mt-0.5">
+            Demandeur : <strong className="text-[#171614] font-medium">{activeDossier?.applicant}</strong>
           </p>
         </div>
 
         {/* Vertical Timeline with Continuous Guide Line */}
         <div className="relative max-w-md mx-auto">
           {/* Continuous Vertical Guide Line */}
-          <div className="absolute left-4 top-4 bottom-4 w-0.5 bg-slate-200 -z-0" />
+          <div className="absolute left-4 top-4 bottom-4 w-0.5 bg-[#DDD7CB] -z-0" />
 
           <div className="space-y-4">
             {activeSteps.map((stepId, idx) => {
@@ -1184,10 +1186,10 @@ function InnerPixelFlowCanvas({
 
                 return (
                   <div key={idx} className="relative z-10 flex items-center gap-3 pl-1">
-                    <div className="w-6 h-6 rounded-full bg-amber-100 border-2 border-amber-400 flex items-center justify-center shrink-0">
-                      <GitFork className="w-3 h-3 text-amber-700" />
+                    <div className="w-6 h-6 rounded-[2px] bg-[#FAF6EE] border border-[#945A14]/30 flex items-center justify-center shrink-0">
+                      <GitFork className="w-3 h-3 text-[#945A14]" />
                     </div>
-                    <div className="px-2.5 py-1 rounded-full bg-amber-50/80 border border-amber-200 text-[10px] font-bold text-amber-800">
+                    <div className="px-2.5 py-1 rounded-[2px] bg-[#FAF6EE] border border-[#945A14]/20 text-[10px] font-mono text-[#945A14]">
                       {label}
                     </div>
                   </div>
@@ -1203,48 +1205,48 @@ function InnerPixelFlowCanvas({
                   className="relative z-10 flex items-start gap-3 pl-1 cursor-pointer"
                 >
                   {/* Step Dot on continuous line */}
-                  <div className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-2 border-2 ${
+                  <div className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-2 border ${
                     isCurrent
-                      ? 'bg-blue-600 border-blue-400 ring-4 ring-blue-300/40 text-white '
+                      ? 'bg-[#16379E] border-[#16379E] ring-2 ring-[#16379E]/20 text-white'
                       : isCompleted
-                      ? 'bg-emerald-500 border-emerald-300 text-white'
-                      : 'bg-white border-slate-300 text-slate-400'
+                      ? 'bg-[#1E5A3B] border-[#1E5A3B] text-white'
+                      : 'bg-[#FCFBF8] border-[#DDD7CB] text-[#706B62]'
                   }`}>
                     {isCompleted ? (
-                      <Check className="w-3 h-3 stroke-[3]" />
+                      <Check className="w-3 h-3 stroke-[2.5]" />
                     ) : (
-                      <span className="text-[10px] font-bold">{idx + 1}</span>
+                      <span className="text-[10px] font-mono">{idx + 1}</span>
                     )}
                   </div>
 
                   {/* Card Content */}
-                  <div className={`flex-1 bg-white rounded-xl border p-3 shadow-2xs transition-all ${
+                  <div className={`flex-1 bg-[#FCFBF8] rounded-[3px] border p-3 transition-all ${
                     isCurrent
-                      ? 'border-blue-500 ring-2 ring-blue-400/20 shadow-xs'
+                      ? 'border-[#16379E] ring-1 ring-[#16379E]/20'
                       : isCompleted
-                      ? 'border-emerald-200 bg-emerald-50/15'
-                      : 'border-slate-200'
+                      ? 'border-[#1E5A3B]/30 bg-[#F4F9F5]'
+                      : 'border-[#DDD7CB]'
                   }`}>
                     <div className="flex items-center justify-between gap-1 mb-1">
-                      <h4 className="text-xs font-bold text-slate-900 leading-snug">
+                      <h4 className="text-xs font-medium text-[#171614] leading-snug">
                         {details.title}
                       </h4>
                       {isCompleted ? (
-                        <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-semibold px-1.5 py-0.5 rounded flex items-center gap-0.5 shrink-0">
-                          <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600" />
+                        <span className="bg-[#F4F9F5] text-[#1E5A3B] border border-[#1E5A3B]/30 text-[9px] font-medium px-1.5 py-0.5 rounded-[2px] flex items-center gap-0.5 shrink-0">
+                          <CheckCircle2 className="w-2.5 h-2.5 text-[#1E5A3B]" />
                           <span>Validé</span>
                         </span>
                       ) : isCurrent ? (
-                        <span className="bg-blue-50 text-blue-700 border border-blue-300 text-[9px] font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5 shrink-0 ">
+                        <span className="bg-[#F5F7FD] text-[#16379E] border border-[#16379E]/30 text-[9px] font-medium px-1.5 py-0.5 rounded-[2px] flex items-center gap-0.5 shrink-0 ">
                           <span>En cours</span>
                         </span>
                       ) : (
-                        <span className="text-[9px] font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                        <span className="text-[9px] font-mono text-[#706B62] bg-[#ECE7DC] px-1.5 py-0.5 rounded-[2px]">
                           {details.sla}
                         </span>
                       )}
                     </div>
-                    <p className="text-[10.5px] text-slate-500 font-medium">
+                    <p className="text-[10.5px] text-[#706B62] font-medium">
                       {details.actor}
                     </p>
                   </div>
@@ -1255,26 +1257,16 @@ function InnerPixelFlowCanvas({
         </div>
 
         {/* Clean Fixed Action Bar on Mobile Above Navigation */}
-        <div className="fixed bottom-[56px] inset-x-0 bg-white/95 backdrop-blur-md border-t border-slate-200 p-2.5 flex items-center justify-between gap-2 z-30 shadow-lg max-w-md mx-auto">
+        <div className="fixed bottom-[56px] inset-x-0 bg-[#FCFBF8]/95 backdrop-blur-md border-t border-[#DDD7CB] p-2.5 flex items-center justify-between gap-2 z-30 shadow-sm max-w-md mx-auto">
           <button
             onClick={() => {
               if (onOpenDecision) onOpenDecision();
               else onOpenValidation?.(currentDossierId);
             }}
-            className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+            className="flex-1 py-2 px-3 rounded-[2px] bg-[#171614] hover:bg-[#2D2A26] text-[#FCFBF8] font-medium text-xs flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Valider & Signer</span>
-          </button>
-          <button
-            onClick={() => {
-              if (onOpenDecision) onOpenDecision();
-              else onOpenValidation?.(currentDossierId);
-            }}
-            className="py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Renvoyer</span>
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#1E5A3B]" />
+            <span>{canSimulate ? 'Reprendre la simulation' : 'Consulter l’exemple'}</span>
           </button>
         </div>
       </div>

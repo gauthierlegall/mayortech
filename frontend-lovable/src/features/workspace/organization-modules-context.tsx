@@ -1,5 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
+import {useWorkspace} from './context';
+import {DEMO_COMMUNE,DEMO_MAIL_DOMAIN,usesMunicipalExamples} from './workspace-presentation.mjs';
 
 export interface ModuleItem {
   key: string;
@@ -61,10 +63,10 @@ const DEFAULT_CATALOG: ModuleItem[] = [
   {
     key: 'core_workflows',
     name: 'Circuits de validation BPMN',
-    description: 'Moteur de circuits BPMN 2.0, visas régaliens, signatures et journal d’audit',
+    description: 'Circuits de validation, visas régaliens, signatures et journal d’audit',
     category: 'socle',
     locked: true,
-    circuits: ['Moteur BPMN 2.0'],
+    circuits: ['Circuits de validation'],
     icon: 'GitBranch',
   },
   {
@@ -142,7 +144,7 @@ const DEFAULT_CATALOG: ModuleItem[] = [
   {
     key: 'ai_assistant',
     name: 'Assistant IA & Prompt-to-BPMN',
-    description: 'Génération automatique de processus BPMN 2.0 et assistance à la rédaction d’arrêtés',
+    description: 'Création de circuits de validation et assistance à la rédaction d’arrêtés',
     category: 'options',
     locked: false,
     circuits: ['Studio IA'],
@@ -178,8 +180,8 @@ const DEFAULT_CATALOG: ModuleItem[] = [
 ];
 
 const DEFAULT_PRESETS: Record<string, PresetItem> = {
-  iterop_pure: {
-    id: 'iterop_pure',
+  circuits_seuls: {
+    id: 'circuits_seuls',
     label: 'Circuits seuls',
     description: 'Socle uniquement : circuits de validation, documents et coffre certifié',
     modules: ['core_directory', 'core_workflows', 'core_documents'],
@@ -227,33 +229,21 @@ const DEFAULT_PRESETS: Record<string, PresetItem> = {
 };
 
 const ALL_KEYS = DEFAULT_CATALOG.map((m) => m.key);
-const STORAGE_KEY = 'mayortech_active_modules';
-const STORAGE_ORG_KEY = 'mayortech_active_org_metadata';
-
 const OrganizationModulesContext = createContext<OrganizationModulesContextValue | null>(null);
 
 export function OrganizationModulesProvider({ children }: { children: React.ReactNode }) {
-  const [modules, setModules] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch (_) {}
-    return ALL_KEYS;
-  });
-
-  const [organization, setOrganization] = useState<OrgMetadata>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_ORG_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch (_) {}
-    return {
-      tenant_id: 'plougastel-daoulas',
-      name: 'Ville de Plougastel-Daoulas',
-      insee_code: '29189',
-      stratum: '3500-15000',
-      email_domain: 'plougastel.fr',
-    };
-  });
+  const {session,state}=useWorkspace();
+  const tenant: string = typeof session?.actor?.tenant_id === 'string' ? session.actor.tenant_id : '';
+  const demo = usesMunicipalExamples(session);
+  const [modules, setModules] = useState<string[]>(ALL_KEYS);
+  const [loadedOrganization, setOrganization] = useState<OrgMetadata|null>(null);
+  const organization: OrgMetadata = loadedOrganization && loadedOrganization.tenant_id === tenant ? loadedOrganization : {
+    tenant_id: tenant,
+    name: demo ? `Ville de ${DEMO_COMMUNE}` : state.organization || 'Votre collectivité',
+    insee_code: '',
+    stratum: '',
+    email_domain: demo ? DEMO_MAIL_DOMAIN : '',
+  };
 
   const [catalog, setCatalog] = useState<ModuleItem[]>(DEFAULT_CATALOG);
   const [presets, setPresets] = useState<Record<string, PresetItem>>(DEFAULT_PRESETS);
@@ -271,30 +261,27 @@ export function OrganizationModulesProvider({ children }: { children: React.Reac
         if (res.ok) {
           const data = await res.json();
           if (active) {
-            if (Array.isArray(data.enabled_modules)) {
-              setModules(data.enabled_modules);
-              localStorage.setItem(STORAGE_KEY, JSON.stringify(data.enabled_modules));
-            }
+            if (Array.isArray(data.enabled_modules)) setModules(data.enabled_modules);
             if (data.catalog) setCatalog(data.catalog);
             if (data.presets) setPresets(data.presets);
             setOrganization({
-              tenant_id: data.tenant_id || 'plougastel-daoulas',
-              name: data.name || 'Ville de Plougastel-Daoulas',
-              insee_code: data.insee_code || '29189',
-              stratum: data.stratum || '3500-15000',
-              email_domain: data.email_domain || 'plougastel.fr',
+              tenant_id: data.tenant_id || tenant,
+              name: demo ? `Ville de ${DEMO_COMMUNE}` : data.name || state.organization || 'Votre collectivité',
+              insee_code: demo ? '' : data.insee_code || '',
+              stratum: data.stratum || '',
+              email_domain: demo ? DEMO_MAIL_DOMAIN : data.email_domain || '',
             });
           }
         }
       } catch (err) {
-        // Fallback silently to local state
+        // Use the profile shown in the authorized workspace while the catalog is unavailable.
       }
     }
     fetchModules();
     return () => {
       active = false;
     };
-  }, []);
+  }, [tenant,demo,state.organization]);
 
   const hasModule = useCallback(
     (key: string) => {
@@ -311,23 +298,16 @@ export function OrganizationModulesProvider({ children }: { children: React.Reac
       const locked = catalog.filter((m) => m.locked).map((m) => m.key);
       const unified = Array.from(new Set([...newModules, ...locked]));
 
+      const response = await fetch('/api/v1/organizations/current/modules', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'Travaux',
+        },
+        body: JSON.stringify({ enabled_modules: unified }),
+      });
+      if (!response.ok) throw new Error('Les modules n’ont pas pu être enregistrés.');
       setModules(unified);
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(unified));
-      } catch (_) {}
-
-      try {
-        await fetch('/api/v1/organizations/current/modules', {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'Travaux',
-          },
-          body: JSON.stringify({ enabled_modules: unified }),
-        });
-      } catch (e) {
-        // Local persistence ensures instant UI reaction
-      }
     },
     [catalog]
   );
@@ -342,7 +322,8 @@ export function OrganizationModulesProvider({ children }: { children: React.Reac
 
       const active = modules.includes(key);
       const next = active ? modules.filter((k) => k !== key) : [...modules, key];
-      await saveModules(next);
+      try { await saveModules(next); }
+      catch { toast.error('Les modules n’ont pas pu être enregistrés.'); return; }
 
       if (active) {
         toast.info(`Module "${item?.name || key}" masqué (données et historique conservés).`);
@@ -355,9 +336,11 @@ export function OrganizationModulesProvider({ children }: { children: React.Reac
 
   const applyPreset = useCallback(
     async (presetId: string) => {
-      const p = presets[presetId] || DEFAULT_PRESETS[presetId];
+      const id = presetId === 'iterop_pure' ? 'circuits_seuls' : presetId;
+      const p = presets[id] || DEFAULT_PRESETS[id];
       if (!p) return;
-      await saveModules(p.modules);
+      try { await saveModules(p.modules); }
+      catch { toast.error('Le profil n’a pas pu être enregistré.'); return; }
       toast.success(`Profil "${p.label}" appliqué (${p.modules.length} modules actifs)`);
     },
     [presets, saveModules]
@@ -391,19 +374,8 @@ export function OrganizationModulesProvider({ children }: { children: React.Reac
           }),
         });
 
-        let resultData: any;
-        if (res.ok) {
-          resultData = await res.json();
-        } else {
-          resultData = {
-            tenant_id: `org-${Date.now()}`,
-            name: data.name,
-            insee_code: data.insee_code || '',
-            stratum: data.stratum || '3500-15000',
-            email_domain: data.email_domain || '',
-            enabled_modules: unified,
-          };
-        }
+        if (!res.ok) throw new Error('La collectivité n’a pas pu être créée.');
+        const resultData = await res.json();
 
         setModules(unified);
         setOrganization({
@@ -413,18 +385,6 @@ export function OrganizationModulesProvider({ children }: { children: React.Reac
           stratum: resultData.stratum,
           email_domain: resultData.email_domain,
         });
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(unified));
-        localStorage.setItem(
-          STORAGE_ORG_KEY,
-          JSON.stringify({
-            tenant_id: resultData.tenant_id,
-            name: resultData.name,
-            insee_code: resultData.insee_code,
-            stratum: resultData.stratum,
-            email_domain: resultData.email_domain,
-          })
-        );
-
         toast.success(`Collectivité "${data.name}" initialisée avec succès !`);
         return resultData;
       } finally {

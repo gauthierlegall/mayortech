@@ -186,9 +186,16 @@ class AccessScope(UnrestrictedScope):
 
     def source_clause(self, column):
         column = _column(column)
-        if self.all_projects:
-            return f"{column} IN (SELECT id FROM sources WHERE tenant_id=?)", [self.tenant]
         allowed, args = self.project_clause("acl_link.project_id")
+        if self.all_projects:
+            return (
+                f"{column} IN (SELECT source.id FROM sources source WHERE source.tenant_id=? "
+                "AND NOT EXISTS (SELECT 1 FROM source_links acl_link JOIN projects linked "
+                "ON linked.tenant_id=acl_link.tenant_id AND linked.id=acl_link.project_id "
+                "WHERE acl_link.tenant_id=source.tenant_id AND acl_link.source_id=source.id "
+                "AND linked.visibility='restricted' AND NOT (" + allowed + ")))",
+                [self.tenant, *args],
+            )
         return (
             f"{column} IN (SELECT acl_source.id FROM sources acl_source WHERE acl_source.tenant_id=? "
             "AND EXISTS (SELECT 1 FROM source_links acl_any WHERE acl_any.tenant_id=acl_source.tenant_id AND acl_any.source_id=acl_source.id) "

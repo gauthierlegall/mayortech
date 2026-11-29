@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Literal, Optional
-from fastapi import APIRouter, Depends, Query, Response
+from typing import Any, Dict, Optional
+import uuid
+from fastapi import Depends
 from pydantic import BaseModel, ConfigDict, Field
 
 from .domain import DomainError
+from .mandat_demo import fictionalize_fixture
 from .workflow_engine import WorkflowEngineRepository
 from .workflow_token_machine import TokenEngine
 from .workflow_prompt import PromptToBpmnEngine
@@ -63,12 +65,16 @@ class PromptWorkflowPayload(BaseModel):
     base_workflow_id: Optional[str] = None
 
 
-def register_workflow_routes(app: Any, repo: Any, tenant: str, actor: Any, workflow_repo: WorkflowEngineRepository) -> None:
+def register_workflow_routes(
+    app: Any, repo: Any, tenant: str, actor: Any, workflow_repo: WorkflowEngineRepository, *,
+    mandat_demo: bool = False, seed_examples: bool = False,
+) -> None:
     token_engine = TokenEngine(workflow_repo)
 
-    # Automatically seed 10 municipal templates
-    seed_municipal_templates(workflow_repo, tenant)
-    seed_demo_workflow_instances(token_engine, workflow_repo, tenant)
+    templates = fictionalize_fixture(MUNICIPAL_TEMPLATES) if mandat_demo else MUNICIPAL_TEMPLATES
+    if seed_examples:
+        seed_municipal_templates(workflow_repo, tenant, mandat_demo=mandat_demo)
+        seed_demo_workflow_instances(token_engine, workflow_repo, tenant, mandat_demo=mandat_demo)
 
     # ----------------- Definitions Endpoints -----------------
 
@@ -91,7 +97,7 @@ def register_workflow_routes(app: Any, repo: Any, tenant: str, actor: Any, workf
 
     @app.get("/api/v1/workflows/definitions/{definition_id}")
     def get_definition(definition_id: str, current=Depends(actor)):
-        return workflow_repo.get_definition(definition_id)
+        return workflow_repo.get_definition(definition_id, tenant_id=tenant)
 
     @app.patch("/api/v1/workflows/definitions/{definition_id}")
     def update_definition(definition_id: str, payload: UpdateDefinitionPayload, current=Depends(actor)):
@@ -100,6 +106,7 @@ def register_workflow_routes(app: Any, repo: Any, tenant: str, actor: Any, workf
             name=payload.name,
             description=payload.description,
             commission_id=payload.commission_id,
+            tenant_id=tenant,
         )
 
     @app.post("/api/v1/workflows/definitions/{definition_id}/versions")
@@ -108,13 +115,14 @@ def register_workflow_routes(app: Any, repo: Any, tenant: str, actor: Any, workf
             definition_id=definition_id,
             bpmn_xml=payload.bpmn_xml,
             bpmn_json=payload.bpmn_json,
+            tenant_id=tenant,
         )
 
     # ----------------- Dynamic Forms (JSON Schema) -----------------
 
     @app.get("/api/v1/workflows/definitions/{definition_id}/form/{node_id}")
     def get_task_form(definition_id: str, node_id: str, current=Depends(actor)):
-        return workflow_repo.get_task_form(definition_id, node_id)
+        return workflow_repo.get_task_form(definition_id, node_id, tenant_id=tenant)
 
     @app.put("/api/v1/workflows/definitions/{definition_id}/form/{node_id}")
     def save_task_form(definition_id: str, node_id: str, payload: SaveFormPayload, current=Depends(actor)):
@@ -123,6 +131,7 @@ def register_workflow_routes(app: Any, repo: Any, tenant: str, actor: Any, workf
             node_id=node_id,
             schema=payload.schema_dict,
             uischema=payload.uischema,
+            tenant_id=tenant,
         )
 
     # ----------------- Instances & Execution Endpoints -----------------
@@ -143,8 +152,8 @@ def register_workflow_routes(app: Any, repo: Any, tenant: str, actor: Any, workf
 
     @app.post("/api/v1/workflows/instances")
     def start_instance(payload: StartInstancePayload, current=Depends(actor)):
-        initiator_id = current.get("sub", current.get("email", "anonymous_agent"))
-        initiator_name = current.get("name", current.get("email", "Agent Municipal"))
+        initiator_id = current.get("actor_id") or "anonymous_agent"
+        initiator_name = current.get("name") or current.get("actor_id") or "Agent Municipal"
         return token_engine.start_instance(
             tenant_id=tenant,
             definition_id=payload.definition_id,
@@ -157,15 +166,15 @@ def register_workflow_routes(app: Any, repo: Any, tenant: str, actor: Any, workf
 
     @app.get("/api/v1/workflows/instances/{instance_id}")
     def get_instance(instance_id: str, current=Depends(actor)):
-        return workflow_repo.get_instance(instance_id)
+        return workflow_repo.get_instance(instance_id, tenant_id=tenant)
 
     @app.post("/api/v1/workflows/instances/{instance_id}/terminate")
     def terminate_instance(instance_id: str, current=Depends(actor)):
-        return workflow_repo.update_instance_state(instance_id, state="terminated")
+        return workflow_repo.update_instance_state(instance_id, state="terminated", tenant_id=tenant)
 
     @app.get("/api/v1/workflows/instances/{instance_id}/audit")
     def get_instance_audit(instance_id: str, current=Depends(actor)):
-        return workflow_repo.get_instance_audit_trail(instance_id)
+        return workflow_repo.get_instance_audit_trail(instance_id, tenant_id=tenant)
 
     # ----------------- Inbox & Task Handling (MayorFlow Play) -----------------
 
@@ -175,7 +184,7 @@ def register_workflow_routes(app: Any, repo: Any, tenant: str, actor: Any, workf
         role: Optional[str] = None,
         current=Depends(actor),
     ):
-        user_id = current.get("sub", current.get("email", ""))
+        user_id = current.get("actor_id", "")
         return workflow_repo.list_inbox_tasks(
             tenant_id=tenant,
             user_id=user_id,
@@ -185,13 +194,14 @@ def register_workflow_routes(app: Any, repo: Any, tenant: str, actor: Any, workf
 
     @app.post("/api/v1/workflows/tasks/{token_id}/claim")
     def claim_task(token_id: str, current=Depends(actor)):
-        user_id = current.get("sub", current.get("email", "current_user"))
-        return workflow_repo.claim_token(token_id, user_id=user_id)
+        user_id = current.get("actor_id") or "current_user"
+        return workflow_repo.claim_token(token_id, user_id=user_id, tenant_id=tenant)
 
     @app.post("/api/v1/workflows/tasks/{token_id}/complete")
     def complete_task(token_id: str, payload: CompleteTaskPayload, current=Depends(actor)):
-        actor_id = current.get("sub", current.get("email", "current_user"))
+        actor_id = current.get("actor_id") or "current_user"
         return token_engine.advance_user_task(
+            tenant_id=tenant,
             token_id=token_id,
             actor_id=actor_id,
             form_data=payload.form_data,
@@ -201,16 +211,14 @@ def register_workflow_routes(app: Any, repo: Any, tenant: str, actor: Any, workf
 
     @app.get("/api/v1/workflows/templates")
     def list_templates(current=Depends(actor)):
-        return MUNICIPAL_TEMPLATES
+        return templates
 
     @app.post("/api/v1/workflows/templates/{key}/instantiate")
     def instantiate_template(key: str, current=Depends(actor)):
-        tmpl = next((t for t in MUNICIPAL_TEMPLATES if t["key"] == key), None)
+        tmpl = next((t for t in templates if t["key"] == key), None)
         if not tmpl:
             raise DomainError("not_found", f"Template '{key}' introuvable.")
 
-        instantiated_key = f"{key}_{TokenEngine(workflow_repo).repo.repo.utc_now() if hasattr(workflow_repo.repo, 'utc_now') else 'inst'}"
-        import uuid
         instantiated_key = f"{key}_{uuid.uuid4().hex[:6]}"
 
         from .workflow_engine import BpmnXmlBuilder
@@ -237,7 +245,7 @@ def register_workflow_routes(app: Any, repo: Any, tenant: str, actor: Any, workf
     def prompt_generate_workflow(payload: PromptWorkflowPayload, current=Depends(actor)):
         base_workflow = None
         if payload.base_workflow_id:
-            base_workflow = workflow_repo.get_definition(payload.base_workflow_id)
+            base_workflow = workflow_repo.get_definition(payload.base_workflow_id, tenant_id=tenant)
 
         parsed = PromptToBpmnEngine.parse_prompt(
             prompt=payload.prompt,
@@ -254,5 +262,5 @@ def register_workflow_routes(app: Any, repo: Any, tenant: str, actor: Any, workf
 
     @app.post("/api/v1/workflows/timers/check")
     def check_timers(current=Depends(actor)):
-        escalated = token_engine.run_sla_escalations()
+        escalated = token_engine.run_sla_escalations(tenant)
         return {"escalated_count": len(escalated), "details": escalated}

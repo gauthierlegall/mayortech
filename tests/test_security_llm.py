@@ -3,7 +3,7 @@ import pytest
 
 from travaux.auth import SessionStore, hash_password, verify_password
 from travaux.config import Settings
-from travaux.llm import ExtractionError, MistralExtractor, DemoExtractor
+from travaux.llm import ExtractionError, MistralExtractor, DemoExtractor, make_extractor
 
 
 def test_pilot_rejects_missing_password_and_unapproved_egress():
@@ -11,6 +11,17 @@ def test_pilot_rejects_missing_password_and_unapproved_egress():
         Settings(mode="pilot")
     with pytest.raises(ValueError, match="sortie"):
         Settings(llm="mistral", mistral_url="https://api.mistral.ai/v1/chat/completions", mistral_model="test")
+
+
+def test_pilot_can_keep_inference_off_without_loading_fixtures():
+    settings = Settings(mode="pilot", auth_mode="oidc", llm="off",
+                        public_origin="https://travaux.example", allowed_hosts=("travaux.example",))
+    calls = []
+    result = make_extractor(settings, transport=httpx.MockTransport(lambda request: calls.append(request))).extract(
+        "Échéance : 2026-12-04")
+    assert settings.auth_required and not settings.fixture_mode
+    assert not result.candidates and result.warnings
+    assert calls == []
 
 
 def test_session_revocation_expiry_and_no_plaintext_tokens(tmp_path):

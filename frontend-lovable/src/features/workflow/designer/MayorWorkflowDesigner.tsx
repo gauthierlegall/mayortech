@@ -43,8 +43,14 @@ import { ConnectorTaskNode } from '../pixelflow/ConnectorTaskNode';
 import { BpmnGatewayNode, BpmnGatewayNodeData } from '../pixelflow/BpmnGatewayNode';
 import { BpmnEndNode, BpmnEndNodeData } from '../pixelflow/BpmnEndNode';
 import { BpmnLivingEdge, BpmnLivingEdgeData } from '../pixelflow/BpmnLivingEdge';
-import { MayorFlowFormBuilderModal } from '../mayorflow/MayorFlowFormBuilderModal';
 import { useOrganizationModules } from '@/features/workspace/organization-modules-context';
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+} from '@/components/ui/sheet';
 
 const nodeTypes = {
   bpmnTask: BpmnTaskNode,
@@ -57,21 +63,26 @@ const edgeTypes = {
   bpmnLiving: BpmnLivingEdge,
 };
 
+const PRESET_MODELS: Record<string, string> = {
+  "Permis de Construire (ADS)": "Instruction Permis de Construire : Guichet ADS Cerfa 13406*12, Complétude & Avis CTM 48h, Visa de légalité DGS 24h, Signature du Maire de Keravel-sur-Rive 48h, et Scellement & Télétransmission @CTES.",
+  "Arrêté de Voirie (CTM)": "Arrêté de Voirie : Dépôt Demande Voirie, Complétude & Avis CTM 8j, Visa DGS 48h, Signature du Maire 48h, et Scellement & Télétransmission @CTES.",
+  "Marché Public (CAO)": "Marché Public : Dépôt Dossier CAO, Rapport Technique CTM 8j, Visa Finances M57 48h, Visa DGS 24h, Signature du Maire 72h, et Scellement & Télétransmission @CTES.",
+  "Aide d'Urgence CCAS": "Aide d'Urgence CCAS : Dépôt Dossier Social Secret L.226-13, Évaluation Médico-Sociale 24h, Visa Vice-Présidente CCAS 24h, Signature Président CCAS (Maire) 24h, et Scellement eIDAS."
+};
+
 interface MayorWorkflowDesignerProps {
   onLaunchSimulation?: () => void;
+  canEdit?: boolean;
 }
 
-function InnerMayorWorkflowDesigner({ onLaunchSimulation }: MayorWorkflowDesignerProps) {
+function InnerMayorWorkflowDesigner({ onLaunchSimulation, canEdit = false }: MayorWorkflowDesignerProps) {
   const { hasModule } = useOrganizationModules();
   const [viewMode, setViewMode] = useState<'list' | 'bpmn'>('list');
-  const [promptText, setPromptText] = useState(
-    "Instruction Permis de Construire : Guichet Cerfa 13406*12, Vérification Complétude 48h, Consultation ABF 15j, Visa Adjoint aux Travaux 72h, et Scellement & Télétransmission @CTES."
-  );
-  const [isAiBarOpen, setIsAiBarOpen] = useState(true);
+  const [promptText, setPromptText] = useState(PRESET_MODELS["Permis de Construire (ADS)"]);
+  const [isAiSheetOpen, setIsAiSheetOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [workflowTitle, setWorkflowTitle] = useState("Circuit d'instruction Permis de Construire (ADS)");
+  const [workflowTitle, setWorkflowTitle] = useState("Permis de Construire (ADS)");
   const [workflowCategory, setWorkflowCategory] = useState("urbanisme");
-  const [formBuilderNode, setFormBuilderNode] = useState<{ id: string; name: string } | null>(null);
 
   const { fitView } = useReactFlow();
 
@@ -85,163 +96,139 @@ function InnerMayorWorkflowDesigner({ onLaunchSimulation }: MayorWorkflowDesigne
     const yCenter = 180;
     const spacing = 320;
 
-    // Detect steps mentioned in prompt:
-    // 1. Guichet / Dépôt
-    newNodes.push({
-      id: 'step_depot',
-      type: 'bpmnTask',
-      position: { x: currentX, y: yCenter },
-      data: {
-        title: t.includes('13406') ? 'Guichet & Dépôt Cerfa 13406*12' : t.includes('voirie') ? 'Dépôt Demande Voirie' : 'Dépôt Dossier Initial',
-        actor: t.includes('voirie') ? 'Agent Voirie CTM' : 'Guichetier ADS',
-        sla: 'SLA < 2h',
-        iconName: 'Building2',
-        iconColor: '#2563eb',
-        bgColor: '#eff6ff',
-        stepNumber: 1,
-      }
-    });
-
-    let prevNodeId = 'step_depot';
-
-    // 2. Complétude / Instruction
-    currentX += spacing;
-    const completudeSla = t.includes('48h') ? 'SLA 48h' : t.includes('24h') ? 'SLA 24h' : 'SLA 1 mois (R.423-22)';
-    newNodes.push({
-      id: 'step_completude',
-      type: 'bpmnTask',
-      position: { x: currentX, y: yCenter },
-      data: {
-        title: 'Vérification Complétude',
-        actor: 'Instructeur ADS · Pôle Urbanisme',
-        sla: completudeSla,
-        iconName: 'FileCheck',
-        iconColor: '#0284c7',
-        bgColor: '#f0f9ff',
-        stepNumber: 2,
-      }
-    });
-    newEdges.push({
-      id: `e-${prevNodeId}-step_completude`,
-      source: prevNodeId,
-      sourceHandle: 'right',
-      target: 'step_completude',
-      targetHandle: 'left',
-      type: 'bpmnLiving',
-      data: { color: 'blue', curveType: 'smoothstep' }
-    });
-    prevNodeId = 'step_completude';
-
-    // 3. Technical / Consultation ABF or CTM
-    if (t.includes('abf') || t.includes('patrimoine') || t.includes('15j')) {
-      currentX += spacing;
-      const abfSla = t.includes('15j') ? 'SLA 15j' : t.includes('8j') ? 'SLA 8j' : 'SLA 15j';
-      newNodes.push({
-        id: 'step_abf',
-        type: 'bpmnTask',
-        position: { x: currentX, y: yCenter },
-        data: {
-          title: 'Consultation ABF & Patrimoine',
-          actor: 'Architecte Bâtiments France',
-          sla: abfSla,
-          iconName: 'Landmark',
-          iconColor: '#d97706',
-          bgColor: '#fffbeb',
-          stepNumber: 3,
+    if (t.includes('ccas') || t.includes('urgence') || t.includes('social')) {
+      // Modèle CCAS Aide d'urgence
+      const steps = [
+        { id: 'step_depot', title: 'Dépôt Demande Secours (Secret L.226-13)', actor: 'Agent Accueil Social CCAS', sla: 'SLA < 2h', icon: 'Building2', color: '#16379E', bg: '#eff6ff' },
+        { id: 'step_eval', title: 'Évaluation Médico-Sociale', actor: 'Assistante Sociale Référente', sla: 'SLA 24h', icon: 'FileCheck', color: '#0284c7', bg: '#f0f9ff' },
+        { id: 'step_vp', title: 'Visa Vice-Présidente CCAS', actor: 'Aline Farel · Adjointe Affaires Sociales', sla: 'SLA 24h', icon: 'Stamp', color: '#7c3aed', bg: '#f5f3ff' },
+        { id: 'step_pres', title: 'Signature Président CCAS', actor: 'Camille Rivel · Maire & Président CCAS', sla: 'SLA 24h', icon: 'Stamp', color: '#945A14', bg: '#fefce8' },
+        { id: 'step_scellement', title: 'Scellement eIDAS & Notification', actor: 'Coffre-fort CCAS · Parapheur eIDAS', sla: 'SLA Immédiat', icon: 'ShieldCheck', color: '#1E5A3B', bg: '#ecfdf5' },
+      ];
+      let prevId = '';
+      steps.forEach((st, idx) => {
+        newNodes.push({
+          id: st.id,
+          type: 'bpmnTask',
+          position: { x: currentX, y: yCenter },
+          data: { title: st.title, actor: st.actor, sla: st.sla, iconName: st.icon, iconColor: st.color, bgColor: st.bg, stepNumber: idx + 1 }
+        });
+        if (prevId) {
+          newEdges.push({
+            id: `e-${prevId}-${st.id}`,
+            source: prevId,
+            sourceHandle: 'right',
+            target: st.id,
+            targetHandle: 'left',
+            type: 'bpmnLiving',
+            data: { color: 'blue', curveType: 'smoothstep' }
+          });
         }
+        prevId = st.id;
+        currentX += spacing;
       });
-      newEdges.push({
-        id: `e-${prevNodeId}-step_abf`,
-        source: prevNodeId,
-        sourceHandle: 'right',
-        target: 'step_abf',
-        targetHandle: 'left',
-        type: 'bpmnLiving',
-        data: { color: 'emerald', curveType: 'smoothstep' }
-      });
-      prevNodeId = 'step_abf';
-    } else if (t.includes('ctm') || t.includes('voirie') || t.includes('technique')) {
-      currentX += spacing;
-      newNodes.push({
-        id: 'step_ctm',
-        type: 'bpmnTask',
-        position: { x: currentX, y: yCenter },
-        data: {
-          title: 'Avis Technique CTM & Réseaux',
-          actor: 'Chef Services Techniques (CTM)',
-          sla: 'SLA 8j',
-          iconName: 'HardHat',
-          iconColor: '#059669',
-          bgColor: '#ecfdf5',
-          stepNumber: 3,
-        }
-      });
-      newEdges.push({
-        id: `e-${prevNodeId}-step_ctm`,
-        source: prevNodeId,
-        sourceHandle: 'right',
-        target: 'step_ctm',
-        targetHandle: 'left',
-        type: 'bpmnLiving',
-        data: { color: 'emerald', curveType: 'smoothstep' }
-      });
-      prevNodeId = 'step_ctm';
+      return { nodes: newNodes, edges: newEdges };
     }
 
-    // 4. Visa Adjoint / Maire
-    currentX += spacing;
-    const visaTitle = t.includes('travaux') ? 'Visa Adjoint aux Travaux' : t.includes('maire') ? 'Visa & Signature du Maire' : 'Visa Régalien de l’Adjoint';
-    const visaActor = t.includes('travaux') ? 'Jean-Luc LE GALL · Adjoint Travaux' : t.includes('maire') ? 'Dominique CAP · Maire' : 'Adjoint Urbanisme';
-    const visaSla = t.includes('72h') ? 'SLA 72h' : t.includes('24h') ? 'SLA 24h' : 'SLA 48h';
-    newNodes.push({
-      id: 'step_visa',
-      type: 'bpmnTask',
-      position: { x: currentX, y: yCenter },
-      data: {
-        title: visaTitle,
-        actor: visaActor,
-        sla: visaSla,
-        iconName: 'Stamp',
-        iconColor: '#7c3aed',
-        bgColor: '#f5f3ff',
-        stepNumber: 4,
-      }
-    });
-    newEdges.push({
-      id: `e-${prevNodeId}-step_visa`,
-      source: prevNodeId,
-      sourceHandle: 'right',
-      target: 'step_visa',
-      targetHandle: 'left',
-      type: 'bpmnLiving',
-      data: { color: 'emerald', curveType: 'smoothstep' }
-    });
-    prevNodeId = 'step_visa';
+    if (t.includes('marché') || t.includes('cao')) {
+      // Modèle Marché Public
+      const steps = [
+        { id: 'step_depot', title: 'Dépôt Dossier Initial CAO', actor: 'Instructeur Marchés Publics', sla: 'SLA < 2h', icon: 'Building2', color: '#16379E', bg: '#eff6ff' },
+        { id: 'step_ctm', title: 'Rapport Technique Bâtiments & CTM', actor: 'Émile Varenne · Chef CTM', sla: 'SLA 8j', icon: 'HardHat', color: '#059669', bg: '#ecfdf5' },
+        { id: 'step_finances', title: 'Visa Finances M57', actor: 'Rémi RODEL · Finances M57', sla: 'SLA 48h', icon: 'FileCheck', color: '#0284c7', bg: '#f0f9ff' },
+        { id: 'step_dgs', title: 'Visa de Légalité DGS', actor: 'Nora Delvaux · DGS', sla: 'SLA 24h', icon: 'Landmark', color: '#d97706', bg: '#fffbeb' },
+        { id: 'step_maire', title: 'Signature Acte d’Engagement', actor: 'Camille Rivel · Maire', sla: 'SLA 72h', icon: 'Stamp', color: '#7c3aed', bg: '#f5f3ff' },
+        { id: 'step_scellement', title: 'Scellement & Télétransmission @CTES', actor: 'Parapheur eIDAS & Préfecture', sla: 'SLA Immédiat', icon: 'ShieldCheck', color: '#1E5A3B', bg: '#ecfdf5' },
+      ];
+      let prevId = '';
+      steps.forEach((st, idx) => {
+        newNodes.push({
+          id: st.id,
+          type: 'bpmnTask',
+          position: { x: currentX, y: yCenter },
+          data: { title: st.title, actor: st.actor, sla: st.sla, iconName: st.icon, iconColor: st.color, bgColor: st.bg, stepNumber: idx + 1 }
+        });
+        if (prevId) {
+          newEdges.push({
+            id: `e-${prevId}-${st.id}`,
+            source: prevId,
+            sourceHandle: 'right',
+            target: st.id,
+            targetHandle: 'left',
+            type: 'bpmnLiving',
+            data: { color: 'blue', curveType: 'smoothstep' }
+          });
+        }
+        prevId = st.id;
+        currentX += spacing;
+      });
+      return { nodes: newNodes, edges: newEdges };
+    }
 
-    // 5. Scellement & Télétransmission @CTES
-    currentX += spacing;
-    newNodes.push({
-      id: 'step_scellement',
-      type: 'bpmnTask',
-      position: { x: currentX, y: yCenter },
-      data: {
-        title: 'Scellement & Télétransmission @CTES',
-        actor: 'Coffre-fort DGS · Parapheur eIDAS',
-        sla: 'SLA Immédiat',
-        iconName: 'ShieldCheck',
-        iconColor: '#4f46e5',
-        bgColor: '#eef2ff',
-        stepNumber: 5,
+    if (t.includes('voirie')) {
+      // Modèle Voirie CTM
+      const steps = [
+        { id: 'step_depot', title: 'Dépôt Demande de Voirie', actor: 'Agent Accueil Voirie CTM', sla: 'SLA < 2h', icon: 'Building2', color: '#16379E', bg: '#eff6ff' },
+        { id: 'step_ctm', title: 'Complétude & Avis Technique CTM', actor: 'Émile Varenne · Chef CTM', sla: 'SLA 8j', icon: 'HardHat', color: '#059669', bg: '#ecfdf5' },
+        { id: 'step_dgs', title: 'Visa de Légalité DGS', actor: 'Nora Delvaux · DGS', sla: 'SLA 48h', icon: 'Landmark', color: '#d97706', bg: '#fffbeb' },
+        { id: 'step_maire', title: 'Signature Arrêté Municipal', actor: 'Camille Rivel · Maire', sla: 'SLA 48h', icon: 'Stamp', color: '#7c3aed', bg: '#f5f3ff' },
+        { id: 'step_scellement', title: 'Scellement & Télétransmission @CTES', actor: 'Parapheur eIDAS & Préfecture', sla: 'SLA Immédiat', icon: 'ShieldCheck', color: '#1E5A3B', bg: '#ecfdf5' },
+      ];
+      let prevId = '';
+      steps.forEach((st, idx) => {
+        newNodes.push({
+          id: st.id,
+          type: 'bpmnTask',
+          position: { x: currentX, y: yCenter },
+          data: { title: st.title, actor: st.actor, sla: st.sla, iconName: st.icon, iconColor: st.color, bgColor: st.bg, stepNumber: idx + 1 }
+        });
+        if (prevId) {
+          newEdges.push({
+            id: `e-${prevId}-${st.id}`,
+            source: prevId,
+            sourceHandle: 'right',
+            target: st.id,
+            targetHandle: 'left',
+            type: 'bpmnLiving',
+            data: { color: 'blue', curveType: 'smoothstep' }
+          });
+        }
+        prevId = st.id;
+        currentX += spacing;
+      });
+      return { nodes: newNodes, edges: newEdges };
+    }
+
+    // Circuit réel officiel : Permis de Construire (ADS)
+    // Guichet ADS -> Complétude & Avis CTM -> Visa DGS -> Signature du Maire -> Scellement & @CTES
+    const steps = [
+      { id: 'step_depot', title: 'Guichet ADS · Dépôt Cerfa 13406*12', actor: 'Guichetier ADS · Pôle Urbanisme', sla: 'SLA < 2h', icon: 'Building2', color: '#16379E', bg: '#eff6ff' },
+      { id: 'step_ctm', title: 'Complétude & Avis Technique CTM', actor: 'Instructeur ADS & Émile Varenne (Chef CTM)', sla: 'SLA 48h', icon: 'HardHat', color: '#059669', bg: '#ecfdf5' },
+      { id: 'step_dgs', title: 'Visa de Légalité DGS', actor: 'Nora Delvaux · Directrice Générale (DGS)', sla: 'SLA 24h', icon: 'Landmark', color: '#d97706', bg: '#fffbeb' },
+      { id: 'step_maire', title: 'Signature du Maire', actor: 'Camille Rivel · Maire de Keravel-sur-Rive', sla: 'SLA 48h', icon: 'Stamp', color: '#7c3aed', bg: '#f5f3ff' },
+      { id: 'step_scellement', title: 'Scellement & Télétransmission @CTES', actor: 'Coffre-fort DGS · Parapheur eIDAS', sla: 'SLA Immédiat', icon: 'ShieldCheck', color: '#1E5A3B', bg: '#ecfdf5' },
+    ];
+    let prevId = '';
+    steps.forEach((st, idx) => {
+      newNodes.push({
+        id: st.id,
+        type: 'bpmnTask',
+        position: { x: currentX, y: yCenter },
+        data: { title: st.title, actor: st.actor, sla: st.sla, iconName: st.icon, iconColor: st.color, bgColor: st.bg, stepNumber: idx + 1 }
+      });
+      if (prevId) {
+        newEdges.push({
+          id: `e-${prevId}-${st.id}`,
+          source: prevId,
+          sourceHandle: 'right',
+          target: st.id,
+          targetHandle: 'left',
+          type: 'bpmnLiving',
+          data: { color: 'blue', curveType: 'smoothstep' }
+        });
       }
-    });
-    newEdges.push({
-      id: `e-${prevNodeId}-step_scellement`,
-      source: prevNodeId,
-      sourceHandle: 'right',
-      target: 'step_scellement',
-      targetHandle: 'left',
-      type: 'bpmnLiving',
-      data: { color: 'emerald', curveType: 'smoothstep' }
+      prevId = st.id;
+      currentX += spacing;
     });
 
     return { nodes: newNodes, edges: newEdges };
@@ -250,6 +237,44 @@ function InnerMayorWorkflowDesigner({ onLaunchSimulation }: MayorWorkflowDesigne
   const initialParsed = useMemo(() => parsePromptToNodesAndEdges(promptText), []);
   const [nodes, setNodes, onNodesChange] = useNodesState(initialParsed.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialParsed.edges);
+
+  const cumulativeSla = useMemo(() => {
+    let totalHours = 0;
+    nodes.forEach((n) => {
+      const sla = ((n.data as any)?.sla || '').toLowerCase();
+      if (sla.includes('mois')) {
+        const m = sla.match(/(\d+)\s*mois/);
+        if (m) totalHours += parseInt(m[1], 10) * 30 * 24;
+      } else if (sla.includes('j')) {
+        const m = sla.match(/(\d+)\s*j/);
+        if (m) totalHours += parseInt(m[1], 10) * 24;
+      } else if (sla.includes('h')) {
+        const m = sla.match(/(\d+)\s*h/);
+        if (m) totalHours += parseInt(m[1], 10);
+      }
+    });
+    if (totalHours === 0) return 'Non défini';
+    if (totalHours >= 24) {
+      const days = Math.round(totalHours / 24);
+      return `${days} jour${days > 1 ? 's' : ''} (${totalHours}h)`;
+    }
+    return `${totalHours} heure${totalHours > 1 ? 's' : ''}`;
+  }, [nodes]);
+
+  const handleDownloadModel = () => {
+    if (!canEdit) return;
+    try {
+      const content = JSON.stringify({title: workflowTitle, category: workflowCategory, nodes, edges}, null, 2);
+      const url = URL.createObjectURL(new Blob([content], {type: 'application/json'}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'modele-circuit-recette.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      toast.error('Le modèle n’a pas pu être téléchargé.');
+    }
+  };
 
   const handleGenerateFromPrompt = (overrideText?: string) => {
     const textToUse = overrideText || promptText;
@@ -263,17 +288,19 @@ function InnerMayorWorkflowDesigner({ onLaunchSimulation }: MayorWorkflowDesigne
       setIsGenerating(false);
 
       if (textToUse.toLowerCase().includes('voirie')) {
-        setWorkflowTitle("Arrêté Temporaire de Voirie & Déviation");
+        setWorkflowTitle("Arrêté de Voirie (CTM)");
         setWorkflowCategory("voirie");
-      } else if (textToUse.toLowerCase().includes('marché')) {
-        setWorkflowTitle("Marché Public de Fournitures & CAO");
+      } else if (textToUse.toLowerCase().includes('marché') || textToUse.toLowerCase().includes('cao')) {
+        setWorkflowTitle("Marché Public (CAO)");
         setWorkflowCategory("finances");
+      } else if (textToUse.toLowerCase().includes('ccas') || textToUse.toLowerCase().includes('social') || textToUse.toLowerCase().includes('urgence')) {
+        setWorkflowTitle("Aide d'Urgence CCAS");
+        setWorkflowCategory("social");
       } else {
-        setWorkflowTitle("Instruction Permis de Construire (ADS)");
+        setWorkflowTitle("Permis de Construire (ADS)");
         setWorkflowCategory("urbanisme");
       }
 
-      toast.success("Circuit de validation généré avec succès.");
       setTimeout(() => fitView({ padding: 0.15, duration: 400 }), 100);
     }, 350);
   };
@@ -387,334 +414,353 @@ function InnerMayorWorkflowDesigner({ onLaunchSimulation }: MayorWorkflowDesigne
   };
 
   return (
-    <div className="space-y-3 font-sans text-slate-900">
-      {/* Integrated Prompt-to-BPMN IA Banner */}
-      {hasModule('ai_assistant') && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-lg bg-cyan-50 border border-cyan-200 text-cyan-600 flex items-center justify-center">
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-              </div>
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">
-                  Assistant de Modélisation Prompt-to-BPMN 2.0
-                </h2>
-                <p className="text-[11px] text-slate-500 font-medium">
-                  Génération automatique du circuit et des délais légaux à partir d'une description métier
-                </p>
-              </div>
+    <div className="space-y-4 font-sans text-[#171614]">
+      {/* Lateral Sheet for Prompt-to-BPMN */}
+      <Sheet open={isAiSheetOpen} onOpenChange={setIsAiSheetOpen}>
+        <SheetContent side="right" className="bg-[#FCFBF8] border-l border-[#DDD7CB] text-[#171614] sm:max-w-md p-6 space-y-5">
+          <SheetHeader className="text-left space-y-1">
+            <SheetTitle className="font-serif text-lg font-normal text-[#171614]">
+              Prévisualiser un modèle
+            </SheetTitle>
+            <SheetDescription className="text-xs text-[#706B62]">
+              Le texte sert à choisir un exemple local. Les étapes et les délais sont fictifs.
+            </SheetDescription>
+          </SheetHeader>
+
+          <div className="space-y-4 pt-2">
+            <div>
+              <label className="block text-xs font-medium text-[#706B62] mb-1.5">
+                Description textuelle du circuit :
+              </label>
+              <textarea
+                rows={4}
+                value={promptText}
+                onChange={(e) => setPromptText(e.target.value)}
+                placeholder="Ex : Instruction Permis de Construire : Guichet Cerfa 13406*12, Complétude 48h, Consultation ABF 15j, Visa Adjoint aux Travaux 72h..."
+                className="w-full p-3 rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] text-xs text-[#171614] font-mono focus:outline-none focus:border-[#171614] resize-none"
+              />
             </div>
 
-            <button
-              onClick={() => setIsAiBarOpen(!isAiBarOpen)}
-              className="p-1 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors"
-            >
-              {isAiBarOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </button>
-          </div>
-
-          {isAiBarOpen && (
-            <div className="pt-1 space-y-3">
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                <div className="relative flex-1">
-                  <textarea
-                    rows={2}
-                    value={promptText}
-                    onChange={(e) => setPromptText(e.target.value)}
-                    placeholder="Ex : Instruction Permis de Construire : Guichet Cerfa 13406*12, Complétude 48h, Consultation ABF 15j, Visa Adjoint aux Travaux 72h..."
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-xs text-slate-900 font-medium shadow-2xs resize-none"
-                  />
-                </div>
-
-                <Button
-                  onClick={() => handleGenerateFromPrompt()}
-                  disabled={isGenerating}
-                  className="bg-[#102A4C] hover:bg-[#193D6B] !text-white font-semibold text-xs px-4 flex items-center gap-1.5 shadow-xs shrink-0 cursor-pointer"
-                >
-                  <GitBranch className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
-                  <span>{isGenerating ? 'Génération...' : 'Générer le circuit'}</span>
-                </Button>
-              </div>
-
-              {/* Quick Municipal Presets */}
-              <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
-                <span className="font-bold text-slate-400 uppercase text-[10px]">Exemples types :</span>
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-[#706B62]">
+                Exemples types :
+              </span>
+              <div className="flex flex-col gap-1.5">
                 <button
+                  type="button"
                   onClick={() => {
-                    const p = "Instruction Permis de Construire : Guichet Cerfa 13406*12, Vérification Complétude 48h, Consultation ABF 15j, Visa Adjoint aux Travaux 72h, et Scellement & Télétransmission @CTES.";
+                    const p = PRESET_MODELS["Permis de Construire (ADS)"];
                     setPromptText(p);
-                    handleGenerateFromPrompt(p);
+                    setWorkflowTitle("Permis de Construire (ADS)");
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 border border-slate-200 transition-colors font-medium shadow-2xs"
+                  className="text-left p-2.5 rounded-[4px] border border-[#DDD7CB] bg-[#F4F1EA] hover:bg-[#ECE7DC] text-xs text-[#171614] transition-colors cursor-pointer"
                 >
                   Permis de Construire (ADS & ABF 15j)
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
-                    const p = "Arrêté de Voirie : Dépôt Demande Voirie, Avis Technique CTM 8j, Visa Adjoint aux Travaux 48h, et Scellement & Télétransmission @CTES.";
+                    const p = PRESET_MODELS["Arrêté de Voirie (CTM)"];
                     setPromptText(p);
-                    handleGenerateFromPrompt(p);
+                    setWorkflowTitle("Arrêté de Voirie (CTM)");
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 border border-slate-200 transition-colors font-medium shadow-2xs"
+                  className="text-left p-2.5 rounded-[4px] border border-[#DDD7CB] bg-[#F4F1EA] hover:bg-[#ECE7DC] text-xs text-[#171614] transition-colors cursor-pointer"
                 >
                   Arrêté de Voirie (CTM 8j)
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
-                    const p = "Marché Public : Dépôt Dossier Initial, Vérification Complétude 24h, Avis Technique CTM 8j, Visa & Signature du Maire 72h, et Scellement & Télétransmission @CTES.";
+                    const p = PRESET_MODELS["Marché Public (CAO)"];
                     setPromptText(p);
-                    handleGenerateFromPrompt(p);
+                    setWorkflowTitle("Marché Public (CAO)");
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 border border-slate-200 transition-colors font-medium shadow-2xs"
+                  className="text-left p-2.5 rounded-[4px] border border-[#DDD7CB] bg-[#F4F1EA] hover:bg-[#ECE7DC] text-xs text-[#171614] transition-colors cursor-pointer"
                 >
-                  Marché Public (Maire 72h)
+                  Marché Public (CAO)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const p = PRESET_MODELS["Aide d'Urgence CCAS"];
+                    setPromptText(p);
+                    setWorkflowTitle("Aide d'Urgence CCAS");
+                  }}
+                  className="text-left p-2.5 rounded-[4px] border border-[#DDD7CB] bg-[#F4F1EA] hover:bg-[#ECE7DC] text-xs text-[#171614] transition-colors cursor-pointer"
+                >
+                  Aide d'Urgence CCAS (Secret L.226-13)
                 </button>
               </div>
             </div>
+
+            <Button
+              onClick={() => {
+                handleGenerateFromPrompt(promptText);
+                setIsAiSheetOpen(false);
+              }}
+              disabled={isGenerating}
+              className="w-full bg-[#171614] hover:bg-[#33312E] text-[#FCFBF8] text-xs font-medium py-2 rounded-[4px] cursor-pointer"
+            >
+              <GitBranch className={`w-3.5 h-3.5 mr-1.5 ${isGenerating ? 'animate-spin' : ''}`} />
+              <span>{isGenerating ? 'Génération...' : 'Générer le circuit'}</span>
+            </Button>
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <p className="text-xs text-[#4D4942]">
+        {canEdit ? 'Modèle de recette modifiable dans cette session' : 'Modèles fictifs en consultation'}
+      </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#DDD7CB]">
+        <div className="flex items-center gap-3 flex-wrap">
+          <div className="relative">
+            <select
+              value={workflowTitle}
+              onChange={(e) => {
+                const title = e.target.value;
+                setWorkflowTitle(title);
+                if (PRESET_MODELS[title]) {
+                  setPromptText(PRESET_MODELS[title]);
+                  handleGenerateFromPrompt(PRESET_MODELS[title]);
+                }
+              }}
+              className="font-serif text-xl sm:text-2xl text-[#171614] bg-transparent border-none focus:outline-none cursor-pointer pr-1 py-0 font-normal"
+            >
+              <option value="Permis de Construire (ADS)">Permis de Construire (ADS) ▾</option>
+              <option value="Arrêté de Voirie (CTM)">Arrêté de Voirie (CTM) ▾</option>
+              <option value="Marché Public (CAO)">Marché Public (CAO) ▾</option>
+              <option value="Aide d'Urgence CCAS">Aide d'Urgence CCAS ▾</option>
+            </select>
+          </div>
+          <span className="font-mono text-xs text-[#706B62] shrink-0">
+            {nodes.filter(n => n.type === 'bpmnTask' || n.type === 'connectorTask').length} étapes
+          </span>
+          <span className="font-mono text-xs px-2 py-0.5 rounded-[2px] bg-[#F4F1EA] border border-[#DDD7CB] text-[#171614] shrink-0">
+            SLA cumulé prévisionnel : {cumulativeSla}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* Dual View Segmented Control */}
+          <div className="flex items-center border border-[#DDD7CB] rounded-[4px] p-0.5 bg-[#F4F1EA]">
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`px-3 py-1 rounded-[2px] text-xs transition-colors cursor-pointer ${
+                viewMode === 'list'
+                  ? 'bg-[#FCFBF8] text-[#171614] font-medium shadow-none'
+                  : 'text-[#706B62] hover:text-[#171614]'
+              }`}
+            >
+              Liste
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('bpmn');
+                setTimeout(() => fitView({ padding: 0.2 }), 50);
+              }}
+              className={`px-3 py-1 rounded-[2px] text-xs transition-colors cursor-pointer ${
+                viewMode === 'bpmn'
+                  ? 'bg-[#FCFBF8] text-[#171614] font-medium shadow-none'
+                  : 'text-[#706B62] hover:text-[#171614]'
+              }`}
+            >
+              Graphe
+            </button>
+          </div>
+
+          {canEdit && <button
+            type="button"
+            onClick={handleDownloadModel}
+            className="px-3.5 py-1.5 rounded-[4px] bg-[#16379E] hover:bg-[#122B80] text-[#FCFBF8] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>Télécharger le modèle JSON</span>
+          </button>}
+
+          {canEdit && hasModule('ai_assistant') && (
+            <button
+              type="button"
+              onClick={() => setIsAiSheetOpen(true)}
+              className="px-3 py-1.5 rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-[#171614] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#706B62]" />
+              <span>Choisir un exemple par texte</span>
+            </button>
           )}
-        </div>
-      )}
-
-      {/* Toolbar / Actions Bar */}
-      <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Modèle :</span>
-          <span className="font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-            {workflowTitle}
-          </span>
-          <span className="text-[10px] text-blue-700 bg-blue-50 px-2 py-0.5 rounded font-mono font-semibold border border-blue-200">
-            {nodes.length} étapes
-          </span>
-        </div>
-
-        {/* Dual View Segmented Control */}
-        <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
-          <button
-            onClick={() => setViewMode('list')}
-            className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              viewMode === 'list'
-                ? 'bg-white text-blue-700 shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Vue Liste simple
-          </button>
-          <button
-            onClick={() => {
-              setViewMode('bpmn');
-              setTimeout(() => fitView({ padding: 0.2 }), 50);
-            }}
-            className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              viewMode === 'bpmn'
-                ? 'bg-white text-blue-700 shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Vue Graphe BPMN
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setFormBuilderNode({ id: 'step_completude', name: 'Formulaire de Complétude' })}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold shadow-2xs cursor-pointer"
-          >
-            <FormInput className="w-3.5 h-3.5 text-blue-600" />
-            <span>Champs du formulaire</span>
-          </button>
 
           {onLaunchSimulation && (
             <button
+              type="button"
               onClick={onLaunchSimulation}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs cursor-pointer"
+              className="px-3.5 py-1.5 rounded-[4px] bg-[#171614] hover:bg-[#33312E] text-[#FCFBF8] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Play className="w-3.5 h-3.5" />
-              <span>Ouvrir dans Suivi du circuit</span>
+              <span>Voir un exemple de suivi</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Conditional Dual View Rendering */}
+      {/* Dual View Rendering */}
       {viewMode === 'list' ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                Séquence d'instruction du circuit (Vue directive)
-              </h3>
-              <p className="text-xs text-slate-500">
-                Ordre chronologique des visas, affectations par service et connecteurs réglementaires.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleAddStepNode}
-                className="text-xs font-semibold text-blue-700 hover:bg-blue-50 border-blue-200"
-              >
-                <Plus className="w-3.5 h-3.5 mr-1" />
-                <span>+ Ajouter une étape</span>
-              </Button>
-            </div>
-          </div>
+        <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] divide-y divide-[#DDD7CB]">
+          {nodes
+            .filter(n => n.type === 'bpmnTask' || n.type === 'connectorTask')
+            .map((node, index, taskArray) => {
+              const d = node.data as any;
+              const isConnector = node.type === 'connectorTask' || (d.title && d.title.includes('@CTES'));
 
-          {/* Sequential Step Cards */}
-          <div className="space-y-2.5">
-            {nodes
-              .filter(n => n.type === 'bpmnTask' || n.type === 'connectorTask')
-              .map((node, index, taskArray) => {
-                const d = node.data as any;
-                const isConnector = node.type === 'connectorTask' || (d.title && d.title.includes('@CTES'));
+              return (
+                <div
+                  key={node.id}
+                  className="group px-4 py-3.5 hover:bg-[#ECE7DC] transition-colors flex items-center justify-between gap-4"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="font-mono text-xs font-medium text-[#706B62] w-6 shrink-0">
+                      {String(index + 1).padStart(2, '0')}
+                    </span>
 
-                return (
-                  <div
-                    key={node.id}
-                    className={`p-3.5 rounded-xl border transition-all duration-150 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                      isConnector
-                        ? 'bg-indigo-50/20 border-indigo-200 hover:border-indigo-300'
-                        : 'bg-white border-slate-200 hover:border-slate-300 shadow-2xs'
-                    }`}
-                  >
-                    <div className="flex items-start sm:items-center gap-3">
-                      <span className="flex-shrink-0 w-7 h-7 rounded-lg bg-slate-100 text-slate-800 font-mono font-bold text-xs flex items-center justify-center border border-slate-200">
-                        {String(index + 1).padStart(2, '0')}
-                      </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-medium text-[#171614]">
+                          {d.title || 'Étape sans titre'}
+                        </span>
+                        {isConnector && (
+                          <span className="font-mono text-[10px] text-[#4D4942] border border-[#BFB7A8] px-1.5 py-0.5 rounded-[2px] uppercase">
+                            eIDAS · @CTES
+                          </span>
+                        )}
+                      </div>
 
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h4 className="text-xs font-bold text-slate-900">
-                            {d.title || 'Étape sans titre'}
-                          </h4>
-                          {isConnector && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                              <Cpu className="w-3 h-3" />
-                              Connecteur eIDAS @CTES
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500">
-                          <span className="font-semibold text-slate-700">{d.actor || 'Agent instructeur'}</span>
-                          <span>·</span>
-                          <span className="font-mono text-slate-600 bg-slate-100 px-1.5 py-0.2 rounded text-[10px]">{d.sla || 'SLA 48h'}</span>
-                        </div>
+                      <div className="text-xs text-[#706B62] flex items-center gap-1.5 mt-0.5">
+                        <span>{d.actor || 'Instructeur Référent'}</span>
+                        <span>·</span>
+                        <span>{d.sla || 'SLA 48h'}</span>
                       </div>
                     </div>
-
-                    <div className="flex items-center gap-1.5 self-end sm:self-center">
-                      <button
-                        onClick={() => {
-                          if (index === 0) return;
-                          const newNodes = [...nodes];
-                          const idx1 = nodes.findIndex(n => n.id === node.id);
-                          const prevTask = taskArray[index - 1];
-                          const idx2 = nodes.findIndex(n => n.id === prevTask.id);
-                          const tempPos = newNodes[idx1].position;
-                          newNodes[idx1].position = newNodes[idx2].position;
-                          newNodes[idx2].position = tempPos;
-                          const temp = newNodes[idx1];
-                          newNodes[idx1] = newNodes[idx2];
-                          newNodes[idx2] = temp;
-                          setNodes(newNodes);
-                          toast.success('Ordre des étapes mis à jour.');
-                        }}
-                        disabled={index === 0}
-                        className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 disabled:opacity-30 cursor-pointer"
-                        title="Monter"
-                      >
-                        <ArrowUp className="w-3.5 h-3.5" />
-                      </button>
-
-                      <button
-                        onClick={() => {
-                          if (index === taskArray.length - 1) return;
-                          const newNodes = [...nodes];
-                          const idx1 = nodes.findIndex(n => n.id === node.id);
-                          const nextTask = taskArray[index + 1];
-                          const idx2 = nodes.findIndex(n => n.id === nextTask.id);
-                          const tempPos = newNodes[idx1].position;
-                          newNodes[idx1].position = newNodes[idx2].position;
-                          newNodes[idx2].position = tempPos;
-                          const temp = newNodes[idx1];
-                          newNodes[idx1] = newNodes[idx2];
-                          newNodes[idx2] = temp;
-                          setNodes(newNodes);
-                          toast.success('Ordre des étapes mis à jour.');
-                        }}
-                        disabled={index === taskArray.length - 1}
-                        className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 disabled:opacity-30 cursor-pointer"
-                        title="Descendre"
-                      >
-                        <ArrowDown className="w-3.5 h-3.5" />
-                      </button>
-
-                      <button
-                        onClick={() => setFormBuilderNode({ id: node.id, name: d.title })}
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold"
-                        title="Éditer le formulaire associé"
-                      >
-                        <FormInput className="w-3.5 h-3.5 text-blue-600 mr-1 inline" />
-                        <span>Formulaire</span>
-                      </button>
-
-                      <button
-                        onClick={() => {
-                          setNodes(prev => prev.filter(n => n.id !== node.id));
-                          setEdges(prev => prev.filter(e => e.source !== node.id && e.target !== node.id));
-                          toast.info(`Étape « ${d.title} » supprimée.`);
-                        }}
-                        className="p-1.5 rounded-lg border border-slate-200 hover:border-rose-300 hover:bg-rose-50 text-slate-400 hover:text-rose-600 cursor-pointer"
-                        title="Supprimer cette étape"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
                   </div>
-                );
-              })}
-          </div>
+
+                  {/* Hover-reveal actions */}
+                  {canEdit && <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (index === 0) return;
+                        const newNodes = [...nodes];
+                        const idx1 = nodes.findIndex(n => n.id === node.id);
+                        const prevTask = taskArray[index - 1];
+                        const idx2 = nodes.findIndex(n => n.id === prevTask.id);
+                        const tempPos = newNodes[idx1].position;
+                        newNodes[idx1].position = newNodes[idx2].position;
+                        newNodes[idx2].position = tempPos;
+                        const temp = newNodes[idx1];
+                        newNodes[idx1] = newNodes[idx2];
+                        newNodes[idx2] = temp;
+                        setNodes(newNodes);
+                        toast.success('Ordre des étapes mis à jour.');
+                      }}
+                      disabled={index === 0}
+                      className="p-1 text-[#706B62] hover:text-[#171614] disabled:opacity-20 cursor-pointer"
+                      title="Monter"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (index === taskArray.length - 1) return;
+                        const newNodes = [...nodes];
+                        const idx1 = nodes.findIndex(n => n.id === node.id);
+                        const nextTask = taskArray[index + 1];
+                        const idx2 = nodes.findIndex(n => n.id === nextTask.id);
+                        const tempPos = newNodes[idx1].position;
+                        newNodes[idx1].position = newNodes[idx2].position;
+                        newNodes[idx2].position = tempPos;
+                        const temp = newNodes[idx1];
+                        newNodes[idx1] = newNodes[idx2];
+                        newNodes[idx2] = temp;
+                        setNodes(newNodes);
+                        toast.success('Ordre des étapes mis à jour.');
+                      }}
+                      disabled={index === taskArray.length - 1}
+                      className="p-1 text-[#706B62] hover:text-[#171614] disabled:opacity-20 cursor-pointer"
+                      title="Descendre"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNodes(prev => prev.filter(n => n.id !== node.id));
+                        setEdges(prev => prev.filter(e => e.source !== node.id && e.target !== node.id));
+                        toast.info(`Étape « ${d.title} » supprimée.`);
+                      }}
+                      className="p-1 text-[#706B62] hover:text-[#A62A22] transition-colors cursor-pointer"
+                      title="Supprimer cette étape"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>}
+                </div>
+              );
+            })}
+
+          {canEdit && <button
+            type="button"
+            onClick={handleAddStepNode}
+            className="w-full px-4 py-3 flex items-center gap-2 text-xs font-medium text-[#706B62] hover:text-[#171614] hover:bg-[#ECE7DC] transition-colors cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Ajouter une étape</span>
+          </button>}
         </div>
       ) : (
-        /* Unified React Flow Canvas (Light Mode Native) */
-        <div className="relative w-full h-[540px] bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+        /* Unified React Flow Canvas */
+        <div className="relative w-full h-[580px] bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] overflow-hidden">
           {/* Discrete Mini-Toolbar in Top-Left Corner */}
-          <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 bg-white/95 backdrop-blur-xs border border-slate-200/90 rounded-xl p-1 shadow-sm">
+          {canEdit && <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-1 shadow-none">
             <button
+              type="button"
               onClick={handleAddStepNode}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg hover:bg-slate-100 text-slate-700 font-semibold text-[11px] transition-colors cursor-pointer"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium text-xs transition-colors cursor-pointer"
               title="Ajouter une tâche manuelle"
             >
-              <Plus className="w-3 h-3 text-blue-600" />
+              <Plus className="w-3 h-3 text-[#171614]" />
               <span>Étape</span>
             </button>
-            <div className="w-px h-3.5 bg-slate-200" />
+            <div className="w-px h-3.5 bg-[#DDD7CB]" />
             <button
+              type="button"
               onClick={handleAddXorGateway}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg hover:bg-slate-100 text-slate-700 font-semibold text-[11px] transition-colors cursor-pointer"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium text-xs transition-colors cursor-pointer"
               title="Ajouter une passerelle exclusive XOR"
             >
-              <Plus className="w-3 h-3 text-amber-600" />
+              <Plus className="w-3 h-3 text-[#945A14]" />
               <span>Passerelle XOR</span>
             </button>
-            <div className="w-px h-3.5 bg-slate-200" />
+            <div className="w-px h-3.5 bg-[#DDD7CB]" />
             <button
+              type="button"
               onClick={handleAddAndGateway}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg hover:bg-slate-100 text-slate-700 font-semibold text-[11px] transition-colors cursor-pointer"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium text-xs transition-colors cursor-pointer"
               title="Ajouter une passerelle parallèle AND"
             >
-              <Plus className="w-3 h-3 text-emerald-600" />
+              <Plus className="w-3 h-3 text-[#1E5A3B]" />
               <span>Parallèle AND</span>
             </button>
-          </div>
+          </div>}
 
           <ReactFlow
             nodes={nodes}
             edges={edges}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
+            onNodesChange={canEdit ? onNodesChange : undefined}
+            onEdgesChange={canEdit ? onEdgesChange : undefined}
+            nodesDraggable={canEdit}
+            nodesConnectable={canEdit}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             minZoom={0.3}
@@ -723,24 +769,15 @@ function InnerMayorWorkflowDesigner({ onLaunchSimulation }: MayorWorkflowDesigne
             proOptions={{ hideAttribution: true }}
             className="bg-transparent"
           >
-            <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="#CBD5E1" />
+            <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="#DDD7CB" />
             <Controls 
               showInteractive={false} 
-              className="!bg-white !border !border-slate-200 !shadow-sm !rounded-xl !text-slate-700 m-4" 
+              className="!bg-[#FCFBF8] !border !border-[#DDD7CB] !shadow-none !rounded-[4px] !text-[#171614] m-4" 
             />
           </ReactFlow>
         </div>
       )}
 
-      {/* JSON Schema Form Builder Modal */}
-      {formBuilderNode && (
-        <MayorFlowFormBuilderModal
-          definitionId="circuit_municipal_2026"
-          nodeId={formBuilderNode.id}
-          nodeName={formBuilderNode.name}
-          onClose={() => setFormBuilderNode(null)}
-        />
-      )}
     </div>
   );
 }

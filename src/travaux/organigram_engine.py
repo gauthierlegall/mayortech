@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import datetime
-from typing import Any, Dict, List, Optional
-from fastapi import FastAPI, Depends, Response, status
+from html import escape
+from typing import Any, Dict, Optional
+from fastapi import FastAPI, Depends, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from .domain import DomainError
+from .mandat_demo import COMMUNE, DEMO_PERSONA_POSTS, fictionalize_fixture
 from .municipal_directory import MunicipalDirectoryRepository
 
 
@@ -16,8 +18,23 @@ class OrganigramExportRequest(BaseModel):
 
 
 class MunicipalOrganigramEngine:
-    def __init__(self, directory: MunicipalDirectoryRepository):
+    def __init__(self, directory: MunicipalDirectoryRepository, *, mandat_demo: bool = False):
         self.directory = directory
+        self.mandat_demo = mandat_demo
+
+    @staticmethod
+    def _demo_profiles(by_matricule):
+        return [
+            {"id": profile_id, "name": entry["display_name"], "title": entry["poste"], "node_id": node_id}
+            for matricule, (profile_id, node_id, _) in DEMO_PERSONA_POSTS.items()
+            if (entry := by_matricule.get(matricule))
+        ]
+
+    def demo_profiles(self, tenant_id: str):
+        if not self.mandat_demo:
+            return []
+        entries = self.directory.list_entries(tenant_id, active_only=True)
+        return self._demo_profiles({item["matricule"]: item for item in entries})
 
     def get_topology(self, tenant_id: str) -> Dict[str, Any]:
         entries = self.directory.list_entries(tenant_id, active_only=True)
@@ -137,6 +154,8 @@ class MunicipalOrganigramEngine:
                 "y": 290
             })
             links.append({"source": "node-dgs", "target": comm_node_id, "type": "functional"})
+            if self.mandat_demo:
+                links.append({"source": "node-maire", "target": comm_node_id, "type": "hierarchical"})
 
             # Services under this commission
             for s_idx, s_def in enumerate(c_def["services"]):
@@ -181,7 +200,7 @@ class MunicipalOrganigramEngine:
                         })
                         links.append({"source": srv_node_id, "target": agt_node_id, "type": "subordinate"})
 
-        return {
+        topology = {
             "city": "Ville de Plougastel-Daoulas",
             "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "total_nodes": len(nodes),
@@ -190,6 +209,15 @@ class MunicipalOrganigramEngine:
             "nodes": nodes,
             "links": links
         }
+        if self.mandat_demo:
+            profiles = self._demo_profiles(by_matricule)
+            positions = {person["node_id"]: person["title"] for person in profiles}
+            for node in nodes:
+                if node["id"] in positions:
+                    node["position"] = positions[node["id"]]
+            topology.update(city=COMMUNE, fictitious=True, demo_profiles=profiles)
+            return fictionalize_fixture(topology)
+        return topology
 
     def export_organigram_svg(self, tenant_id: str) -> str:
         topo = self.get_topology(tenant_id)
@@ -198,26 +226,26 @@ class MunicipalOrganigramEngine:
 
         svg_parts = [
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="100%" height="100%" style="background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, sans-serif;">',
-            f'<defs>',
-            f'  <linearGradient id="headerGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#1e3a8a"/><stop offset="100%" stop-color="#3b82f6"/></linearGradient>',
-            f'  <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.08"/></filter>',
-            f'</defs>',
+            '<defs>',
+            '  <linearGradient id="headerGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#1e3a8a"/><stop offset="100%" stop-color="#3b82f6"/></linearGradient>',
+            '  <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.08"/></filter>',
+            '</defs>',
             # Title Cartouche
-            f'<rect x="20" y="15" width="380" height="70" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" filter="url(#shadow)"/>',
-            f'<text x="35" y="42" font-size="16" font-weight="bold" fill="#0f172a">VILLE DE PLOUGASTEL-DAOULAS</text>',
-            f'<text x="35" y="62" font-size="12" fill="#64748b">Organigramme & Matrice des Habilitations · MayorTech</text>',
-            f'<g id="links">'
+            '<rect x="20" y="15" width="380" height="70" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" filter="url(#shadow)"/>',
+            '<text x="35" y="42" font-size="16" font-weight="bold" fill="#0f172a">VILLE DE PLOUGASTEL-DAOULAS</text>',
+            '<text x="35" y="62" font-size="12" fill="#64748b">Organigramme &amp; Matrice des Habilitations · Mandat</text>',
+            '<g id="links">'
         ]
 
         # Draw links
         node_map = {n["id"]: n for n in topo["nodes"]}
-        for l in topo["links"]:
-            src = node_map.get(l["source"])
-            tgt = node_map.get(l["target"])
+        for link in topo["links"]:
+            src = node_map.get(link["source"])
+            tgt = node_map.get(link["target"])
             if src and tgt:
                 sx, sy = src["x"] + 110, src["y"] + 40
                 tx, ty = tgt["x"] + 110, tgt["y"]
-                svg_parts.append(f'<path d="M {sx} {sy} C {sx} {(sy+ty)/2}, {tx} {(sy+ty)/2}, {tx} {ty}" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="{"4 4" if l["type"] == "functional" else "none"}"/>')
+                svg_parts.append(f'<path d="M {sx} {sy} C {sx} {(sy+ty)/2}, {tx} {(sy+ty)/2}, {tx} {ty}" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="{"4 4" if link["type"] == "functional" else "none"}"/>')
         svg_parts.append('</g>')
 
         # Draw nodes
@@ -226,12 +254,12 @@ class MunicipalOrganigramEngine:
             x, y = n["x"], n["y"]
             w, h = 220, 65
             svg_parts.append(f'<g transform="translate({x}, {y})" filter="url(#shadow)">')
-            svg_parts.append(f'  <rect width="{w}" height="{h}" rx="6" fill="#ffffff" stroke="{n["color"]}" stroke-width="2"/>')
-            svg_parts.append(f'  <rect x="0" y="0" width="6" height="{h}" rx="2" fill="{n["color"]}"/>')
-            svg_parts.append(f'  <text x="14" y="20" font-size="11" font-weight="bold" fill="#1e293b">{n["title"][:32]}</text>')
-            svg_parts.append(f'  <text x="14" y="38" font-size="12" font-weight="600" fill="#0f172a">{n["holder"]}</text>')
-            svg_parts.append(f'  <text x="14" y="54" font-size="10" fill="#64748b">{n["matricule"]} · Niv. {n["niveau"]}</text>')
-            svg_parts.append(f'</g>')
+            svg_parts.append(f'  <rect width="{w}" height="{h}" rx="6" fill="#ffffff" stroke="{escape(str(n["color"]), quote=True)}" stroke-width="2"/>')
+            svg_parts.append(f'  <rect x="0" y="0" width="6" height="{h}" rx="2" fill="{escape(str(n["color"]), quote=True)}"/>')
+            svg_parts.append(f'  <text x="14" y="20" font-size="11" font-weight="bold" fill="#1e293b">{escape(str(n["title"][:32]), quote=True)}</text>')
+            svg_parts.append(f'  <text x="14" y="38" font-size="12" font-weight="600" fill="#0f172a">{escape(str(n["holder"]), quote=True)}</text>')
+            svg_parts.append(f'  <text x="14" y="54" font-size="10" fill="#64748b">{escape(str(n["matricule"]), quote=True)} · Niv. {escape(str(n["niveau"]), quote=True)}</text>')
+            svg_parts.append('</g>')
         svg_parts.append('</g>')
         svg_parts.append('</svg>')
         return "\n".join(svg_parts)

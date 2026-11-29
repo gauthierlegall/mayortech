@@ -20,6 +20,7 @@ from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from .domain import DomainError, utc_now
+from .project_access import access_scope
 from .repository import Repository
 
 ENFANCE_SOCIALE_SCHEMA = """
@@ -735,12 +736,24 @@ def setup_enfance_sociale_routes(
     require_project_write,
     require_project_read,
 ):
+    def _check_social_access(current, write: bool = False):
+        scope = access_scope(repo, current)
+        caps = scope.commission_capabilities("commission-2")
+        if write:
+            if not caps.get("can_edit"):
+                raise DomainError("forbidden", "Accès en modification réservé à la Commission 2 (Enfance & CCAS).")
+        else:
+            if not caps.get("can_read"):
+                raise DomainError("forbidden", "Accès réservé à la Commission 2 (Enfance & CCAS).")
+
     @app.get("/api/v1/social/campaigns")
     def list_social_campaigns_route(campaign_type: Optional[str] = None, current=Depends(actor_dep)):
+        _check_social_access(current, write=False)
         return {"items": es_repo.list_campaigns(settings.tenant_id, campaign_type=campaign_type)}
 
     @app.post("/api/v1/social/campaigns")
     def create_social_campaign_route(body: SocialCampaignCreate, current=Depends(actor_dep)):
+        _check_social_access(current, write=True)
         return es_repo.create_campaign(
             settings.tenant_id,
             campaign_type=body.campaign_type,
@@ -753,6 +766,7 @@ def setup_enfance_sociale_routes(
 
     @app.get("/api/v1/social/campaigns/{campaign_id}")
     def get_social_campaign_route(campaign_id: str, current=Depends(actor_dep)):
+        _check_social_access(current, write=False)
         campaign = es_repo.get_campaign(settings.tenant_id, campaign_id)
         if not campaign:
             raise HTTPException(status_code=404, detail="Campagne introuvable")
@@ -760,6 +774,7 @@ def setup_enfance_sociale_routes(
 
     @app.post("/api/v1/social/campaigns/{campaign_id}/renew")
     def renew_social_campaign_route(campaign_id: str, body: CampaignRenewalRequest, current=Depends(actor_dep)):
+        _check_social_access(current, write=True)
         return es_repo.renew_campaign_for_year(
             settings.tenant_id,
             source_campaign_id=campaign_id,
@@ -771,10 +786,29 @@ def setup_enfance_sociale_routes(
 
     @app.get("/api/v1/social/campaigns/{campaign_id}/dossiers")
     def list_campaign_dossiers_route(campaign_id: str, current=Depends(actor_dep)):
-        return {"items": es_repo.list_campaign_dossiers(settings.tenant_id, campaign_id)}
+        _check_social_access(current, write=False)
+        items = es_repo.list_campaign_dossiers(settings.tenant_id, campaign_id)
+        if hasattr(app.state, "audit_chain"):
+            import hashlib
+            actor_id = current.get("actor_id") or current.get("sub") or "unknown"
+            actor_name = current.get("display_name") or current.get("email") or "Agent CCAS"
+            app.state.audit_chain.append_entry(
+                tenant_id=settings.tenant_id,
+                actor_id=actor_id,
+                actor_name=actor_name,
+                actor_role=current.get("role") or "agent",
+                action="rgpd_consultation_dossiers_familles",
+                document_ref=f"CAMPAIGN-{campaign_id}",
+                document_sha256=hashlib.sha256(f"CAMPAIGN-{campaign_id}".encode("utf-8")).hexdigest(),
+                details={"campaign_id": campaign_id, "category": "RGPD Art. 9 Données Familles CCAS", "count": len(items)},
+            )
+        return {"items": items}
 
     @app.post("/api/v1/social/campaigns/{campaign_id}/dossiers")
     def create_campaign_dossier_route(campaign_id: str, body: CampaignDossierCreate, current=Depends(actor_dep)):
+        _check_social_access(current, write=True)
+        if body.project_id:
+            require_project_write(body.project_id, current)
         return es_repo.create_campaign_dossier(
             settings.tenant_id,
             campaign_id=campaign_id,
@@ -789,6 +823,7 @@ def setup_enfance_sociale_routes(
 
     @app.get("/api/v1/social/quotient-calculator")
     def calculate_quotient_route(quotient_familial: int = 0, current=Depends(actor_dep)):
+        _check_social_access(current, write=False)
         return calculate_canteen_bracket(quotient_familial)
 
     @app.get("/api/v1/projects/{project_id}/social-aid")
@@ -827,11 +862,13 @@ def setup_enfance_sociale_routes(
 
     @app.get("/api/v1/social/reminders")
     def list_social_reminders_route(campaign_id: Optional[str] = None, include_dismissed: bool = False, current=Depends(actor_dep)):
+        _check_social_access(current, write=False)
         items = es_repo.list_reminders(settings.tenant_id, campaign_id=campaign_id, include_dismissed=include_dismissed)
         return {"items": items, "total": len(items)}
 
     @app.post("/api/v1/social/reminders")
     def create_social_reminder_route(body: RecurringReminderCreate, current=Depends(actor_dep)):
+        _check_social_access(current, write=True)
         return es_repo.create_reminder(
             settings.tenant_id,
             title=body.title,
@@ -842,6 +879,7 @@ def setup_enfance_sociale_routes(
 
     @app.post("/api/v1/social/reminders/{reminder_id}/dismiss")
     def dismiss_social_reminder_route(reminder_id: str, current=Depends(actor_dep)):
+        _check_social_access(current, write=True)
         success = es_repo.dismiss_reminder(settings.tenant_id, reminder_id)
         if not success:
             raise HTTPException(status_code=404, detail="Rappel introuvable")

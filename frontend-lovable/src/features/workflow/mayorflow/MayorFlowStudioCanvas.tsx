@@ -141,7 +141,7 @@ export function MayorFlowStudioCanvas({ onLaunchSimulation }: { onLaunchSimulati
   const handleExportBpmnXml = () => {
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Definitions_1" targetNamespace="http://mayortech.fr/bpmn">
-  <bpmn:process id="Process_Plougastel" isExecutable="true">
+  <bpmn:process id="Process_Keravel-sur-Rive" isExecutable="true">
 ${nodes.map((n) => `    <bpmn:${n.type} id="${n.id}" name="${n.name}" />`).join('\n')}
 ${edges.map((e) => `    <bpmn:sequenceFlow id="${e.id}" sourceRef="${e.sourceRef}" targetRef="${e.targetRef}" />`).join('\n')}
   </bpmn:process>
@@ -151,54 +151,54 @@ ${edges.map((e) => `    <bpmn:sequenceFlow id="${e.id}" sourceRef="${e.sourceRef
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `workflow-plougastel-${Date.now()}.bpmn`;
+    a.download = `workflow-keravel-sur-rive-${Date.now()}.bpmn`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success('Fichier standard ISO/IEC 19510 BPMN 2.0 téléchargé avec succès !');
+    toast.success('Le fichier du circuit a été téléchargé.');
   };
 
   return (
     <div className="space-y-4 font-sans select-none" onMouseMove={handleMouseMove} onMouseUp={handleMouseUp}>
       {/* Top Controls Bar */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-3 flex flex-wrap items-center justify-between gap-3">
         {/* Palette Buttons */}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1">
+          <span className="text-[11px] font-mono text-[#706B62] uppercase tracking-wider mr-1">
             Palette :
           </span>
           <button
             onClick={() => addElement('startEvent')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold transition"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] bg-[#1E5A3B]/10 border border-[#1E5A3B]/30 text-[#1E5A3B] hover:bg-[#1E5A3B]/20 text-xs font-medium transition cursor-pointer"
           >
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+            <span className="w-2 h-2 rounded-full bg-[#1E5A3B]" />
             <span>Début</span>
           </button>
           <button
             onClick={() => addElement('userTask')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 text-xs font-semibold transition"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] bg-[#16379E]/10 border border-[#16379E]/30 text-[#16379E] hover:bg-[#16379E]/20 text-xs font-medium transition cursor-pointer"
           >
-            <span className="w-2.5 h-2.5 rounded bg-blue-500" />
+            <span className="w-2 h-2 rounded-[2px] bg-[#16379E]" />
             <span>Tâche Agent</span>
           </button>
           <button
             onClick={() => addElement('serviceTask')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-50 border border-purple-200 text-purple-700 hover:bg-purple-100 text-xs font-semibold transition"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] bg-[#ECE7DC] border border-[#DDD7CB] text-[#171614] hover:bg-[#DDD7CB] text-xs font-medium transition cursor-pointer"
           >
-            <span className="w-2.5 h-2.5 rounded bg-purple-500" />
+            <span className="w-2 h-2 rounded-[2px] bg-[#171614]" />
             <span>Service SHA-256</span>
           </button>
           <button
             onClick={() => addElement('exclusiveGateway')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 hover:bg-amber-100 text-xs font-semibold transition"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] bg-[#945A14]/10 border border-[#945A14]/30 text-[#945A14] hover:bg-[#945A14]/20 text-xs font-medium transition cursor-pointer"
           >
-            <span className="w-2.5 h-2.5 rotate-45 bg-amber-500" />
+            <span className="w-2 h-2 rotate-45 bg-[#945A14]" />
             <span>XOR Décision</span>
           </button>
           <button
             onClick={() => addElement('endEvent')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 text-xs font-semibold transition"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] bg-[#A62A22]/10 border border-[#A62A22]/30 text-[#A62A22] hover:bg-[#A62A22]/20 text-xs font-medium transition cursor-pointer"
           >
-            <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+            <span className="w-2 h-2 rounded-full bg-[#A62A22]" />
             <span>Fin</span>
           </button>
         </div>
@@ -208,10 +208,10 @@ ${edges.map((e) => `    <bpmn:sequenceFlow id="${e.id}" sourceRef="${e.sourceRef
           <button
             onClick={() => setConnectingFrom(selectedNode?.id || null)}
             disabled={!selectedNode}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border text-xs font-medium transition cursor-pointer ${
               connectingFrom
-                ? 'bg-blue-50 text-blue-700 border-blue-400 '
-                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40'
+                ? 'bg-[#16379E]/10 text-[#16379E] border-[#16379E]'
+                : 'bg-[#FCFBF8] border-[#DDD7CB] text-[#171614] hover:bg-[#ECE7DC] disabled:opacity-40'
             }`}
           >
             <Plus size={13} />
@@ -220,7 +220,7 @@ ${edges.map((e) => `    <bpmn:sequenceFlow id="${e.id}" sourceRef="${e.sourceRef
 
           <button
             onClick={handleExportBpmnXml}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100 text-xs font-semibold transition"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#FCFBF8] border border-[#DDD7CB] text-[#171614] hover:bg-[#ECE7DC] text-xs font-medium transition cursor-pointer"
           >
             <Download size={13} />
             <span>Export BPMN 2.0 (XML)</span>
@@ -229,7 +229,7 @@ ${edges.map((e) => `    <bpmn:sequenceFlow id="${e.id}" sourceRef="${e.sourceRef
           {onLaunchSimulation && (
             <button
               onClick={() => onLaunchSimulation({ nodes, edges })}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition active:scale-95"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#171614] hover:bg-[#2C2A26] text-[#FCFBF8] font-medium text-xs transition cursor-pointer"
             >
               <Play size={13} />
               <span>Simuler PixelFlow</span>
@@ -241,15 +241,15 @@ ${edges.map((e) => `    <bpmn:sequenceFlow id="${e.id}" sourceRef="${e.sourceRef
       {/* Main Studio Viewport */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* SVG Canvas */}
-        <div className="lg:col-span-9 bg-slate-50 border border-slate-200 rounded-2xl relative min-h-[500px] overflow-hidden shadow-xs">
+        <div className="lg:col-span-9 bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] relative min-h-[500px] overflow-hidden shadow-xs">
           {/* Subtle dots grid */}
-          <div className="absolute inset-0 bg-[radial-gradient(#cbd5e1_1.2px,transparent_1.2px)] [background-size:20px_20px] pointer-events-none" />
+          <div className="absolute inset-0 bg-[radial-gradient(#DDD7CB_1.2px,transparent_1.2px)] [background-size:20px_20px] pointer-events-none" />
 
           {/* SVG Modeler */}
           <svg className="w-full h-[520px] cursor-grab active:cursor-grabbing">
             <defs>
               <marker id="arrow-studio" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-                <polygon points="0 0, 8 3, 0 6" fill="#64748b" />
+                <polygon points="0 0, 8 3, 0 6" fill="#706B62" />
               </marker>
             </defs>
 
@@ -383,16 +383,16 @@ ${edges.map((e) => `    <bpmn:sequenceFlow id="${e.id}" sourceRef="${e.sourceRef
         </div>
 
         {/* Right Property Inspector Panel */}
-        <div className="lg:col-span-3 bg-white border border-slate-200/90 rounded-2xl p-4 space-y-4 text-xs text-slate-700 shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-            <div className="flex items-center gap-1.5 font-bold text-slate-900">
-              <Settings2 size={15} className="text-blue-600" />
-              <span>Propriétés du Nœud</span>
+        <div className="lg:col-span-3 bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4 space-y-4 text-xs text-[#171614]">
+          <div className="flex items-center justify-between border-b border-[#DDD7CB] pb-2">
+            <div className="flex items-center gap-1.5 font-medium text-[#171614]">
+              <Settings2 size={15} className="text-[#171614]" />
+              <span className="font-serif text-sm">Propriétés du Nœud</span>
             </div>
             {selectedNode && (
               <button
                 onClick={removeSelectedNode}
-                className="p-1 text-slate-400 hover:text-rose-600 rounded transition"
+                className="p-1 text-[#706B62] hover:text-[#A62A22] rounded-[2px] transition cursor-pointer"
                 title="Supprimer ce nœud"
               >
                 <Trash2 size={14} />
@@ -403,7 +403,7 @@ ${edges.map((e) => `    <bpmn:sequenceFlow id="${e.id}" sourceRef="${e.sourceRef
           {selectedNode ? (
             <div className="space-y-3">
               <div className="space-y-1">
-                <label htmlFor="studio-node-name" className="text-[10px] text-slate-500 uppercase tracking-wider block">Nom du nœud</label>
+                <label htmlFor="studio-node-name" className="text-[10px] text-[#706B62] uppercase tracking-wider block font-mono">Nom du nœud</label>
                 <input
                   id="studio-node-name"
                   type="text"
@@ -413,14 +413,14 @@ ${edges.map((e) => `    <bpmn:sequenceFlow id="${e.id}" sourceRef="${e.sourceRef
                     setSelectedNode(updated);
                     setNodes(nodes.map((n) => (n.id === updated.id ? updated : n)));
                   }}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="w-full bg-[#FFFFFF] border border-[#DDD7CB] rounded-[2px] px-2.5 py-1 text-[#171614] text-xs focus:outline-none focus:border-[#171614]"
                 />
               </div>
 
               {selectedNode.type === 'userTask' && (
                 <>
                   <div className="space-y-1">
-                    <label htmlFor="studio-node-role" className="text-[10px] text-slate-500 uppercase tracking-wider block">Rôle assigné</label>
+                    <label htmlFor="studio-node-role" className="text-[10px] text-[#706B62] uppercase tracking-wider block font-mono">Rôle assigné</label>
                     <input
                       id="studio-node-role"
                       type="text"
@@ -430,12 +430,12 @@ ${edges.map((e) => `    <bpmn:sequenceFlow id="${e.id}" sourceRef="${e.sourceRef
                         setSelectedNode(updated);
                         setNodes(nodes.map((n) => (n.id === updated.id ? updated : n)));
                       }}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      className="w-full bg-[#FFFFFF] border border-[#DDD7CB] rounded-[2px] px-2.5 py-1 text-[#171614] text-xs focus:outline-none focus:border-[#171614]"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label htmlFor="studio-node-sla" className="text-[10px] text-slate-500 uppercase tracking-wider block">Délai SLA (heures)</label>
+                    <label htmlFor="studio-node-sla" className="text-[10px] text-[#706B62] uppercase tracking-wider block font-mono">Délai SLA (heures)</label>
                     <input
                       id="studio-node-sla"
                       type="number"
@@ -445,13 +445,13 @@ ${edges.map((e) => `    <bpmn:sequenceFlow id="${e.id}" sourceRef="${e.sourceRef
                         setSelectedNode(updated);
                         setNodes(nodes.map((n) => (n.id === updated.id ? updated : n)));
                       }}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      className="w-full bg-[#FFFFFF] border border-[#DDD7CB] rounded-[2px] px-2.5 py-1 text-[#171614] text-xs focus:outline-none focus:border-[#171614]"
                     />
                   </div>
 
                   <button
                     onClick={() => setFormBuilderNode(selectedNode)}
-                    className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 transition font-semibold text-xs mt-2"
+                    className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-[4px] bg-[#FCFBF8] border border-[#DDD7CB] text-[#171614] hover:bg-[#ECE7DC] transition font-medium text-xs mt-2 cursor-pointer"
                   >
                     <FormInput size={14} />
                     <span>Éditer Formulaire JSON</span>

@@ -1,6 +1,6 @@
-const generic={title:'Dossiers',views:['projects'],defaultView:'projects',properties:'Demande, suivi, budget et observations du service.',propertyOrder:[]};
+const generic={title:'Opérations communales',views:['projects'],defaultView:'projects',properties:'Demande, suivi, budget et observations du service.',propertyOrder:[]};
 const profiles={
-  'commission-1':{title:'Commission Finances',views:['arbitration','projects','sessions'],defaultView:'arbitration',properties:'Coûts estimés et réels, dates de suivi et responsable.',propertyOrder:['name','status','estimated_cost','actual_cost','priority','deadline','service_owner']},
+  'commission-1':{title:'Finances & Marchés',views:['arbitration','projects','sessions'],defaultView:'arbitration',properties:'Coûts estimés et réels, dates de suivi et responsable.',propertyOrder:['name','status','estimated_cost','actual_cost','priority','deadline','service_owner']},
   'commission-2':{title:'Commission Enfance, Jeunesse & Solidarités',views:['campaigns','projects','actions','sessions'],defaultView:'campaigns',properties:'Responsables, échéances et demandes.',propertyOrder:['name','status','priority','service_owner','deadline','requester','request_date']},
   'commission-3':{title:'Commission Urbanisme, Travaux & Ports',views:['projects','map','sessions'],defaultView:'projects',properties:'Lieu, entreprise et échéances du dossier.',propertyOrder:['name','status','location','contractor','deadline','service_owner','priority']},
   'commission-4':{title:'Commission Culture',views:['agenda','projects','sessions'],defaultView:'agenda',properties:'Dates, lieu et responsable de la coordination.',propertyOrder:['name','status','deadline','location','service_owner','requester','category']},

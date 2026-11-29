@@ -5,11 +5,8 @@ from fastapi.testclient import TestClient
 
 from travaux.api import create_app
 from travaux.config import Settings
-from travaux.workflow_engine import BpmnXmlBuilder, WorkflowEngineRepository
+from travaux.workflow_engine import WorkflowEngineRepository
 from travaux.workflow_graph_validator import WorkflowGraphValidator
-from travaux.workflow_prompt import PromptToBpmnEngine
-from travaux.workflow_templates import MUNICIPAL_TEMPLATES
-from travaux.workflow_token_machine import TokenEngine
 
 
 @pytest.fixture
@@ -140,8 +137,9 @@ def test_workflow_linear_and_service_execution(client):
 
     # Verify service tasks executed automatically
     vars_final = final_instance["variables"]
-    assert vars_final.get("decision_pdf_generated") is True
-    assert vars_final.get("decision_pdf_reference") == "DEC-PC-2026-042-2026"
+    assert vars_final.get("service_task_status") == "unavailable"
+    assert "decision_pdf_generated" not in vars_final
+    assert "decision_pdf_reference" not in vars_final
     assert "integrity_seal_sha256" in vars_final
 
     # Verify immutable cryptographic audit log

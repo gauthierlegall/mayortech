@@ -6,7 +6,7 @@ export function nativePageMayHaveActions(page){
   const state=atob(page.state_base64);
   // V1 writes the block flavour strings literally. Unknown structure stays readable.
   if(!state.includes('affine:page')||!state.includes('affine:note'))return true;
-  return state.includes('affine:database')||state.includes('actionDatabaseId');
+  return state.includes('affine:database')||state.includes('actionDatabaseId')||state.includes('travaux:action-bindings');
  }catch{return true;}
 }
 export function nativeReadPlan(projectIds,rawPages,confirmedProjectIds=[],canWrite=false){

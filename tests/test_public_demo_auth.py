@@ -41,7 +41,11 @@ def test_public_demo_on_https_opens_without_password_authentication_cookie_or_lo
         assert len(client.get("/api/v1/projects").json()) == 6
         assert set(client.cookies) == {"travaux_chat_session"}
         access = client.get("/api/v1/bootstrap").json()["access"]
-        assert access == {"auth_required": False, "shared_demo": True, "mail_import": False, "signature_workflow": False}
+        assert access == {
+            "auth_required": False, "shared_demo": True, "mail_import": False, "signature_workflow": False,
+            "mayorflow_available": True, "mayorflow_execution": False, "sovereign_export": False,
+            "workbook_import": False,
+        }
         assert client.post("/api/v1/session", headers=HEADERS).json()["authenticated"]
         assert set(client.cookies) == {"travaux_chat_session"}
         assert client.delete("/api/v1/session", headers=HEADERS).json()["authenticated"]

@@ -282,7 +282,7 @@ export async function mount(container: HTMLElement, options: {
     visit(store.root);
     const databases = getDatabases();
     const selected = databases.find(database => database.id === activeDatabaseId) ?? databases[0];
-    return freezeSnapshot({pageId: options.pageId, presentation, structureOpen, managedActionDatabaseId: workspaceSettings.get('actionDatabaseId') ?? null, blocks, blockCount: blocks.length, databases,
+    return freezeSnapshot({pageId: options.pageId, presentation, structureOpen, managedActionDatabaseId: workspaceSettings.get('actionDatabaseId') ?? null, boundActionKeys: [...actionBindings.keys()], blocks, blockCount: blocks.length, databases,
       activeDatabaseId: selected?.id ?? null, activeView: selected?.activeView ?? null});
   };
   function markEmptyCardCells() {

@@ -1,11 +1,11 @@
-/* Cartographie & GeoMap UI styles (Lot 3 MayorTech Plougastel-Daoulas) */
+/* Styles de la carte des dossiers */
 .geomap-container {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  background: #FCFBF8;
+  border: 1px solid #DDD7CB;
+  border-radius: 4px;
   padding: 16px;
   position: relative;
   overflow: hidden;
@@ -20,8 +20,10 @@
 }
 
 .geomap-title-group h3 {
+  font-family: 'Source Serif 4', Georgia, serif;
   font-size: 18px;
-  font-weight: 700;
+  font-weight: 400;
+  color: #171614;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -29,8 +31,8 @@
 }
 
 .geomap-title-group p {
-  font-size: 13px;
-  color: var(--muted-foreground);
+  font-size: 12px;
+  color: #706B62;
   margin: 2px 0 0;
 }
 
@@ -43,43 +45,44 @@
 
 .geomap-filters {
   display: flex;
-  gap: 6px;
-  background: var(--muted);
+  gap: 4px;
+  background: #ECE7DC;
   padding: 3px;
-  border-radius: 8px;
+  border-radius: 4px;
+  border: 1px solid #DDD7CB;
 }
 
 .geomap-filter-btn {
   font-size: 12px;
   font-weight: 500;
   padding: 4px 10px;
-  border-radius: 6px;
+  border-radius: 2px;
   border: none;
   background: transparent;
-  color: var(--muted-foreground);
+  color: #706B62;
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
 .geomap-filter-btn:hover {
-  color: var(--foreground);
+  color: #171614;
 }
 
 .geomap-filter-btn.active {
-  background: var(--background);
-  color: var(--foreground);
+  background: #FCFBF8;
+  color: #171614;
   font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 1px 2px rgba(23, 22, 20, 0.05);
 }
 
 .geomap-viewport-wrapper {
   position: relative;
   width: 100%;
-  border-radius: 8px;
+  border-radius: 4px;
   overflow: hidden;
-  border: 1px solid rgba(56, 189, 248, 0.2);
-  background: #0b1526;
-  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.3);
+  border: 1px solid #DDD7CB;
+  background: #E6EEF5;
+  box-shadow: none;
 }
 
 .geomap-svg {
@@ -94,14 +97,14 @@
   position: absolute;
   top: 12px;
   right: 12px;
-  background: rgba(15, 23, 42, 0.85);
+  background: rgba(252, 251, 248, 0.94);
   backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
+  border: 1px solid #DDD7CB;
+  border-radius: 2px;
   padding: 6px 10px;
   font-size: 11px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: #94a3b8;
+  color: #706B62;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -110,23 +113,23 @@
 }
 
 .geomap-hud strong {
-  color: #38bdf8;
+  color: #16379E;
 }
 
 .geomap-legend {
   position: absolute;
   bottom: 12px;
   left: 12px;
-  background: rgba(15, 23, 42, 0.85);
+  background: rgba(252, 251, 248, 0.94);
   backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
+  border: 1px solid #DDD7CB;
+  border-radius: 4px;
   padding: 8px 12px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   font-size: 11px;
-  color: #cbd5e1;
+  color: #171614;
   z-index: 10;
 }
 
@@ -140,22 +143,22 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  border: 1.5px solid white;
+  border: 1.5px solid #DDD7CB;
 }
 
 .geomap-legend-dot.port {
-  background: #0284c7;
-  box-shadow: 0 0 6px rgba(2, 132, 199, 0.8);
+  background: #16379E;
+  box-shadow: none;
 }
 
 .geomap-legend-dot.parcelle {
-  background: #059669;
-  box-shadow: 0 0 6px rgba(5, 150, 105, 0.8);
+  background: #1E5A3B;
+  box-shadow: none;
 }
 
 .geomap-legend-dot.chantier {
-  background: #d97706;
-  box-shadow: 0 0 6px rgba(217, 119, 6, 0.8);
+  background: #945A14;
+  box-shadow: none;
 }
 
 /* Feature Pin in SVG */
@@ -193,13 +196,12 @@
   left: 12px;
   max-width: 320px;
   width: calc(100% - 24px);
-  background: rgba(15, 23, 42, 0.95);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(56, 189, 248, 0.3);
-  border-radius: 10px;
+  background: #FCFBF8;
+  border: 1px solid #DDD7CB;
+  border-radius: 4px;
   padding: 14px;
-  color: #f8fafc;
-  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 0 15px rgba(56, 189, 248, 0.2);
+  color: #171614;
+  box-shadow: 0 4px 16px rgba(23, 22, 20, 0.08);
   z-index: 20;
   display: flex;
   flex-direction: column;
@@ -226,27 +228,28 @@
 }
 
 .geomap-drawer-title {
+  font-family: 'Source Serif 4', Georgia, serif;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 500;
   margin: 0;
-  color: #ffffff;
+  color: #171614;
 }
 
 .geomap-drawer-close {
   background: transparent;
   border: none;
-  color: #94a3b8;
+  color: #706B62;
   cursor: pointer;
   padding: 2px;
-  border-radius: 4px;
+  border-radius: 2px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .geomap-drawer-close:hover {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.1);
+  color: #171614;
+  background: #ECE7DC;
 }
 
 .geomap-drawer-badge {
@@ -256,32 +259,32 @@
   font-size: 11px;
   font-weight: 600;
   padding: 2px 8px;
-  border-radius: 9999px;
+  border-radius: 2px;
   align-self: flex-start;
 }
 
 .geomap-drawer-badge.port {
-  background: rgba(2, 132, 199, 0.2);
-  color: #38bdf8;
-  border: 1px solid rgba(56, 189, 248, 0.3);
+  background: #ECE7DC;
+  color: #16379E;
+  border: 1px solid #DDD7CB;
 }
 
 .geomap-drawer-badge.parcelle {
-  background: rgba(5, 150, 105, 0.2);
-  color: #34d399;
-  border: 1px solid rgba(52, 211, 153, 0.3);
+  background: #ECE7DC;
+  color: #1E5A3B;
+  border: 1px solid #DDD7CB;
 }
 
 .geomap-drawer-badge.chantier {
-  background: rgba(217, 119, 6, 0.2);
-  color: #fbbf24;
-  border: 1px solid rgba(251, 191, 36, 0.3);
+  background: #ECE7DC;
+  color: #945A14;
+  border: 1px solid #DDD7CB;
 }
 
 .geomap-drawer-coords {
   font-size: 11px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: #94a3b8;
+  color: #706B62;
 }
 
 .geomap-drawer-actions {
@@ -302,16 +305,16 @@
   justify-content: space-between;
   align-items: center;
   padding: 12px 14px;
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  background: #FCFBF8;
+  border: 1px solid #DDD7CB;
+  border-radius: 4px;
   gap: 12px;
   transition: all 0.15s ease;
 }
 
 .geomap-list-item:hover {
-  border-color: #0284c7;
-  background: var(--muted);
+  border-color: #16379E;
+  background: #ECE7DC;
 }
 
 .geomap-list-info {
@@ -330,11 +333,12 @@
 .geomap-list-title {
   font-weight: 600;
   font-size: 14px;
+  color: #171614;
 }
 
 .geomap-list-meta {
   font-size: 12px;
-  color: var(--muted-foreground);
+  color: #706B62;
 }
 
 @media (max-width: 640px) {

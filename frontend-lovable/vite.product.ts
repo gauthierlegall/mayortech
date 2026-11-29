@@ -11,5 +11,5 @@ export default defineConfig({
   '/native':backend,'/health':backend,
   '/web/product/native':{target:backend,rewrite:path=>path.replace('/web/product','')},
  }},
- build:{outDir:'dist',emptyOutDir:true,sourcemap:false,rollupOptions:{input:{app:fileURLToPath(new URL('./index.html',import.meta.url)),connexion:fileURLToPath(new URL('./connexion.html',import.meta.url)),inscription:fileURLToPath(new URL('./inscription.html',import.meta.url)),recovery:fileURLToPath(new URL('./mot-de-passe-oublie.html',import.meta.url)),legal:fileURLToPath(new URL('./mentions-legales.html',import.meta.url)),privacy:fileURLToPath(new URL('./confidentialite.html',import.meta.url))}}},
+ build:{outDir:'dist',emptyOutDir:true,sourcemap:false,rollupOptions:{input:{app:fileURLToPath(new URL('./index.html',import.meta.url)),presentation:fileURLToPath(new URL('./presentation.html',import.meta.url)),connexion:fileURLToPath(new URL('./connexion.html',import.meta.url)),inscription:fileURLToPath(new URL('./inscription.html',import.meta.url)),recovery:fileURLToPath(new URL('./mot-de-passe-oublie.html',import.meta.url)),legal:fileURLToPath(new URL('./mentions-legales.html',import.meta.url)),privacy:fileURLToPath(new URL('./confidentialite.html',import.meta.url))}}},
 });

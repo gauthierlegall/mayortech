@@ -70,7 +70,7 @@ class Settings:
                 raise ValueError("TRAVAUX_PUBLIC_ORIGIN HTTPS obligatoire hors démo locale")
             if origin.hostname not in self.allowed_hosts or any("*" in h for h in self.allowed_hosts):
                 raise ValueError("Hôte public explicite attendu dans TRAVAUX_ALLOWED_HOSTS")
-        if self.llm not in {"demo", "mistral"}:
+        if self.llm not in {"demo", "mistral", "off"}:
             raise ValueError("Fournisseur LLM inconnu")
         if self.mode == "pilot" and self.llm == "demo":
             raise ValueError("Le moteur fictif est réservé à la démonstration")
@@ -95,7 +95,7 @@ class Settings:
             db_path=Path(os.getenv("TRAVAUX_DB", "data/public-demo.sqlite3" if mode == "public_demo" else "data/travaux.sqlite3")),
             tenant_id=os.getenv("TRAVAUX_TENANT", "demo-plougastel"),
             password_hash=os.getenv("TRAVAUX_PASSWORD_HASH", ""),
-            llm=os.getenv("TRAVAUX_LLM", "demo"),
+            llm=os.getenv("TRAVAUX_LLM", "off" if mode == "pilot" else "demo"),
             mistral_url=os.getenv("TRAVAUX_MISTRAL_URL", ""),
             mistral_model=os.getenv("TRAVAUX_MISTRAL_MODEL", ""),
             mistral_key=os.getenv("TRAVAUX_MISTRAL_KEY", ""),

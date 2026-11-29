@@ -54,6 +54,31 @@ test('a late catalog cannot publish empty projections into a different account',
  await assert.rejects(operation,/accès actif/);assert.equal(native.cachedNativeNotes('qa').status,'loading');
 });
 
+test('a reader sees confirmed actions without creating a BlockSuite page',async()=>{
+ native.scopeNativeActions('qa-reader',['project']);
+ const stored={id:'action-1',status:'accepted',source_id:'courriel-1',value:{title:'Préparer la visite',start_date:'2027-03-01',deadline:'2027-03-03'}};
+ const api={pages:async()=>[],project:async()=>({id:'project',actions:[stored,{...stored,id:'unapproved',status:'pending'}]}),nativePage:async()=>{throw Error('must not create');}};
+ const actions=await native.loadNativeActions(api,['project'],false);
+ assert.equal(actions.length,1);assert.equal(actions[0].id,'confirmed:action-1');
+ assert.equal(actions[0].title,'Préparer la visite');assert.equal(actions[0].due,'2027-03-03');assert.equal(actions[0].source,'courriel-1');
+ assert.equal(actions[0].start,'2027-03-01');
+});
+
+test('a removed or already imported action is not repeated in the fallback projection',()=>{
+ const stored={id:'action-1',status:'accepted',value:'Préparer la visite'};
+ assert.deepEqual(native.confirmedActionProjection([stored],'project',['action-1']),[]);
+ assert.equal(native.confirmedActionProjection([stored],'project',[]).length,1);
+});
+
+test('invalid or inverted confirmed periods keep only the known deadline',()=>{
+ for(const start_date of ['2027-02-29','2027-03-04']){
+  const value={title:'Visite de contrôle',start_date,due_date:'2027-03-03'};
+  const [result]=native.confirmedActionProjection([{id:'action-1',status:'accepted',value}],'project',[]);
+  assert.equal(result.start,undefined);
+  assert.equal(result.due,'2027-03-03');
+ }
+});
+
 test('the real pages client uses the existing scoped GET without body or mutation',async()=>{
  const original=globalThis.fetch;let captured;
  globalThis.fetch=async(url,options)=>{captured={url,options};return new Response('[]',{headers:{'content-type':'application/json'}});};

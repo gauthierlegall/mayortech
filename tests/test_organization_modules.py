@@ -1,10 +1,7 @@
-import pytest
 from pathlib import Path
 from travaux.organization_modules import (
     OrganizationModulesRepository,
     OrganizationCreateInput,
-    MODULES_CATALOG,
-    CORE_LOCKED_KEYS,
     PRESETS,
 )
 

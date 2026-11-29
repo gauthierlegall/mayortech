@@ -56,12 +56,6 @@ class PromptToBpmnEngine:
         step_idx = 1
         last_node_id = "start"
 
-        # Check if there is a conditional branching mentioned
-        has_condition = any(
-            re.search(r"(?:si|quand|dès lors que|condition)\s+([^,]+)", s, re.IGNORECASE)
-            for s in sentences
-        )
-
         for sent in sentences:
             if not sent or len(sent) < 5:
                 continue
@@ -74,7 +68,7 @@ class PromptToBpmnEngine:
                 nodes.append({
                     "id": gate_id,
                     "type": "exclusiveGateway",
-                    "name": f"Validation conditionnelle",
+                    "name": "Validation conditionnelle",
                 })
                 edges.append({
                     "id": f"flow_{last_node_id}_{gate_id}",
@@ -234,8 +228,6 @@ class PromptToBpmnEngine:
             layers[r].append(nid)
 
         # Coordinate calculation
-        node_width = 160
-        node_height = 80
         x_spacing = 240
         y_spacing = 130
         x_start = 80
@@ -361,6 +353,8 @@ class PromptToBpmnEngine:
             return "culture"
         if any(w in text for w in ["voirie", "travaux", "ctm", "stationnement", "circulation", "chantier"]):
             return "voirie"
+        return "general"
+
     @staticmethod
     def _extract_sla_hours(text: str) -> int:
         t = text.lower()

@@ -129,15 +129,18 @@ def test_api_sessions_lifecycle_and_close(seances_api):
 
 def test_api_specialized_instances_cao_ccspl_ccid(seances_api):
     app, client = seances_api
-    sign_in(app, client)
+    member = sign_in(app, client)
+    assert client.get("/api/v1/instances/specialized", headers=headers()).json()["items"] == []
+    app.state.commissions.set_member_commission_role(
+        "town-plougastel", "commission-1", member["actor_id"], "editor", updated_by=member["actor_id"]
+    )
 
     # 1. List specialized instances
     res = client.get("/api/v1/instances/specialized", headers=headers())
     assert res.status_code == 200
     data = res.json()
-    assert data["total"] == 3
-    ids = {inst["id"] for inst in data["items"]}
-    assert ids == {"cao", "ccspl", "ccid"}
+    assert {item["id"] for item in data["items"]} == {"cao", "ccid"}
+    assert data["total"] == 2
 
     # 2. Add CAO tender record
     cao_payload = {
@@ -161,3 +164,19 @@ def test_api_specialized_instances_cao_ccspl_ccid(seances_api):
     res_list = client.get("/api/v1/instances/specialized/cao/records", headers=headers())
     assert res_list.status_code == 200
     assert res_list.json()["total"] >= 1
+
+
+def test_session_list_uses_current_commission_membership(seances_api):
+    app, client = seances_api
+    member = sign_in(app, client)
+    repo = app.state.seances_instances
+    for commission in (COMMISSION_3_ID, "commission-2"):
+        repo.create_session("town-plougastel", commission, "Séance de recette", "2027-03-25", "18:00")
+    route = "/api/v1/sessions"
+    visible = client.get(route, headers=headers()).json()["items"]
+    assert {item["commission_id"] for item in visible} == {COMMISSION_3_ID}
+    app.state.commissions.set_member_commission_role(
+        "town-plougastel", "commission-2", member["actor_id"], "reader", updated_by=member["actor_id"]
+    )
+    visible = client.get(route, headers=headers()).json()["items"]
+    assert {item["commission_id"] for item in visible} == {COMMISSION_3_ID, "commission-2"}

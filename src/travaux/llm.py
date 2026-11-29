@@ -11,6 +11,30 @@ class ExtractionError(ValueError):
     pass
 
 
+def structured_message_text(payload):
+    """Read only the final text from a chat-completions response."""
+    choice = payload["choices"][0]
+    if choice.get("finish_reason") in {"length", "error", "tool_calls", "content_filter"}:
+        raise ValueError("Incomplete structured response")
+    content = choice["message"]["content"]
+    if isinstance(content, str) and content.strip():
+        return content
+    if isinstance(content, list):
+        text = []
+        for block in content:
+            if not isinstance(block, dict):
+                raise ValueError("Invalid content block")
+            if block.get("type") == "thinking":
+                continue
+            if block.get("type") != "text" or not isinstance(block.get("text"), str):
+                raise ValueError("Unexpected structured response block")
+            text.append(block["text"])
+        joined = "".join(text)
+        if joined.strip():
+            return joined
+    raise ValueError("Structured response has no text")
+
+
 class Candidate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     field: str = Field(min_length=1, max_length=120, description="Propriété métier, sans identifiant de chantier")
@@ -48,6 +72,13 @@ class DemoExtractor:
         return Extraction(candidates=candidates[:40], warnings=warnings)
 
 
+class DisabledExtractor:
+    name = "Analyse automatique désactivée"
+
+    def extract(self, text: str):
+        return Extraction(candidates=[], warnings=["Analyse automatique désactivée. Vérifiez la source manuellement."])
+
+
 class MistralExtractor:
     name = "Mistral — endpoint explicitement configuré"
 
@@ -69,11 +100,15 @@ class MistralExtractor:
         }
         try:
             with httpx.Client(timeout=60, follow_redirects=False, transport=self.transport, trust_env=False) as client:
-                response = client.post(self.endpoint, headers={"Authorization": f"Bearer {self.key}"}, json=payload)
-                if response.status_code != 200:
-                    raise ExtractionError("Le fournisseur LLM a refusé la requête; aucun repli automatique")
-                value = response.json()["choices"][0]["message"]["content"]
-                result = Extraction.model_validate_json(value)
+                with client.stream("POST", self.endpoint, headers={"Authorization": f"Bearer {self.key}"}, json=payload) as response:
+                    if response.status_code != 200:
+                        raise ExtractionError("Le fournisseur LLM a refusé la requête")
+                    raw = bytearray()
+                    for chunk in response.iter_bytes():
+                        raw.extend(chunk)
+                        if len(raw) > 256_000:
+                            raise ExtractionError("Réponse LLM trop volumineuse")
+            result = Extraction.model_validate_json(structured_message_text(json.loads(raw)))
         except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, ValidationError) as exc:
             if isinstance(exc, ExtractionError):
                 raise
@@ -82,6 +117,8 @@ class MistralExtractor:
 
 
 def make_extractor(settings, *, transport=None):
+    if settings.llm == "off":
+        return DisabledExtractor()
     if settings.llm == "demo":
         return DemoExtractor()
     return MistralExtractor(settings.mistral_url, settings.document_model, settings.mistral_key, transport=transport)

@@ -1,0 +1,66 @@
+.project-tab-strip {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.detail-page .project-tab-strip .detail-tabs {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.project-tab-strip > .assistant-button {
+  flex: none;
+  margin-top: 3px;
+}
+
+.project-situation-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.project-situation-facts > div {
+  min-width: 0;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+
+.project-situation-facts dt {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.project-situation-facts dd {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.project-situation-facts dd button {
+  display: block;
+  min-height: 32px;
+  padding-inline: 0;
+}
+
+.project-next-action {
+  margin: 24px 0;
+}
+.detail-meta .project-proposed-date {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  color: #70470c;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 640px) {
+  .project-tab-strip { gap: 4px; }
+  .detail-page .project-tab-strip .detail-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .project-tab-strip > .assistant-button { width: 44px; height: 44px; padding: 0; font-size: 0; }
+  .project-tab-strip > .assistant-button svg { width: 16px; height: 16px; }
+}

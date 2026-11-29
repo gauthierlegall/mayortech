@@ -55,14 +55,14 @@
 }
 
 .session-seal-banner {
-  background: linear-gradient(135deg, #064e3b 0%, #065f46 100%);
-  color: #ffffff;
+  background: #1E5A3B;
+  color: #FCFBF8;
   padding: 1.25rem;
-  border-radius: 10px;
+  border-radius: 4px;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+  border: 1px solid #14422B;
   margin-bottom: 1rem;
 }
 
@@ -231,25 +231,26 @@
 }
 
 .specialized-instance-hero {
-  border-radius: 12px;
+  border-radius: 4px;
   padding: 1.5rem;
   margin-bottom: 1.5rem;
-  border: 1px solid;
+  border: 1px solid var(--border, #DDD7CB);
+  background: var(--card, #FCFBF8);
 }
 
 .instance-cao {
-  background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%);
-  border-color: #a7f3d0;
+  background: var(--card, #FCFBF8);
+  border-color: #DDD7CB;
 }
 
 .instance-ccspl {
-  background: linear-gradient(135deg, #eff6ff 0%, #f0f9ff 100%);
-  border-color: #bae6fd;
+  background: var(--card, #FCFBF8);
+  border-color: #DDD7CB;
 }
 
 .instance-ccid {
-  background: linear-gradient(135deg, #faf5ff 0%, #fdf4ff 100%);
-  border-color: #e9d5ff;
+  background: var(--card, #FCFBF8);
+  border-color: #DDD7CB;
 }
 
 .records-table-container {

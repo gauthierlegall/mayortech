@@ -39,7 +39,7 @@ export function DocumentUpload({projectId,onUploaded}:{projectId:string;onUpload
   }catch(cause){if(alive.current)setError(stored?'L’original est conservé, mais le dossier n’a pas pu être actualisé. Rechargez la liste ci-dessous.':`${cause instanceof Error?cause.message:'Le dépôt n’a pas pu être confirmé.'} Le fichier reste sélectionné ; réessayez pour vérifier ce même dépôt.`);}
   finally{working.current=false;if(alive.current)setBusy(false);if(updated)window.dispatchEvent(new CustomEvent('travaux:documents-changed',{detail:{projectId}}));}
  }
- if(!allowed)return session?.public_demo?<p className="document-upload-note">Le dépôt de fichiers est réservé à un espace privé. Cette démonstration utilise ses pièces fictives.</p>:null;
+ if(!allowed)return null;
  return <div className="document-upload" aria-busy={busy}>
   <form onSubmit={event=>{event.preventDefault();void submit();}}>
    <label className="document-upload-picker"><Paperclip size={16}/><span>Ajouter un document</span><input ref={input} type="file" accept=".pdf,.docx,.txt,.md,.csv" aria-label="Choisir un document à ajouter au dossier" disabled={busy||needsReload} onChange={event=>choose(event.target.files?.[0]||null)}/></label>

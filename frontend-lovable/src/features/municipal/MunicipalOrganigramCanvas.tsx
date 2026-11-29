@@ -3,6 +3,7 @@ import {
   Building2, ZoomIn, ZoomOut, RotateCcw, Download, Printer, 
   Search, Shield, Eye, Filter, Users, RefreshCw
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { PositionProfileDrawer, OrganigramNode } from './PositionProfileDrawer';
 
@@ -23,9 +24,9 @@ export function MunicipalOrganigramCanvas() {
   const [selectedNode, setSelectedNode] = useState<OrganigramNode | null>(null);
   const [activeCommissionFilter, setActiveCommissionFilter] = useState('all');
 
-  // Zoom & Pan state (y: 80 to position Maire node neatly below floating bar)
-  const [scale, setScale] = useState(0.85);
-  const [pan, setPan] = useState({ x: 20, y: 150 });
+  // Zoom & Pan state (initial scale 0.68 for perfect 4-column overview without cropping)
+  const [scale, setScale] = useState(0.68);
+  const [pan, setPan] = useState({ x: 20, y: 90 });
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
 
@@ -73,8 +74,8 @@ export function MunicipalOrganigramCanvas() {
   };
 
   const resetView = () => {
-    setScale(0.85);
-    setPan({ x: 20, y: 150 });
+    setScale(0.68);
+    setPan({ x: 20, y: 90 });
   };
 
   const handleExportSVG = async () => {
@@ -92,12 +93,12 @@ export function MunicipalOrganigramCanvas() {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `organigramme-plougastel-${new Date().toISOString().split('T')[0]}.svg`;
+      a.download = `organigramme-keravel-sur-rive-${new Date().toISOString().split('T')[0]}.svg`;
       document.body.appendChild(a);
       a.click();
       a.remove();
     } catch (err: any) {
-      alert(err.message);
+      toast.error(err.message || 'Erreur lors de la génération de l’export SVG');
     }
   };
 
@@ -118,75 +119,75 @@ export function MunicipalOrganigramCanvas() {
   const nodeMap = new Map((topology?.nodes || []).map(n => [n.id, n]));
 
   return (
-    <div className="flex flex-col h-[calc(100vh-5rem)] bg-slate-900 select-none overflow-hidden relative cursor-grab active:cursor-grabbing">
+    <div className="flex flex-col h-full min-h-[640px] bg-[#F4F1EA] text-[#171614] select-none overflow-hidden relative cursor-grab active:cursor-grabbing">
       {/* Top Floating Control Bar */}
-      <div className="absolute top-4 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-3 bg-slate-900/90 backdrop-blur-md p-2.5 sm:p-3 rounded-xl border border-slate-700/80 shadow-2xl">
+      <div className="absolute top-4 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-3 bg-[#FCFBF8] p-2.5 sm:p-3 rounded-[4px] border border-[#DDD7CB] shadow-none">
         <div className="flex items-center gap-2.5 sm:gap-3">
-          <div className="p-1.5 sm:p-2 bg-blue-600/30 text-blue-400 rounded-lg border border-blue-500/30">
+          <div className="p-1.5 sm:p-2 bg-[#ECE7DC] text-[#171614] rounded-[3px] border border-[#DDD7CB]">
             <Building2 className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div>
-            <h1 className="text-xs sm:text-sm font-bold text-slate-100 flex items-center gap-2">
-              <span className="hidden sm:inline">Organigramme Réglementaire · Ville de Plougastel-Daoulas</span>
-              <span className="sm:hidden">Organigramme Plougastel</span>
-              <span className="text-[9px] sm:text-[10px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+            <h1 className="text-xs sm:text-sm font-semibold text-[#171614] flex items-center gap-2">
+              <span className="hidden sm:inline">Organigramme Réglementaire · Ville de Keravel-sur-Rive</span>
+              <span className="sm:hidden">Organigramme Keravel-sur-Rive</span>
+              <span className="text-[9px] sm:text-[10px] font-mono font-medium px-1.5 py-0.5 rounded-[2px] bg-[#E8F2EC] text-[#1E5A3B] border border-[#1E5A3B]/30">
                 Certifié DGS
               </span>
             </h1>
-            <p className="text-[10px] sm:text-[11px] text-slate-400">
+            <p className="text-[10px] sm:text-[11px] text-[#706B62]">
               Navigation vectorielle · {topology?.total_nodes || 0} entités & commissions
             </p>
           </div>
         </div>
 
         {/* Filter Chips */}
-        <div className="hidden lg:flex items-center gap-1.5 bg-slate-800/80 p-1 rounded-lg border border-slate-700">
+        <div className="hidden lg:flex items-center gap-1 bg-[#ECE7DC] p-1 rounded-[3px] border border-[#DDD7CB]">
           <button
             onClick={() => setActiveCommissionFilter('all')}
-            className={`text-xs px-2.5 py-1 rounded-md transition-all font-medium ${
+            className={`text-xs px-2.5 py-1 rounded-[2px] transition-all font-medium ${
               activeCommissionFilter === 'all'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
+                ? 'bg-[#171614] text-[#FCFBF8]'
+                : 'text-[#4D4942] hover:text-[#171614] hover:bg-[#DDD7CB]/50'
             }`}
           >
             Tous les Pôles
           </button>
           <button
             onClick={() => setActiveCommissionFilter('commission-1')}
-            className={`text-xs px-2.5 py-1 rounded-md transition-all font-medium ${
+            className={`text-xs px-2.5 py-1 rounded-[2px] transition-all font-medium ${
               activeCommissionFilter === 'commission-1'
-                ? 'bg-orange-600 text-white shadow-xs'
-                : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
+                ? 'bg-[#171614] text-[#FCFBF8]'
+                : 'text-[#4D4942] hover:text-[#171614] hover:bg-[#DDD7CB]/50'
             }`}
           >
             1. Finances & CAO
           </button>
           <button
             onClick={() => setActiveCommissionFilter('commission-2')}
-            className={`text-xs px-2.5 py-1 rounded-md transition-all font-medium ${
+            className={`text-xs px-2.5 py-1 rounded-[2px] transition-all font-medium ${
               activeCommissionFilter === 'commission-2'
-                ? 'bg-pink-600 text-white shadow-xs'
-                : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
+                ? 'bg-[#171614] text-[#FCFBF8]'
+                : 'text-[#4D4942] hover:text-[#171614] hover:bg-[#DDD7CB]/50'
             }`}
           >
             2. Enfance & CCAS
           </button>
           <button
             onClick={() => setActiveCommissionFilter('commission-3')}
-            className={`text-xs px-2.5 py-1 rounded-md transition-all font-medium ${
+            className={`text-xs px-2.5 py-1 rounded-[2px] transition-all font-medium ${
               activeCommissionFilter === 'commission-3'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
+                ? 'bg-[#171614] text-[#FCFBF8]'
+                : 'text-[#4D4942] hover:text-[#171614] hover:bg-[#DDD7CB]/50'
             }`}
           >
             3. Urbanisme & Ports
           </button>
           <button
             onClick={() => setActiveCommissionFilter('commission-4')}
-            className={`text-xs px-2.5 py-1 rounded-md transition-all font-medium ${
+            className={`text-xs px-2.5 py-1 rounded-[2px] transition-all font-medium ${
               activeCommissionFilter === 'commission-4'
-                ? 'bg-purple-600 text-white shadow-xs'
-                : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
+                ? 'bg-[#171614] text-[#FCFBF8]'
+                : 'text-[#4D4942] hover:text-[#171614] hover:bg-[#DDD7CB]/50'
             }`}
           >
             4. Culture & Asso
@@ -195,27 +196,27 @@ export function MunicipalOrganigramCanvas() {
 
         {/* Action Controls */}
         <div className="flex items-center gap-1.5">
-          <div className="flex items-center bg-slate-800 rounded-lg p-0.5 border border-slate-700">
+          <div className="flex items-center bg-[#ECE7DC] rounded-[3px] p-0.5 border border-[#DDD7CB]">
             <button
               onClick={() => handleZoom(0.1)}
-              className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-700 rounded transition-colors"
+              className="p-1.5 text-[#4D4942] hover:text-[#171614] hover:bg-[#DDD7CB]/60 rounded-[2px] transition-colors"
               title="Zoom avant"
             >
               <ZoomIn className="w-4 h-4" />
             </button>
-            <span className="text-[10px] font-mono px-2 text-slate-300">
+            <span className="text-[10px] font-mono px-2 text-[#4D4942]">
               {Math.round(scale * 100)}%
             </span>
             <button
               onClick={() => handleZoom(-0.1)}
-              className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-700 rounded transition-colors"
+              className="p-1.5 text-[#4D4942] hover:text-[#171614] hover:bg-[#DDD7CB]/60 rounded-[2px] transition-colors"
               title="Zoom arrière"
             >
               <ZoomOut className="w-4 h-4" />
             </button>
             <button
               onClick={resetView}
-              className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-700 rounded transition-colors border-l border-slate-700 ml-0.5"
+              className="p-1.5 text-[#4D4942] hover:text-[#171614] hover:bg-[#DDD7CB]/60 rounded-[2px] transition-colors border-l border-[#DDD7CB] ml-0.5"
               title="Réinitialiser la vue"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -226,7 +227,7 @@ export function MunicipalOrganigramCanvas() {
             variant="outline"
             size="sm"
             onClick={handleExportSVG}
-            className="text-xs h-8 bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
+            className="text-xs h-8 bg-[#FCFBF8] border-[#DDD7CB] text-[#171614] hover:bg-[#ECE7DC] rounded-[3px]"
             title="Télécharger en format vectoriel SVG certifié"
           >
             <Download className="w-3.5 h-3.5 mr-1" />
@@ -237,7 +238,7 @@ export function MunicipalOrganigramCanvas() {
             variant="outline"
             size="sm"
             onClick={handlePrintA3}
-            className="text-xs h-8 bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
+            className="text-xs h-8 bg-[#FCFBF8] border-[#DDD7CB] text-[#171614] hover:bg-[#ECE7DC] rounded-[3px]"
             title="Affichage et impression grand format A3 officiel"
           >
             <Printer className="w-3.5 h-3.5 mr-1" />
@@ -255,8 +256,9 @@ export function MunicipalOrganigramCanvas() {
         onMouseLeave={handleMouseUp}
         className={`flex-1 w-full h-full cursor-grab active:cursor-grabbing relative overflow-hidden`}
         style={{
-          backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px)',
-          backgroundSize: '24px 24px'
+          backgroundImage: 'radial-gradient(rgba(23, 22, 20, 0.08) 1px, transparent 1px)',
+          backgroundSize: '24px 24px',
+          backgroundColor: '#F4F1EA'
         }}
       >
         <div 
@@ -265,7 +267,7 @@ export function MunicipalOrganigramCanvas() {
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`
           }}
         >
-          <svg width="1350" height="950" className="overflow-visible">
+          <svg width="1380" height="950" className="overflow-visible">
             {/* Draw links */}
             <g id="canvas-links">
               {(topology?.links || []).map((link, idx) => {
@@ -280,9 +282,9 @@ export function MunicipalOrganigramCanvas() {
                   if (!srcMatch || !tgtMatch) return null;
                 }
 
-                const sx = (src as any).x !== undefined ? (src as any).x + 110 : 0;
+                const sx = (src as any).x !== undefined ? (src as any).x + 122 : 0;
                 const sy = (src as any).y !== undefined ? (src as any).y + 55 : 0;
-                const tx = (tgt as any).x !== undefined ? (tgt as any).x + 110 : 0;
+                const tx = (tgt as any).x !== undefined ? (tgt as any).x + 122 : 0;
                 const ty = (tgt as any).y !== undefined ? (tgt as any).y : 0;
 
                 const pathData = `M ${sx} ${sy} C ${sx} ${(sy + ty) / 2}, ${tx} ${(sy + ty) / 2}, ${tx} ${ty}`;
@@ -292,9 +294,9 @@ export function MunicipalOrganigramCanvas() {
                     key={`link-${idx}`}
                     d={pathData}
                     fill="none"
-                    stroke={tgt.color || '#64748b'}
-                    strokeWidth="2.5"
-                    strokeDasharray={link.type === 'functional' ? '5 5' : 'none'}
+                    stroke="#BFB7A8"
+                    strokeWidth="1.5"
+                    strokeDasharray={link.type === 'functional' ? '4 4' : 'none'}
                     className="opacity-75 hover:opacity-100 transition-opacity"
                   />
                 );
@@ -318,43 +320,43 @@ export function MunicipalOrganigramCanvas() {
                   >
                     {/* Node Card Background */}
                     <rect
-                      width="220"
+                      width="245"
                       height="65"
-                      rx="8"
-                      fill="#1e293b"
-                      stroke={isSelected ? '#38bdf8' : node.color}
-                      strokeWidth={isSelected ? '3' : '2'}
-                      className="group-hover:brightness-125 transition-all shadow-xl"
+                      rx="3"
+                      fill="#FCFBF8"
+                      stroke={isSelected ? '#171614' : (node.color || '#DDD7CB')}
+                      strokeWidth={isSelected ? '2' : '1'}
+                      className="group-hover:brightness-95 transition-all"
                     />
 
                     {/* Left Accent Stripe */}
                     <rect
                       x="0"
                       y="0"
-                      width="6"
+                      width="4"
                       height="65"
-                      rx="3"
-                      fill={node.color}
+                      rx="2"
+                      fill={node.color || '#171614'}
                     />
 
                     {/* Node Text Content */}
                     <text
                       x="14"
                       y="18"
-                      fontSize="10"
+                      fontSize="9.5"
                       fontWeight="bold"
-                      fill={node.color}
+                      fill={node.color || '#171614'}
                       className="uppercase tracking-wider font-mono"
                     >
-                      {node.title.slice(0, 30)}
+                      {node.title.length > 36 ? node.title.slice(0, 34) + '…' : node.title}
                     </text>
 
                     <text
                       x="14"
                       y="36"
-                      fontSize="13"
+                      fontSize="12.5"
                       fontWeight="600"
-                      fill="#f8fafc"
+                      fill="#171614"
                     >
                       {node.holder}
                     </text>
@@ -362,8 +364,8 @@ export function MunicipalOrganigramCanvas() {
                     <text
                       x="14"
                       y="52"
-                      fontSize="10"
-                      fill="#94a3b8"
+                      fontSize="9.5"
+                      fill="#706B62"
                       className="font-mono"
                     >
                       {node.matricule} · Niveau {node.niveau} ({node.role})
@@ -372,11 +374,10 @@ export function MunicipalOrganigramCanvas() {
                     {/* Indicator Badge */}
                     {node.delegation_signature && (
                       <circle
-                        cx="205"
+                        cx="230"
                         cy="16"
-                        r="5"
-                        fill="#10b981"
-                        className=""
+                        r="4"
+                        fill="#1E5A3B"
                       />
                     )}
                   </g>

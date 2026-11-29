@@ -156,8 +156,9 @@ def sanitize_csv_cell(value: Any) -> str:
 
 
 class CultureFinancesRepository:
-    def __init__(self, repo):
+    def __init__(self, repo, *, mandat_demo=False):
         self.repo = repo
+        self.mandat_demo = mandat_demo
         self._migrate_schema()
 
     def _migrate_schema(self):
@@ -168,6 +169,10 @@ class CultureFinancesRepository:
     # Hall & Resource Reservations
     # -------------------------------------------------------------------------
     def list_rooms(self) -> List[Dict[str, Any]]:
+        if self.mandat_demo:
+            from .mandat_demo import fictionalize_fixture
+
+            return fictionalize_fixture(MUNICIPAL_ROOMS)
         return list(MUNICIPAL_ROOMS)
 
     def list_reservations(
@@ -287,24 +292,24 @@ class CultureFinancesRepository:
             ).fetchone()
             return dict(created)
 
-    def cancel_reservation(self, tenant_id: str, reservation_id: str, *, updated_by: str) -> Dict[str, Any]:
+    def cancel_reservation(self, tenant_id: str, reservation_id: str, *, project_id: str, updated_by: str) -> Dict[str, Any]:
         require_text(tenant_id, "tenant_id", maximum=100)
         require_text(reservation_id, "reservation_id", maximum=100)
         with self.repo._transaction() as db:
             existing = db.execute(
-                "SELECT * FROM resource_reservations WHERE tenant_id=? AND id=?",
-                (tenant_id, reservation_id),
+                "SELECT * FROM resource_reservations WHERE tenant_id=? AND id=? AND project_id=?",
+                (tenant_id, reservation_id, project_id),
             ).fetchone()
             if not existing:
                 raise DomainError("not_found", "Réservation introuvable.")
             now = utc_now()
             db.execute(
-                "UPDATE resource_reservations SET status='cancelled', updated_at=? WHERE tenant_id=? AND id=?",
-                (now, tenant_id, reservation_id),
+                "UPDATE resource_reservations SET status='cancelled', updated_at=? WHERE tenant_id=? AND id=? AND project_id=?",
+                (now, tenant_id, reservation_id, project_id),
             )
             updated = db.execute(
-                "SELECT * FROM resource_reservations WHERE tenant_id=? AND id=?",
-                (tenant_id, reservation_id),
+                "SELECT * FROM resource_reservations WHERE tenant_id=? AND id=? AND project_id=?",
+                (tenant_id, reservation_id, project_id),
             ).fetchone()
             return dict(updated)
 
@@ -859,6 +864,7 @@ def setup_culture_finances_routes(
         return cf_repo.cancel_reservation(
             settings.tenant_id,
             reservation_id,
+            project_id=project_id,
             updated_by=current.get("actor_id", "demo"),
         )
 
@@ -940,6 +946,7 @@ def setup_culture_finances_routes(
         if not caps["can_read"]:
             raise DomainError("forbidden", "Accès réservé aux membres de la Commission Finances.")
         items = cf_repo.list_transmissions(settings.tenant_id, destination_commission_id="commission-1", status=status)
+        items = [item for item in items if scope.permits_project(item["project_id"])]
         return {"items": items, "total": len(items)}
 
     @app.get("/api/v1/finance/transmissions/{transmission_id}")
@@ -947,8 +954,9 @@ def setup_culture_finances_routes(
         trans = cf_repo.get_transmission(settings.tenant_id, transmission_id)
         scope = access_scope(repo, current)
         caps = scope.commission_capabilities("commission-1")
-        if not caps["can_read"]:
-            require_project_read(trans["project_id"], current)
+        if not caps["can_read"] or trans["destination_commission_id"] != "commission-1":
+            raise DomainError("forbidden", "Cette transmission ne relève pas de votre commission.")
+        require_project_read(trans["project_id"], current)
         return {"transmission": trans}
 
     @app.post("/api/v1/finance/transmissions/{transmission_id}/decision")
@@ -957,6 +965,10 @@ def setup_culture_finances_routes(
         caps = scope.commission_capabilities("commission-1")
         if not caps["can_edit"]:
             raise DomainError("forbidden", "Seuls les éditeurs ou administrateurs de la Commission Finances peuvent émettre un avis ou demander des compléments.")
+        existing = cf_repo.get_transmission(settings.tenant_id, transmission_id)
+        if existing["destination_commission_id"] != "commission-1":
+            raise DomainError("forbidden", "Cette transmission ne relève pas de votre commission.")
+        require_project_read(existing["project_id"], current)
         trans = cf_repo.record_decision(
             settings.tenant_id,
             transmission_id,

@@ -5,10 +5,43 @@ export function dayFromGanttDate(value){
  if(!(value instanceof Date)||!Number.isFinite(value.getTime()))return '';
  return `${String(value.getFullYear()).padStart(4,'0')}-${String(value.getMonth()+1).padStart(2,'0')}-${String(value.getDate()).padStart(2,'0')}`;
 }
+export function initialPlanningMonth(hash,today=new Date(),groups=[]){
+ const day=new URLSearchParams(hash.split('?')[1]||'').get('date');
+ if(validDay(day))return day.slice(0,7);
+ const month=dayFromGanttDate(today).slice(0,7);
+ if(!groups.length)return month;
+ const overview=timelineOverview(groups,month);
+ return overview.visibleCount===0&&overview.nearestMonth?overview.nearestMonth:month;
+}
+export function initialPlanningView(hash,narrow){
+ const view=new URLSearchParams(hash.split('?')[1]||'').get('view');
+ return narrow&&view!=='gantt'?'list':'timeline';
+}
 export function scheduleOf(action){
  if(!validDay(action.start)||!validDay(action.due)||action.start>action.due)return null;
  if((Date.parse(action.due)-Date.parse(action.start))/86400000>3653)return null;
  return {start:action.start,end:action.due};
+}
+const dayMs=86400000;
+
+export function shiftPlanningDay(day,offset){
+ if(!validDay(day)||!Number.isSafeInteger(offset))return '';
+ const result=new Date(Date.parse(day)+offset*dayMs);
+ if(!Number.isFinite(+result))return '';
+ const value=result.toISOString().split('T')[0];
+ return validDay(value)?value:'';
+}
+
+export function shiftPlanningRange(action,mode,offset){
+ const range=scheduleOf(action);
+ if(!range||!offset||!['move','start','end'].includes(mode))return null;
+ const shiftedStart=mode==='end'?range.start:shiftPlanningDay(range.start,offset);
+ const shiftedEnd=mode==='start'?range.end:shiftPlanningDay(range.end,offset);
+ if(!shiftedStart||!shiftedEnd)return null;
+ const start=mode==='start'&&shiftedStart>range.end?range.end:shiftedStart;
+ const due=mode==='end'&&shiftedEnd<range.start?range.start:shiftedEnd;
+ if((start===range.start&&due===range.end)||!scheduleOf({start,due}))return null;
+ return {startDate:start,dueDate:due};
 }
 export function schedulePatch(start,end,progress){
  if(!validDay(start)||!validDay(end))throw Error('Renseignez un début et une fin valides.');
@@ -62,6 +95,21 @@ export function shiftMonth(month,offset){
  const date=new Date(month+'-01T12:00:00Z');date.setUTCMonth(date.getUTCMonth()+offset);
  return date.toISOString().slice(0,7);
 }
+
+export function timelineWindow(month,scale,day){
+ const current=monthWindow(month);
+ if(scale==='week'){
+  const base=validDay(day)?day:current.start;
+  const start=shiftPlanningDay(base,-((new Date(base).getUTCDay()+6)%7));
+  if(start)return {start,days:Array.from({length:7},(_,index)=>shiftPlanningDay(start,index)).filter(Boolean)};
+ }
+ if(scale==='quarter'){
+  const first=shiftMonth(month,-((Number(month.slice(-2))-1)%3));
+  const days=[0,1,2].flatMap(offset=>monthWindow(shiftMonth(first,offset)).days);
+  return {start:days[0],days};
+ }
+ return current;
+}
 /** Lovable v2 placement, using validated UTC calendar days and no inferred range. */
 export function timelinePlacement(start,end,windowStart,days){
  if(!validDay(start)||!validDay(end)||!validDay(windowStart)||start>end||!Number.isInteger(days)||days<1)return null;
@@ -105,8 +153,8 @@ export function planningMilestones(project,deadline){
  }
  return dates.sort((a,b)=>a.date.localeCompare(b.date));
 }
-export function timelineOverview(groups,month){
- const window=monthWindow(month),last=window.days.at(-1),entries=[];
+export function timelineOverview(groups,month,window=monthWindow(month)){
+ const last=window.days.at(-1),entries=[];
  for(const group of groups){
   for(const action of group.actions){const entry=timelineAction(action);if(entry)entries.push(entry);}
   for(const point of planningMilestones(group.project,group.deadline))entries.push({kind:'milestone',start:point.date,end:point.date});

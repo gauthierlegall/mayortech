@@ -1,0 +1,90 @@
+:root {
+  /* Surfaces : Papier vergé & Ivoire */
+  --bg-canvas: #F4F1EA;        /* Fond global chaleureux (sidebar, arrière-plan) */
+  --bg-surface: #FCFBF8;       /* Surface de lecture et de travail (blanc chaud) */
+  --bg-subtle: #ECE7DC;        /* Survol de ligne, fonds de champs discrets */
+  --bg-paper-act: #FFFFFF;     /* Feuille d'acte officiel uniquement */
+
+  /* Filets architecturaux (pierre chaude) */
+  --border-hairline: #DDD7CB;
+  --border-strong: #BFB7A8;
+
+  /* Encre */
+  --ink-primary: #171614;      /* Texte principal + Bouton d'action primaire */
+  --ink-secondary: #4D4942;    /* Texte secondaire */
+  --ink-muted: #706B62;        /* Méta (contraste AA vérifié sur #FCFBF8) */
+
+  /* Accent signature unique (utilisé sur < 2 % de l'écran) */
+  --accent-seal: #16379E;      /* Bleu Outremer d'encre : repère actif, lien clé, signature */
+  --accent-seal-tint: #EEF1FA;
+
+  /* Sémantique d'archive (désaturée, jamais fluo) */
+  --status-alert: #A62A22;     /* Carmin sceau : conflit critique, délai < 24h */
+  --status-warn: #945A14;      /* Ocre : attention / en attente */
+  --status-ok: #1E5A3B;        /* Vert pin sobre : certifié / exécutoire */
+
+  /* Géométrie sèche et précise */
+  --radius-xs: 2px;            /* Badges/tampons, indicateurs, inputs */
+  --radius-sm: 4px;            /* Boutons, lignes actives, petits panneaux */
+  --radius-md: 6px;            /* Modales et Sheets uniquement */
+
+  /* Aliases mandat & compatibilité */
+  --mandat-bg: var(--bg-canvas);
+  --mandat-bg-subtle: var(--bg-canvas);
+  --mandat-surface: var(--bg-surface);
+  --mandat-paper: var(--bg-paper-act);
+
+  --mandat-navy: var(--ink-primary);
+  --mandat-navy-hover: #2B2925;
+  --mandat-primary: var(--ink-primary);
+  --mandat-primary-hover: #2B2925;
+  --mandat-ink: var(--ink-primary);
+  --mandat-ink-muted: var(--ink-secondary);
+  --mandat-ink-subtle: var(--ink-muted);
+
+  --mandat-border: var(--border-hairline);
+  --mandat-border-strong: var(--border-strong);
+
+  --mandat-seal: var(--status-ok);
+  --mandat-seal-bg: #EEF5F1;
+  --mandat-amber: var(--status-warn);
+  --mandat-amber-bg: #F9F4EB;
+  --mandat-crimson: var(--status-alert);
+  --mandat-crimson-bg: #FAF0EE;
+
+  /* Typographie */
+  --font-sans: 'DM Sans Variable', 'DM Sans', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Source Serif 4', Georgia, serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* Géométrie */
+  --radius-control: var(--radius-sm);
+  --radius-panel: var(--radius-sm);
+  --shadow-subtle: none;
+  --shadow-modal: 0 12px 32px rgba(23, 22, 20, 0.08);
+
+  /* Tailwind semantic tokens */
+  --background: var(--bg-canvas);
+  --foreground: var(--ink-primary);
+  --card: var(--bg-surface);
+  --card-foreground: var(--ink-primary);
+  --popover: var(--bg-surface);
+  --popover-foreground: var(--ink-primary);
+  --primary: var(--ink-primary);
+  --primary-hover: #2B2925;
+  --primary-foreground: #FCFBF8;
+  --secondary: var(--bg-subtle);
+  --secondary-foreground: var(--ink-primary);
+  --muted: var(--bg-subtle);
+  --muted-foreground: var(--ink-muted);
+  --accent: var(--accent-seal-tint);
+  --accent-foreground: var(--accent-seal);
+  --border: var(--border-hairline);
+  --destructive: var(--status-alert);
+  --sidebar: var(--bg-canvas);
+  --success: var(--status-ok);
+  --success-soft: #EEF5F1;
+  --warning: var(--status-warn);
+  --warning-soft: #F9F4EB;
+  --warning-border: var(--border-hairline);
+}

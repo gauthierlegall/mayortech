@@ -156,12 +156,10 @@ def test_ccas_agent_access_and_nominative_rgpd_logging(isolation_env):
     assert verification["total_entries"] == len(entries)
 
 
-def test_sovereign_export_anti_lock_in_zip(isolation_env):
-    app, client = isolation_env
-    user_ccas, token_ccas = provision_user(app, "admin-maire", COMMISSION_2_ID, "admin", "Maire Dominique Cap")
-    client.cookies.set("travaux_session", token_ccas)
-
-    res = client.post("/api/v1/organizations/current/sovereign-export", headers=csrf_headers())
+def test_sovereign_export_anti_lock_in_zip(tmp_path):
+    app = create_app(Settings(db_path=tmp_path / "recette.sqlite3", tenant_id="town-fiction"))
+    with TestClient(app, base_url="https://testserver") as client:
+        res = client.post("/api/v1/organizations/current/sovereign-export", headers=csrf_headers())
     assert res.status_code == 200
     assert res.headers["content-type"] == "application/zip"
     assert "attachment" in res.headers["content-disposition"]
@@ -173,13 +171,14 @@ def test_sovereign_export_anti_lock_in_zip(isolation_env):
     # Formats ouverts requis par Lot v3.4
     assert "README_REVERSIBILITE.md" in namelist
     assert "audit/journal_audit_chaine_sha256.json" in namelist
-    assert "audit/certificat_integrite.json" in namelist
-    assert "actes/PC-2026-042_permis_construire.html" in namelist
+    assert "audit/verification_integrite.json" in namelist
+    assert "actes/PC-2026-042.html" in namelist
+    assert not any("CCAS" in name for name in namelist)
     assert "workflows/circuits_validation_bpmn20.xml" in namelist
     assert "registres/dossiers_registre.csv" in namelist
     assert "registres/deliberations_conseil.csv" in namelist
 
     # Vérifier la présence du manifeste de réversibilité
     manifeste = archive.read("README_REVERSIBILITE.md").decode("utf-8")
-    assert "EXPORT SOUVERAIN MAYORTECH" in manifeste
-    assert "ISO/IEC 19510" in manifeste
+    assert "EXPORT DE RECETTE" in manifeste
+    assert "certificat d'intégrité" not in manifeste.lower()

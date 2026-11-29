@@ -55,6 +55,8 @@ export const api = {
   financeTransmission:transmissionId=>request(`/finance/transmissions/${id(transmissionId)}`),
   decideFinanceTransmission:(transmissionId,payload)=>send(`/finance/transmissions/${id(transmissionId)}/decision`,payload),
   projects:(filters={})=>request(`/projects${filters&&typeof filters==='object'&&Object.keys(filters).length?`?${new URLSearchParams(Object.entries(filters).filter(([,v])=>v!==undefined&&v!==null&&v!==''))}`:''}`),
+  previewWorkbook:(payload,signal)=>request('/projects/import-xlsx/preview',{method:'POST',body:JSON.stringify(payload),signal}),
+  confirmWorkbook:(payload,signal)=>request('/projects/import-xlsx/confirm',{method:'POST',body:JSON.stringify(payload),signal}),
   project:projectId=>request(`/projects/${id(projectId)}`),
   projectProperties:projectId=>request(`/projects/${id(projectId)}/properties`),
   saveProjectProperties:(projectId,payload)=>send(`/projects/${id(projectId)}/properties`,payload,'PATCH'),
@@ -184,7 +186,7 @@ export const api = {
     const url=window.URL.createObjectURL(blob);
     const a=document.createElement('a');
     a.href=url;
-    a.download=`export_souverain_plougastel_daoulas_${new Date().toISOString().slice(0,10)}.zip`;
+    a.download=`export_souverain_${new Date().toISOString().slice(0,10)}.zip`;
     document.body.appendChild(a);
     a.click();
     window.URL.revokeObjectURL(url);

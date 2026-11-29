@@ -77,29 +77,29 @@ export function MayorFlowTaskExecutionModal({ task, onClose, onCompleted }: Mayo
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-fade-in font-sans">
-      <div className="relative w-full max-w-4xl bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171614]/40 backdrop-blur-xs font-sans">
+      <div className="relative w-full max-w-4xl bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/70">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#DDD7CB] bg-[#F4F1EA]">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-blue-50 border border-blue-200 rounded-lg text-blue-600">
-              <FileText size={20} />
+            <div className="p-2 bg-[#ECE7DC] border border-[#DDD7CB] rounded-[2px] text-[#171614]">
+              <FileText size={18} />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold text-blue-600 uppercase tracking-widest">
+                <span className="text-[10px] font-mono text-[#706B62] uppercase tracking-wider">
                   MayorFlow Play — Instruction Régalienne
                 </span>
-                <span className="px-1.5 py-0.5 rounded text-[10px] bg-blue-50 text-blue-700 border border-blue-200 font-mono font-bold">
+                <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] bg-[#ECE7DC] text-[#171614] border border-[#DDD7CB] font-mono font-bold">
                   {task.business_key || 'DOSSIER-MUNICIPAL'}
                 </span>
               </div>
-              <h3 className="text-sm font-bold text-slate-900 tracking-tight">{task.node_name}</h3>
+              <h3 className="font-serif text-base text-[#171614] tracking-tight">{task.node_name}</h3>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition"
+            className="p-1.5 text-[#706B62] hover:text-[#171614] hover:bg-[#ECE7DC] rounded-[2px] transition cursor-pointer"
             aria-label="Fermer"
           >
             <X size={18} />
@@ -183,19 +183,19 @@ export function MayorFlowTaskExecutionModal({ task, onClose, onCompleted }: Mayo
             </div>
 
             {/* Checkboxes / Conditional inputs */}
-            <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
-              <label className="flex items-center gap-2 text-slate-700 cursor-pointer">
+            <div className="grid grid-cols-2 gap-3 p-3 bg-[#F4F1EA] border border-[#DDD7CB] rounded-[2px]">
+              <label className="flex items-center gap-2 text-[#171614] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={piecesCompletes}
                   onChange={(e) => setPiecesCompletes(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  className="rounded-[2px] border-[#DDD7CB] accent-[#171614]"
                 />
                 <span className="font-medium">Pièces 100% complètes</span>
               </label>
 
               <div className="space-y-1">
-                <label htmlFor="modal-montant-estime" className="text-[10px] text-slate-400 uppercase tracking-wider block">
+                <label htmlFor="modal-montant-estime" className="text-[10px] text-[#706B62] uppercase tracking-wider block font-mono">
                   Montant Estimé (€ HT)
                 </label>
                 <input
@@ -203,14 +203,14 @@ export function MayorFlowTaskExecutionModal({ task, onClose, onCompleted }: Mayo
                   type="number"
                   value={montantHt}
                   onChange={(e) => setMontantHt(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-lg px-2 py-1 text-slate-900 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="w-full bg-[#FFFFFF] border border-[#DDD7CB] rounded-[2px] px-2.5 py-1 text-slate-900 font-mono text-xs focus:outline-none focus:border-[#171614]"
                 />
               </div>
             </div>
 
             {/* Observations Textarea */}
             <div className="space-y-1.5">
-              <label htmlFor="modal-motivations-visa" className="font-semibold text-slate-700 block">
+              <label htmlFor="modal-motivations-visa" className="font-medium text-[#171614] block text-xs">
                 Motivations administratives & Prescriptions techniques
               </label>
               <textarea
@@ -219,48 +219,48 @@ export function MayorFlowTaskExecutionModal({ task, onClose, onCompleted }: Mayo
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
                 placeholder="Renseignez les motifs réglementaires du visa ou les pièces manquantes requises..."
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 font-sans resize-none"
+                className="w-full bg-[#FFFFFF] border border-[#DDD7CB] rounded-[2px] p-2.5 text-xs text-[#171614] placeholder-[#706B62] focus:outline-none focus:border-[#171614] font-sans resize-none"
               />
             </div>
 
             {/* File Upload mock */}
-            <div className="border border-dashed border-slate-200 rounded-xl p-3 text-center bg-slate-50 hover:bg-slate-100 transition cursor-pointer">
-              <Upload size={18} className="mx-auto text-slate-400 mb-1" />
-              <span className="text-[11px] text-slate-700 block font-medium">
+            <div className="border border-dashed border-[#DDD7CB] rounded-[2px] p-3 text-center bg-[#F4F1EA]/50 hover:bg-[#ECE7DC]/40 transition cursor-pointer">
+              <Upload size={18} className="mx-auto text-[#706B62] mb-1" />
+              <span className="text-[11px] text-[#171614] block font-medium">
                 Joindre un rapport d'instruction ou arrêté complémentaire (PDF)
               </span>
-              <span className="text-[9px] text-slate-400 block">Format PDF/A certifié jusqu'à 50 Mo</span>
+              <span className="text-[9px] text-[#706B62] block font-mono">Format PDF/A certifié jusqu'à 50 Mo</span>
             </div>
 
             {/* Honor Certification */}
-            <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl">
-              <label className="flex items-start gap-2.5 text-blue-900 cursor-pointer">
+            <div className="p-3 bg-[#1E5A3B]/5 border border-[#1E5A3B]/20 rounded-[2px]">
+              <label className="flex items-start gap-2.5 text-[#171614] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={certified}
                   onChange={(e) => setCertified(e.target.checked)}
-                  className="mt-0.5 rounded border-blue-300 text-blue-600 focus:ring-blue-500"
+                  className="mt-0.5 rounded-[2px] border-[#1E5A3B]/30 accent-[#1E5A3B]"
                 />
-                <span className="text-[11px] leading-relaxed">
-                  Je certifie en qualité d'instructeur habilité de la Ville de Plougastel-Daoulas
+                <span className="text-[11px] leading-relaxed text-[#4D4942]">
+                  Je certifie en qualité d'instructeur habilité de la Ville de Keravel-sur-Rive
                   l'exactitude des éléments visés et autorise le scellement cryptographique SHA-256 de cet acte.
                 </span>
               </label>
             </div>
 
             {/* Buttons */}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#DDD7CB]">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 transition font-medium"
+                className="px-4 py-2 rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] text-[#171614] hover:bg-[#ECE7DC] transition font-medium text-xs cursor-pointer"
               >
                 Annuler
               </button>
               <button
                 type="submit"
                 disabled={submitting || !certified}
-                className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold transition active:scale-95 shadow-sm disabled:opacity-50"
+                className="flex items-center gap-1.5 px-5 py-2 rounded-[4px] bg-[#171614] hover:bg-[#2C2A26] text-[#FCFBF8] font-medium transition text-xs shadow-none disabled:opacity-50 cursor-pointer"
               >
                 <ShieldCheck size={16} />
                 <span>{submitting ? 'Validation…' : 'Valider & Sceller la Tâche'}</span>

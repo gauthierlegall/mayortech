@@ -10,10 +10,10 @@ sys.path.insert(0, str(ROOT / "src"))
 for key in list(os.environ):
     if key.startswith("TRAVAUX_") or key in {"SSLKEYLOGFILE", "QUICLOGDIR"}:
         os.environ.pop(key, None)
-import httpx
-from travaux import api
-from travaux.config import Settings
-from travaux.llm import make_extractor
+import httpx  # noqa: E402
+from travaux import api  # noqa: E402
+from travaux.config import Settings  # noqa: E402
+from travaux.llm import make_extractor  # noqa: E402
 
 OUT = ROOT / "test-results" / "document-chat-integration"
 OUT.mkdir(parents=True, exist_ok=True)

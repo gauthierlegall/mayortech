@@ -67,16 +67,16 @@ export function MayorFlowWatchDashboard() {
   return (
     <div className="space-y-4 font-sans">
       {/* Top Banner */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-600">
-            <Activity size={22} />
+          <div className="p-2.5 rounded-[2px] bg-[#ECE7DC] border border-[#DDD7CB] text-[#171614]">
+            <Activity size={20} />
           </div>
           <div>
-            <h2 className="text-base font-bold text-slate-900 tracking-tight">
+            <h2 className="font-serif text-lg font-normal text-[#171614] tracking-tight">
               MayorFlow Watch — Supervision BAM & Heatmap des Goulots
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[#706B62]">
               Tableau de bord de pilotage régalien pour la DGS et les Élus. Détectez les points de blocage et régulez la charge communale.
             </p>
           </div>
@@ -85,7 +85,7 @@ export function MayorFlowWatchDashboard() {
         <div className="flex items-center gap-2">
           <button
             onClick={fetchMetrics}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:text-slate-900 hover:bg-slate-100 text-xs transition"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[#DDD7CB] bg-[#FCFBF8] text-[#171614] hover:text-[#171614] hover:bg-[#ECE7DC] text-xs font-medium transition cursor-pointer"
           >
             <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
             <span>Actualiser</span>
@@ -94,7 +94,7 @@ export function MayorFlowWatchDashboard() {
           <button
             onClick={handleDgsEmergencyReallocation}
             disabled={reallocating}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs shadow-sm transition active:scale-95 disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-[2px] bg-[#A62A22] hover:bg-[#8A231C] text-white font-medium text-xs shadow-xs transition active:scale-95 disabled:opacity-50 cursor-pointer"
           >
             <ShieldAlert size={14} />
             <span>{reallocating ? 'Réattribution…' : 'Réattribution DGS d’Urgence'}</span>
@@ -102,73 +102,73 @@ export function MayorFlowWatchDashboard() {
         </div>
       </div>
 
-      {/* KPI Bento Grid */}
+      {/* KPI Paper Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-sm">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+        <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4">
+          <span className="text-[10px] font-mono text-[#706B62] uppercase tracking-wider block">
             Dossiers En Cours
           </span>
           <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-2xl font-bold font-mono text-blue-600 tabular-nums">
+            <span className="text-2xl font-bold font-mono text-[#16379E] tabular-nums">
               {metrics?.active_instances ?? 0}
             </span>
-            <span className="text-[11px] text-slate-500 font-medium">actifs</span>
+            <span className="text-[11px] text-[#706B62] font-medium">actifs</span>
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-sm">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+        <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4">
+          <span className="text-[10px] font-mono text-[#706B62] uppercase tracking-wider block">
             Dossiers Clôturés
           </span>
           <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-2xl font-bold font-mono text-emerald-600 tabular-nums">
+            <span className="text-2xl font-bold font-mono text-[#1E5A3B] tabular-nums">
               {metrics?.completed_instances ?? 0}
             </span>
-            <span className="text-[11px] text-slate-500 font-medium">scellés</span>
+            <span className="text-[11px] text-[#706B62] font-medium">scellés</span>
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-sm">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+        <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4">
+          <span className="text-[10px] font-mono text-[#706B62] uppercase tracking-wider block">
             Dépassements SLA
           </span>
           <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-2xl font-bold font-mono text-rose-600 tabular-nums">
+            <span className="text-2xl font-bold font-mono text-[#A62A22] tabular-nums">
               {metrics?.sla_breaches ?? 0}
             </span>
-            <span className="text-[11px] text-slate-500 font-medium">urgences</span>
+            <span className="text-[11px] text-[#706B62] font-medium">urgences</span>
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-sm">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+        <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4">
+          <span className="text-[10px] font-mono text-[#706B62] uppercase tracking-wider block">
             Délai Moyen Ville
           </span>
           <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-2xl font-bold font-mono text-amber-600 tabular-nums">1.8</span>
-            <span className="text-[11px] text-slate-500 font-medium">jours / dossier</span>
+            <span className="text-2xl font-bold font-mono text-[#945A14] tabular-nums">1.8</span>
+            <span className="text-[11px] text-[#706B62] font-medium">jours / dossier</span>
           </div>
         </div>
       </div>
 
       {/* Thermal Heatmap of Bottlenecks */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-sm space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+      <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-5 shadow-xs space-y-4">
+        <div className="flex items-center justify-between border-b border-[#DDD7CB] pb-3">
           <div className="flex items-center gap-2">
-            <Flame size={18} className="text-rose-500" />
-            <h3 className="text-sm font-bold text-slate-900 tracking-tight">
+            <Flame size={18} className="text-[#A62A22]" />
+            <h3 className="text-sm font-medium text-[#171614] tracking-tight">
               Heatmap Thermique des Étapes & Files d'Attente
             </h3>
           </div>
-          <div className="flex items-center gap-3 text-[11px] font-medium">
-            <span className="flex items-center gap-1.5 text-emerald-800">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-2xs" /> Fluide (0-2)
+          <div className="flex items-center gap-3 text-[11px] font-mono">
+            <span className="flex items-center gap-1.5 text-[#1E5A3B]">
+              <span className="w-2 h-2 rounded-full bg-[#1E5A3B]" /> Fluide (0-2)
             </span>
-            <span className="flex items-center gap-1.5 text-amber-800">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shadow-2xs" /> Vigilance (3-5)
+            <span className="flex items-center gap-1.5 text-[#945A14]">
+              <span className="w-2 h-2 rounded-full bg-[#945A14]" /> Vigilance (3-5)
             </span>
-            <span className="flex items-center gap-1.5 text-rose-800">
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shadow-2xs" /> Goulot Critique (&gt;5)
+            <span className="flex items-center gap-1.5 text-[#A62A22]">
+              <span className="w-2 h-2 rounded-full bg-[#A62A22]" /> Goulot Critique (&gt;5)
             </span>
           </div>
         </div>
@@ -182,29 +182,29 @@ export function MayorFlowWatchDashboard() {
               return (
                 <div
                   key={i}
-                  className={`flex items-center justify-between p-3 rounded-xl border transition ${
+                  className={`flex items-center justify-between p-3 rounded-[3px] border transition ${
                     isBottleneck
-                      ? 'bg-rose-50/70 border-rose-200 text-rose-900'
+                      ? 'bg-[#FDF5F4] border-[#A62A22]/30 text-[#A62A22]'
                       : isWarning
-                      ? 'bg-amber-50/70 border-amber-200 text-amber-900'
-                      : 'bg-slate-50 border-slate-200/80 text-slate-800'
+                      ? 'bg-[#FAF6EE] border-[#945A14]/30 text-[#945A14]'
+                      : 'bg-[#FCFBF8] border-[#DDD7CB] text-[#171614]'
                   }`}
                 >
                   <div className="flex items-center gap-3">
                     <span
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold font-mono ${
+                      className={`w-7 h-7 rounded-[2px] flex items-center justify-center text-xs font-mono font-medium ${
                         isBottleneck
-                          ? 'bg-rose-600 text-white'
+                          ? 'bg-[#A62A22] text-white'
                           : isWarning
-                          ? 'bg-amber-500 text-white'
-                          : 'bg-white border border-slate-200 text-slate-700 shadow-2xs'
+                          ? 'bg-[#945A14] text-white'
+                          : 'bg-[#ECE7DC] border border-[#DDD7CB] text-[#171614]'
                       }`}
                     >
                       {node.count}
                     </span>
                     <div>
-                      <span className="font-bold text-slate-900 block text-xs">{node.node_name}</span>
-                      <span className="text-[11px] text-slate-500 block font-sans">
+                      <span className="font-medium text-[#171614] block text-xs">{node.node_name}</span>
+                      <span className="text-[11px] text-[#706B62] block font-sans">
                         {node.workflow_name}
                       </span>
                     </div>
@@ -212,12 +212,12 @@ export function MayorFlowWatchDashboard() {
 
                   <div className="flex items-center gap-3">
                     <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                      className={`px-2 py-0.5 rounded-[2px] text-[10px] font-mono uppercase tracking-wider ${
                         isBottleneck
-                          ? 'bg-rose-100 text-rose-700 border border-rose-200'
+                          ? 'bg-[#FDF5F4] text-[#A62A22] border border-[#A62A22]/30'
                           : isWarning
-                          ? 'bg-amber-100 text-amber-700 border border-amber-200'
-                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          ? 'bg-[#FAF6EE] text-[#945A14] border border-[#945A14]/30'
+                          : 'bg-[#F4F9F5] text-[#1E5A3B] border border-[#1E5A3B]/30'
                       }`}
                     >
                       {isBottleneck ? 'Goulot Bloquant' : isWarning ? 'Tension Modérée' : 'Débit Optimal'}
@@ -227,7 +227,7 @@ export function MayorFlowWatchDashboard() {
               );
             })
           ) : (
-            <div className="py-8 text-center text-slate-400 text-xs">
+            <div className="py-8 text-center text-[#706B62] text-xs">
               Aucun goulot d'étranglement détecté sur les circuits actifs.
             </div>
           )}

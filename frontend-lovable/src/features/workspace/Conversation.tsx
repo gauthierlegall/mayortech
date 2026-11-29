@@ -26,7 +26,31 @@ type ConversationBodyProps={projectId?:string;initialProjectId?:string;suggested
 export function ConversationBody(props:ConversationBodyProps){
  const {session}=useWorkspace(),identity=assistantSessionIdentity(session);
  if(identity!==draftIdentity){allDrafts.clear();rememberedThreads.clear();draftIdentity=identity;}
+ if(session?.public_demo===true)return <PublicConversationExample key={props.projectId||props.suggestedProjectId||'all'} projectId={props.projectId||props.suggestedProjectId} onNavigate={props.onNavigate}/>;
  return <ConversationSessionBody key={identity} {...props} identity={identity}/>;
+}
+
+function PublicConversationExample({projectId,onNavigate}:{projectId?:string;onNavigate?:()=>void}){
+ const {state}=useWorkspace();
+ const [choice,setChoice]=useState<'situation'|'actions'|null>(null);
+ const active=state.projects.filter(project=>project.status==='En cours');
+ const project=state.projects.find(item=>item.id===projectId)||active[0]||state.projects[0];
+ const actions=project?state.actions.filter(action=>action.projectId===project.id&&action.status!=='Terminé'):[];
+ return <section className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4" aria-label="Exemple de réponse de l’assistant">
+  <div><h2 className="font-semibold">Questions sur le dossier</h2><p>Choisissez une question pour consulter la situation ou les actions à suivre.</p></div>
+  {project&&<>
+   <div className="flex flex-wrap gap-2">
+    <Button variant="outline" size="sm" aria-pressed={choice==='situation'} onClick={()=>setChoice('situation')}>Où en est le chantier ?</Button>
+    <Button variant="outline" size="sm" aria-pressed={choice==='actions'} onClick={()=>setChoice('actions')}>Quelles sont les actions à suivre ?</Button>
+   </div>
+   {choice&&<article className="conversation-message assistant" aria-live="polite">
+    <header><strong>{project.title}</strong></header>
+    {choice==='situation'?<div className="conversation-text"><p>{project.status||'Statut à préciser'}.{project.owner?' Responsable : '+project.owner+'.':''}</p><p>{project.pendingCount?project.pendingCount+' information(s) à vérifier dans le dossier.':'Les informations disponibles sont détaillées dans le dossier.'}</p></div>:
+     actions.length?<ul className="list-disc space-y-1 pl-5">{actions.slice(0,5).map(action=><li key={action.id}>{action.title}{action.owner?' · '+action.owner:''}</li>)}</ul>:<p>Aucune action confirmée n’est affichée pour ce dossier.</p>}
+    <Button variant="link" asChild><a href={'#/chantiers/'+encodeURIComponent(project.id)} onClick={onNavigate}>Voir le dossier source <ExternalLink size={13} aria-hidden="true"/></a></Button>
+   </article>}
+  </>}
+ </section>;
 }
 function ConversationSessionBody({projectId,initialProjectId,suggestedProjectId,onSource,onNavigate,compact=false,persistent=false,floating=false,identity}:ConversationBodyProps&{identity:string}){
  const drafts={get:(key:string)=>allDrafts.get(identity+':'+key),set:(key:string,value:string)=>allDrafts.set(identity+':'+key,value),delete:(key:string)=>allDrafts.delete(identity+':'+key)};

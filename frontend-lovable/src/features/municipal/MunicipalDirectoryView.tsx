@@ -2,9 +2,10 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Users, Shield, UserCheck, UserX, Search, Filter, 
   KeyRound, FileText, CheckCircle2, AlertTriangle, RefreshCw, Building2,
-  Lock, ChevronRight, UserPlus, Eye, ArrowUpRight
+  Lock, ChevronRight, UserPlus, Eye, ArrowUpRight, XCircle
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { toast } from 'sonner';
 import { MunicipalJoinSasModal } from './MunicipalJoinSasModal';
 import { PositionProfileDrawer, OrganigramNode } from './PositionProfileDrawer';
 
@@ -44,32 +45,32 @@ export interface MunicipalDelegation {
 const NIVEAU_BADGES: Record<number, { label: string; color: string; desc: string }> = {
   0: { 
     label: 'Niv. 0 · Public', 
-    color: 'bg-slate-100 text-slate-700 border-slate-200', 
+    color: 'bg-[#ECE7DC] text-[#706B62] border-[#DDD7CB]', 
     desc: 'Consultation anonyme'
   },
   1: { 
     label: 'Niv. 1 · Lecteur', 
-    color: 'bg-blue-50 text-blue-700 border-blue-200', 
+    color: 'bg-[#F4F1EA] text-[#4D4942] border-[#DDD7CB]', 
     desc: 'Conseiller municipal / suppléant'
   },
   2: { 
     label: 'Niv. 2 · Instructeur', 
-    color: 'bg-emerald-50 text-emerald-700 border-emerald-200', 
+    color: 'bg-[#1E5A3B]/10 text-[#1E5A3B] border-[#1E5A3B]/30', 
     desc: 'Rédacteur / agent métier instructeur ADS'
   },
   3: { 
     label: 'Niv. 3 · Chef de Service', 
-    color: 'bg-amber-50 text-amber-700 border-amber-200', 
+    color: 'bg-[#945A14]/10 text-[#945A14] border-[#945A14]/30', 
     desc: 'Validation technique & ordonnancement'
   },
   4: { 
     label: 'Niv. 4 · Ordonnateur / Élu', 
-    color: 'bg-purple-50 text-purple-700 border-purple-200', 
+    color: 'bg-[#16379E]/10 text-[#16379E] border-[#16379E]/30', 
     desc: 'Maire, Adjoints au Maire & Membres CAO'
   },
   5: { 
     label: 'Niv. 5 · DGS / Admin', 
-    color: 'bg-rose-50 text-rose-700 border-rose-200', 
+    color: 'bg-[#171614]/10 text-[#171614] border-[#171614]/30', 
     desc: 'Direction Générale des Services & Sceau Régalien'
   }
 };
@@ -78,27 +79,27 @@ const COMMISSION_META: Record<string, { label: string; short: string; color: str
   'all': { 
     label: 'Toutes les commissions (Transverse)', 
     short: 'Transverse', 
-    color: 'bg-blue-50 text-blue-700 border-blue-200' 
+    color: 'bg-[#ECE7DC] text-[#171614] border-[#DDD7CB]' 
   },
   'commission-1': { 
     label: '1. Finances & Commande Publique', 
     short: '1. Finances & Marchés', 
-    color: 'bg-emerald-50 text-emerald-700 border-emerald-200' 
+    color: 'bg-[#1E5A3B]/10 text-[#1E5A3B] border-[#1E5A3B]/20' 
   },
   'commission-2': { 
     label: '2. Enfance & Solidarités (CCAS)', 
     short: '2. Enfance & CCAS', 
-    color: 'bg-amber-50 text-amber-700 border-amber-200' 
+    color: 'bg-[#945A14]/10 text-[#945A14] border-[#945A14]/20' 
   },
   'commission-3': { 
     label: '3. Urbanisme, Travaux & Ports', 
     short: '3. Urbanisme & Ports', 
-    color: 'bg-cyan-50 text-cyan-700 border-cyan-200' 
+    color: 'bg-[#16379E]/10 text-[#16379E] border-[#16379E]/20' 
   },
   'commission-4': { 
     label: '4. Culture & Vie Associative', 
     short: '4. Culture & Asso', 
-    color: 'bg-purple-50 text-purple-700 border-purple-200' 
+    color: 'bg-[#171614]/10 text-[#171614] border-[#DDD7CB]' 
   }
 };
 
@@ -121,8 +122,10 @@ export function MunicipalDirectoryView() {
   const [delegationScope, setDelegationScope] = useState('signature');
   const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [endDate, setEndDate] = useState('');
-  const [arreteRef, setArreteRef] = useState('');
   const [delegationSaving, setDelegationSaving] = useState(false);
+  const [arreteRef, setArreteRef] = useState('');
+  const [showSecretCode, setShowSecretCode] = useState(false);
+  const [revokingEntry, setRevokingEntry] = useState<MunicipalEntry | null>(null);
 
   const handleInspect = (entry: MunicipalEntry) => {
     setSelectedNode({
@@ -137,7 +140,7 @@ export function MunicipalDirectoryView() {
       category: COMMISSION_META[entry.commission_id]?.short || 'Transverse',
       email: entry.email,
       delegation_signature: entry.delegation_signature,
-      telephone: entry.telephone || '02 98 37 57 57',
+      telephone: entry.telephone || '',
     });
   };
 
@@ -197,27 +200,28 @@ export function MunicipalDirectoryView() {
         throw new Error(err.error?.message || 'Erreur lors de l’enregistrement de la délégation');
       }
       setShowDelegationModal(false);
+      toast.success('Délégation enregistrée avec succès.');
       await fetchDirectory();
     } catch (err: any) {
-      alert(err.message);
+      toast.error(err.message || 'Erreur lors de l’enregistrement de la délégation');
     } finally {
       setDelegationSaving(false);
     }
   };
 
-  const handleRevoke = async (entry: MunicipalEntry) => {
-    if (!confirm(`Confirmez-vous la révocation des habilitations de ${entry.display_name} (${entry.matricule}) ? Ses accès seront révoqués immédiatement.`)) {
-      return;
-    }
+  const confirmRevoke = async () => {
+    if (!revokingEntry) return;
     try {
-      const res = await fetch(`/api/v1/municipal/directory/${entry.id}/revoke`, {
+      const res = await fetch(`/api/v1/municipal/directory/${revokingEntry.id}/revoke`, {
         method: 'POST',
         headers: { 'X-Requested-With': 'Travaux' }
       });
       if (!res.ok) throw new Error('Erreur lors de la révocation.');
+      toast.success(`Habilitations de ${revokingEntry.display_name} révoquées avec succès.`);
+      setRevokingEntry(null);
       await fetchDirectory();
     } catch (err: any) {
-      alert(err.message);
+      toast.error(err.message || 'Erreur lors de la révocation.');
     }
   };
 
@@ -249,127 +253,47 @@ export function MunicipalDirectoryView() {
   }, [entries, delegations]);
 
   return (
-    <div className="space-y-4 font-sans text-slate-900">
-      {/* 4 Bento Telemetry Cards - Pure Light Mode */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        {/* Card 1: Effectif */}
-        <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-xs hover:border-slate-300 transition-colors">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Effectif Municipal</span>
-            <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
-              <Users size={16} />
-            </div>
-          </div>
-          <div className="mt-2.5 flex items-baseline gap-2">
-            <span className="text-2xl font-bold tracking-tight text-slate-900 font-mono">
-              {stats.total}
-            </span>
-            <span className="text-xs font-medium text-slate-600">profils actifs</span>
-          </div>
-          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
-            <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            <span>Synchronisé CSV RH Plougastel</span>
+    <div className="space-y-4 font-sans text-[#171614]">
+      {/* Single Compact Telemetry & Controls Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#DDD7CB] pb-3">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <span className="font-serif text-base text-[#171614]">Référentiel des Postes & Habilitations</span>
+          <span className="text-[#DDD7CB]">|</span>
+          <div className="flex items-center gap-2 font-mono text-[11px] text-[#706B62]">
+            <span className="text-[#171614] font-semibold">{stats.total}</span> agents
+            <span>·</span>
+            <span className="text-[#16379E] font-semibold">{stats.ordonnateurs}</span> ordonnateurs
+            <span>·</span>
+            <span className="text-[#1E5A3B] font-semibold">{stats.instructeurs}</span> instructeurs
+            <span>·</span>
+            <span className="text-[#945A14] font-semibold">{stats.delegationsCount}</span> suppléances
           </div>
         </div>
 
-        {/* Card 2: Matrice RBAC */}
-        <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-xs hover:border-slate-300 transition-colors">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Matrice des Rôles</span>
-            <div className="w-8 h-8 rounded-lg bg-purple-50 border border-purple-100 flex items-center justify-center text-purple-600">
-              <Shield size={16} />
-            </div>
-          </div>
-          <div className="mt-2.5 flex items-baseline gap-2">
-            <span className="text-2xl font-bold tracking-tight text-slate-900 font-mono">
-              6
-            </span>
-            <span className="text-xs font-medium text-slate-600">niveaux (0 à 5)</span>
-          </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            <span className="font-semibold text-purple-700">{stats.ordonnateurs}</span> ordonnateurs · <span className="font-semibold text-emerald-700">{stats.instructeurs}</span> instructeurs
-          </div>
-        </div>
-
-        {/* Card 3: Délégations */}
-        <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-xs hover:border-slate-300 transition-colors">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Suppléances & Intérims</span>
-            <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600">
-              <KeyRound size={16} />
-            </div>
-          </div>
-          <div className="mt-2.5 flex items-baseline gap-2">
-            <span className="text-2xl font-bold tracking-tight text-slate-900 font-mono">
-              {stats.delegationsCount}
-            </span>
-            <span className="text-xs font-medium text-slate-600">délégation(s)</span>
-          </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            <span>Arrêtés municipaux « On Behalf Of »</span>
-          </div>
-        </div>
-
-        {/* Card 4: Sas d'Enrôlement */}
-        <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-xs hover:border-slate-300 transition-colors">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Sas Zero-Trust</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
-              <UserCheck size={16} />
-            </div>
-          </div>
-          <div className="mt-2.5 flex items-baseline gap-2">
-            <span className="text-base font-bold text-emerald-700 font-mono">
-              PLOUGASTEL-2026
-            </span>
-          </div>
-          <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
-            <span>Code secret DGS requis</span>
-            <button
-              onClick={() => setShowSasModal(true)}
-              className="text-blue-600 hover:text-blue-700 font-semibold flex items-center gap-0.5"
-            >
-              Ouvrir <ArrowUpRight size={11} />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Section Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
-        <div>
-          <h2 className="text-base font-bold text-slate-900 tracking-tight">
-            Référentiel des Postes & Habilitations Municipales
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Matrice des 6 niveaux de responsabilité (RBAC / ABAC) & Suppléances légales
-          </p>
-        </div>
-
-        {/* Action Controls */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200">
+        {/* Action Controls & Tab switcher */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center border border-[#DDD7CB] rounded-[4px] p-0.5 bg-[#F4F1EA]">
             <button
               onClick={() => setActiveTab('directory')}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition ${
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-[2px] text-xs transition cursor-pointer ${
                 activeTab === 'directory'
-                  ? 'bg-white text-slate-900 shadow-2xs font-semibold'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[#FCFBF8] text-[#171614] font-medium border border-[#DDD7CB]'
+                  : 'text-[#706B62] hover:text-[#171614]'
               }`}
             >
               <Users className="w-3.5 h-3.5" />
-              Annuaire ({entries.length})
+              <span>Annuaire ({entries.length})</span>
             </button>
             <button
               onClick={() => setActiveTab('delegations')}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition ${
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-[2px] text-xs transition cursor-pointer ${
                 activeTab === 'delegations'
-                  ? 'bg-white text-slate-900 shadow-2xs font-semibold'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[#FCFBF8] text-[#171614] font-medium border border-[#DDD7CB]'
+                  : 'text-[#706B62] hover:text-[#171614]'
               }`}
             >
               <KeyRound className="w-3.5 h-3.5" />
-              Délégations ({delegations.length})
+              <span>Délégations ({delegations.length})</span>
             </button>
           </div>
 
@@ -377,10 +301,10 @@ export function MunicipalDirectoryView() {
             variant="outline"
             size="sm"
             onClick={() => setShowSasModal(true)}
-            className="flex items-center gap-1.5 text-xs text-emerald-700 border-emerald-300 hover:bg-emerald-50 h-8"
+            className="flex items-center gap-1.5 text-xs text-[#171614] border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] h-8 rounded-[4px] cursor-pointer"
           >
-            <UserPlus className="w-3.5 h-3.5 text-emerald-600" />
-            Sas d'Auto-Enrôlement
+            <UserPlus className="w-3.5 h-3.5 text-[#1E5A3B]" />
+            <span>Sas d'Auto-Enrôlement</span>
           </Button>
 
           <Button 
@@ -388,17 +312,17 @@ export function MunicipalDirectoryView() {
             size="sm" 
             onClick={fetchDirectory} 
             disabled={loading}
-            className="flex items-center gap-1 text-xs text-slate-700 border-slate-300 hover:bg-slate-50 h-8"
+            className="flex items-center gap-1 text-xs text-[#706B62] hover:text-[#171614] border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] h-8 rounded-[4px] cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Actualiser
+            <span>Actualiser</span>
           </Button>
         </div>
       </div>
 
       {error && (
-        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg flex items-center gap-2.5 text-xs">
-          <AlertTriangle className="w-4 h-4 flex-shrink-0 text-rose-600" />
+        <div className="p-3 bg-[#A62A22]/10 border border-[#A62A22]/30 text-[#A62A22] rounded-[4px] flex items-center gap-2.5 text-xs">
+          <AlertTriangle className="w-4 h-4 flex-shrink-0 text-[#A62A22]" />
           <p className="font-medium">{error}</p>
         </div>
       )}
@@ -407,15 +331,15 @@ export function MunicipalDirectoryView() {
       {activeTab === 'directory' && (
         <div className="space-y-3">
           {/* Controls Bar */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 bg-[#FCFBF8] p-2.5 rounded-[4px] border border-[#DDD7CB]">
             <div className="relative md:col-span-6">
-              <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+              <Search className="w-4 h-4 absolute left-3 top-2.5 text-[#706B62]" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
                 placeholder="Rechercher par matricule, nom, prénom, direction, poste..."
-                className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white text-slate-900 placeholder-slate-400"
+                className="w-full pl-9 pr-3 py-1.5 text-xs rounded-[2px] border border-[#DDD7CB] focus:outline-none focus:border-[#171614] bg-[#FFFFFF] text-[#171614] placeholder-[#706B62]"
               />
             </div>
 
@@ -423,7 +347,7 @@ export function MunicipalDirectoryView() {
               <select
                 value={selectedCommission}
                 onChange={e => setSelectedCommission(e.target.value)}
-                className="w-full py-1.5 px-2.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white text-slate-800"
+                className="w-full py-1.5 px-2.5 text-xs rounded-[2px] border border-[#DDD7CB] focus:outline-none focus:border-[#171614] bg-[#FFFFFF] text-[#171614]"
               >
                 <option value="all">Toutes les commissions</option>
                 <option value="commission-1">1. Finances & Commande Publique</option>
@@ -437,7 +361,7 @@ export function MunicipalDirectoryView() {
               <select
                 value={selectedNiveau}
                 onChange={e => setSelectedNiveau(e.target.value)}
-                className="w-full py-1.5 px-2.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white text-slate-800"
+                className="w-full py-1.5 px-2.5 text-xs rounded-[2px] border border-[#DDD7CB] focus:outline-none focus:border-[#171614] bg-[#FFFFFF] text-[#171614]"
               >
                 <option value="all">Tous les niveaux (0 à 5)</option>
                 <option value="5">Niveau 5 (DGS & Direction Générale)</option>
@@ -452,66 +376,66 @@ export function MunicipalDirectoryView() {
 
           {/* Quick Filter Pills : Commissions */}
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-[11px] font-semibold text-slate-500 mr-1 flex items-center gap-1">
+            <span className="text-[11px] font-medium text-[#706B62] mr-1 flex items-center gap-1">
               <Filter size={11} /> Commissions :
             </span>
             <button
               onClick={() => setSelectedCommission('all')}
-              className={`px-2 py-0.5 rounded-md font-medium transition text-[11px] ${
+              className={`px-2 py-0.5 rounded-[2px] font-medium transition text-[11px] cursor-pointer ${
                 selectedCommission === 'all'
-                  ? 'bg-slate-900 text-white font-semibold'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                  ? 'bg-[#171614] text-[#FCFBF8] border border-[#171614]'
+                  : 'bg-[#FCFBF8] border border-[#DDD7CB] text-[#706B62] hover:text-[#171614] hover:bg-[#ECE7DC]'
               }`}
             >
               Toutes
             </button>
             <button
               onClick={() => setSelectedCommission('commission-1')}
-              className={`px-2 py-0.5 rounded-md font-medium transition text-[11px] ${
+              className={`px-2 py-0.5 rounded-[2px] font-medium transition text-[11px] cursor-pointer ${
                 selectedCommission === 'commission-1'
-                  ? 'bg-emerald-600 text-white font-semibold'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700'
+                  ? 'bg-[#1E5A3B] text-[#FCFBF8] border border-[#1E5A3B]'
+                  : 'bg-[#FCFBF8] border border-[#DDD7CB] text-[#706B62] hover:text-[#1E5A3B] hover:bg-[#ECE7DC]'
               }`}
             >
               1. Finances
             </button>
             <button
               onClick={() => setSelectedCommission('commission-2')}
-              className={`px-2 py-0.5 rounded-md font-medium transition text-[11px] ${
+              className={`px-2 py-0.5 rounded-[2px] font-medium transition text-[11px] cursor-pointer ${
                 selectedCommission === 'commission-2'
-                  ? 'bg-amber-600 text-white font-semibold'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-amber-50 hover:text-amber-700'
+                  ? 'bg-[#945A14] text-[#FCFBF8] border border-[#945A14]'
+                  : 'bg-[#FCFBF8] border border-[#DDD7CB] text-[#706B62] hover:text-[#945A14] hover:bg-[#ECE7DC]'
               }`}
             >
               2. Enfance & CCAS
             </button>
             <button
               onClick={() => setSelectedCommission('commission-3')}
-              className={`px-2 py-0.5 rounded-md font-medium transition text-[11px] ${
+              className={`px-2 py-0.5 rounded-[2px] font-medium transition text-[11px] cursor-pointer ${
                 selectedCommission === 'commission-3'
-                  ? 'bg-cyan-600 text-white font-semibold'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-cyan-50 hover:text-cyan-700'
+                  ? 'bg-[#16379E] text-[#FCFBF8] border border-[#16379E]'
+                  : 'bg-[#FCFBF8] border border-[#DDD7CB] text-[#706B62] hover:text-[#16379E] hover:bg-[#ECE7DC]'
               }`}
             >
               3. Urbanisme & Ports
             </button>
             <button
               onClick={() => setSelectedCommission('commission-4')}
-              className={`px-2 py-0.5 rounded-md font-medium transition text-[11px] ${
+              className={`px-2 py-0.5 rounded-[2px] font-medium transition text-[11px] cursor-pointer ${
                 selectedCommission === 'commission-4'
-                  ? 'bg-purple-600 text-white font-semibold'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-purple-50 hover:text-purple-700'
+                  ? 'bg-[#171614] text-[#FCFBF8] border border-[#171614]'
+                  : 'bg-[#FCFBF8] border border-[#DDD7CB] text-[#706B62] hover:text-[#171614] hover:bg-[#ECE7DC]'
               }`}
             >
               4. Culture
             </button>
           </div>
 
-          {/* Directory Table Bento Card */}
-          <div className="overflow-x-auto border border-slate-200 rounded-xl bg-white shadow-2xs">
+          {/* Directory Table */}
+          <div className="overflow-x-auto border border-[#DDD7CB] rounded-[4px] bg-[#FCFBF8]">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider text-[10px]">
+                <tr className="bg-[#F4F1EA] border-b border-[#DDD7CB] text-[#706B62] font-medium uppercase tracking-wider text-[10px]">
                   <th className="py-2.5 px-3 min-w-[260px]">Matricule & Identité</th>
                   <th className="py-2.5 px-3 min-w-[220px]">Direction & Poste</th>
                   <th className="py-2.5 px-3 min-w-[180px]">Commission Rattachée</th>
@@ -520,36 +444,36 @@ export function MunicipalDirectoryView() {
                   <th className="py-2.5 px-3 min-w-[170px] text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-[#DDD7CB]">
                 {filteredEntries.map(entry => {
                   const badge = NIVEAU_BADGES[entry.niveau] || NIVEAU_BADGES[1];
                   const comm = COMMISSION_META[entry.commission_id] || COMMISSION_META['all'];
                   return (
-                    <tr key={entry.id} className="hover:bg-slate-50/75 transition-colors group">
+                    <tr key={entry.id} className="hover:bg-[#ECE7DC]/40 transition-colors group">
                       {/* Matricule & Identite */}
                       <td className="py-2.5 px-3">
                         <div className="flex items-center gap-2">
-                          <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 font-bold whitespace-nowrap shrink-0">
+                          <span className="font-mono text-[11px] px-1.5 py-0.5 rounded-[2px] bg-[#ECE7DC] text-[#171614] border border-[#DDD7CB] font-bold whitespace-nowrap shrink-0">
                             {entry.matricule}
                           </span>
-                          <span className="font-semibold text-slate-900 text-xs">
+                          <span className="font-medium text-[#171614] text-xs">
                             {entry.display_name}
                           </span>
                         </div>
-                        <p className="text-[10px] text-slate-500 mt-0.5 font-mono">
+                        <p className="text-[10px] text-[#706B62] mt-0.5 font-mono">
                           {entry.email}
                         </p>
                       </td>
 
                       {/* Direction & Poste */}
                       <td className="py-2.5 px-3">
-                        <p className="font-medium text-slate-800 text-xs">{entry.poste}</p>
-                        <p className="text-[10px] text-slate-500 mt-0.5">{entry.direction}</p>
+                        <p className="font-medium text-[#171614] text-xs">{entry.poste}</p>
+                        <p className="text-[10px] text-[#706B62] mt-0.5">{entry.direction}</p>
                       </td>
 
                       {/* Commission */}
                       <td className="py-2.5 px-3">
-                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded border inline-block whitespace-nowrap ${comm.color}`}>
+                        <span className={`text-[10px] font-medium px-2 py-0.5 rounded-[2px] border inline-block whitespace-nowrap ${comm.color}`}>
                           {comm.short}
                         </span>
                       </td>
@@ -557,11 +481,11 @@ export function MunicipalDirectoryView() {
                       {/* Responsabilite & Role */}
                       <td className="py-2.5 px-3">
                         <div className="flex flex-col gap-0.5 items-start">
-                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded border inline-block whitespace-nowrap ${badge.color}`}>
+                          <span className={`text-[10px] font-medium px-2 py-0.5 rounded-[2px] border inline-block whitespace-nowrap ${badge.color}`}>
                             {badge.label}
                           </span>
-                          <span className="text-[9px] text-slate-500 uppercase tracking-wider font-mono">
-                            Rôle : <strong className="text-slate-700">{entry.role}</strong>
+                          <span className="text-[9px] text-[#706B62] uppercase tracking-wider font-mono">
+                            Rôle : <strong className="text-[#171614] font-medium">{entry.role}</strong>
                           </span>
                         </div>
                       </td>
@@ -569,15 +493,15 @@ export function MunicipalDirectoryView() {
                       {/* Delegation Signature */}
                       <td className="py-2.5 px-3">
                         {entry.delegation_signature ? (
-                          <div className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 whitespace-nowrap">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                          <div className="inline-flex items-center gap-1 text-[11px] text-[#1E5A3B] font-medium bg-[#1E5A3B]/10 px-2 py-0.5 rounded-[2px] border border-[#1E5A3B]/30 whitespace-nowrap">
+                            <CheckCircle2 className="w-3 h-3 text-[#1E5A3B]" />
                             <span>Oui</span>
                             {entry.arrete_delegation && (
-                              <span className="text-emerald-800/80 font-mono text-[9px]">({entry.arrete_delegation})</span>
+                              <span className="text-[#1E5A3B]/80 font-mono text-[9px]">({entry.arrete_delegation})</span>
                             )}
                           </div>
                         ) : (
-                          <span className="text-[11px] text-slate-400">Non</span>
+                          <span className="text-[11px] text-[#706B62]">Non</span>
                         )}
                       </td>
 
@@ -587,11 +511,11 @@ export function MunicipalDirectoryView() {
                           <Button
                             variant="outline"
                             size="sm"
-                            className="text-[11px] h-6 px-2 text-slate-700 border-slate-300 hover:bg-slate-100 rounded-md"
+                            className="text-[11px] h-6 px-2 text-[#171614] border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] rounded-[2px]"
                             onClick={() => handleInspect(entry)}
                             title="Consulter la fiche d'habilitation"
                           >
-                            <Eye className="w-3 h-3 mr-1 text-slate-500" />
+                            <Eye className="w-3 h-3 mr-1 text-[#706B62]" />
                             Fiche
                           </Button>
 
@@ -599,11 +523,11 @@ export function MunicipalDirectoryView() {
                             <Button
                               variant="outline"
                               size="sm"
-                              className="text-[11px] h-6 px-2 text-purple-700 border-purple-200 hover:bg-purple-50 rounded-md"
+                              className="text-[11px] h-6 px-2 text-[#16379E] border-[#16379E]/30 bg-[#16379E]/5 hover:bg-[#16379E]/10 rounded-[2px]"
                               onClick={() => handleOpenDelegation(entry)}
                               title="Organiser une suppléance"
                             >
-                              <KeyRound className="w-3 h-3 mr-1 text-purple-600" />
+                              <KeyRound className="w-3 h-3 mr-1 text-[#16379E]" />
                               Déléguer
                             </Button>
                           )}
@@ -611,8 +535,8 @@ export function MunicipalDirectoryView() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="text-[11px] h-6 px-1.5 text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-md"
-                            onClick={() => handleRevoke(entry)}
+                            className="text-[11px] h-6 px-1.5 text-[#A62A22] hover:text-[#8B221B] hover:bg-[#FAF0EE] rounded-[2px]"
+                            onClick={() => setRevokingEntry(entry)}
                             title="Révoquer l'accès"
                           >
                             <UserX className="w-3.5 h-3.5" />
@@ -625,7 +549,7 @@ export function MunicipalDirectoryView() {
 
                 {filteredEntries.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-slate-500">
+                    <td colSpan={6} className="py-8 text-center text-[#706B62]">
                       Aucun profil municipal ne correspond à vos filtres.
                     </td>
                   </tr>
@@ -639,20 +563,20 @@ export function MunicipalDirectoryView() {
       {/* Delegations Tab View */}
       {activeTab === 'delegations' && (
         <div className="space-y-3">
-          <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-amber-900 text-xs flex items-start gap-2.5">
-            <Shield className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+          <div className="bg-[#945A14]/10 border border-[#945A14]/30 rounded-[4px] p-3.5 text-[#171614] text-xs flex items-start gap-2.5">
+            <Shield className="w-4 h-4 text-[#945A14] flex-shrink-0 mt-0.5" />
             <div>
-              <p className="font-semibold text-slate-900">Continuité du Service Public & Suppléances (« On Behalf Of »)</p>
-              <p className="text-slate-600 mt-0.5">
+              <p className="font-semibold text-[#171614]">Continuité du Service Public & Suppléances (« On Behalf Of »)</p>
+              <p className="text-[#706B62] mt-0.5">
                 Conformément au Code Général des Collectivités Territoriales (CGCT), toute suppléance active autorise le suppléant à viser ou signer les pièces officielles au nom du titulaire absent.
               </p>
             </div>
           </div>
 
-          <div className="border border-slate-200 rounded-xl bg-white overflow-hidden shadow-2xs">
+          <div className="border border-[#DDD7CB] rounded-[4px] bg-[#FCFBF8] overflow-hidden">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600 uppercase tracking-wider text-[10px]">
+                <tr className="bg-[#F4F1EA] border-b border-[#DDD7CB] font-medium text-[#706B62] uppercase tracking-wider text-[10px]">
                   <th className="py-2.5 px-3">Titulaire Absent</th>
                   <th className="py-2.5 px-3">Suppléant Habilité</th>
                   <th className="py-2.5 px-3">Périmètre Délégation</th>
@@ -661,29 +585,29 @@ export function MunicipalDirectoryView() {
                   <th className="py-2.5 px-3 text-right">Statut</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-[#DDD7CB]">
                 {delegations.map(del => (
-                  <tr key={del.id} className="hover:bg-slate-50">
-                    <td className="py-2.5 px-3 font-semibold text-slate-900">{del.titulaire}</td>
-                    <td className="py-2.5 px-3 text-blue-700 font-medium">{del.suppleant}</td>
+                  <tr key={del.id} className="hover:bg-[#ECE7DC]/40 transition-colors">
+                    <td className="py-2.5 px-3 font-medium text-[#171614]">{del.titulaire}</td>
+                    <td className="py-2.5 px-3 text-[#16379E] font-medium">{del.suppleant}</td>
                     <td className="py-2.5 px-3">
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 font-semibold">
+                      <span className="text-[10px] px-2 py-0.5 rounded-[2px] bg-[#16379E]/10 text-[#16379E] border border-[#16379E]/20 font-medium">
                         {del.scope}
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 text-xs font-mono text-slate-600">
+                    <td className="py-2.5 px-3 text-xs font-mono text-[#706B62]">
                       Du {del.start_date} {del.end_date ? `au ${del.end_date}` : '(indéterminé)'}
                     </td>
-                    <td className="py-2.5 px-3 text-xs font-mono text-slate-500">
+                    <td className="py-2.5 px-3 text-xs font-mono text-[#706B62]">
                       {del.arrete_reference || 'N/A'}
                     </td>
                     <td className="py-2.5 px-3 text-right">
                       {del.active ? (
-                        <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
+                        <span className="text-[10px] px-2 py-0.5 rounded-[2px] bg-[#1E5A3B]/10 text-[#1E5A3B] font-medium border border-[#1E5A3B]/30">
                           Active
                         </span>
                       ) : (
-                        <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-500">
+                        <span className="text-[10px] px-2 py-0.5 rounded-[2px] bg-[#ECE7DC] text-[#706B62]">
                           Expirée
                         </span>
                       )}
@@ -693,7 +617,7 @@ export function MunicipalDirectoryView() {
 
                 {delegations.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-slate-500">
+                    <td colSpan={6} className="py-8 text-center text-[#706B62]">
                       Aucune délégation de suppléance active enregistrée actuellement.
                     </td>
                   </tr>
@@ -706,18 +630,18 @@ export function MunicipalDirectoryView() {
 
       {/* Modal Delegation Form */}
       {showDelegationModal && selectedTitulaire && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl shadow-xl max-w-lg w-full p-5 space-y-4 border border-slate-200 text-slate-900">
-            <div className="flex items-center justify-between border-b pb-3">
+        <div className="fixed inset-0 bg-[#171614]/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-[#FCFBF8] rounded-[4px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] max-w-lg w-full p-5 space-y-4 border border-[#DDD7CB] text-[#171614]">
+            <div className="flex items-center justify-between border-b border-[#DDD7CB] pb-3">
               <div className="flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-purple-600" />
-                <h3 className="font-bold text-sm text-slate-900">
+                <KeyRound className="w-4 h-4 text-[#16379E]" />
+                <h3 className="font-serif text-base text-[#171614]">
                   Arrêté de Suppléance / Délégation d'Intérim
                 </h3>
               </div>
               <button 
                 onClick={() => setShowDelegationModal(false)}
-                className="text-slate-400 hover:text-slate-600 text-sm font-semibold"
+                className="text-[#706B62] hover:text-[#171614] text-sm font-semibold cursor-pointer"
               >
                 ✕
               </button>
@@ -725,21 +649,21 @@ export function MunicipalDirectoryView() {
 
             <form onSubmit={handleSaveDelegation} className="space-y-3.5 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Titulaire en titre :</label>
-                <div className="p-2 rounded-lg bg-slate-50 border text-slate-800 font-medium">
-                  {selectedTitulaire.display_name} ({selectedTitulaire.poste}) · <span className="font-mono text-slate-600">{selectedTitulaire.matricule}</span>
+                <label className="block font-medium text-[#706B62] mb-1">Titulaire en titre :</label>
+                <div className="p-2 rounded-[2px] bg-[#F4F1EA] border border-[#DDD7CB] text-[#171614] font-medium">
+                  {selectedTitulaire.display_name} ({selectedTitulaire.poste}) · <span className="font-mono text-[#706B62]">{selectedTitulaire.matricule}</span>
                 </div>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
+                <label className="block font-medium text-[#706B62] mb-1">
                   Choisir le suppléant désigné (Niveau ≥ 2) :
                 </label>
                 <select
                   required
                   value={suppleantId}
                   onChange={e => setSuppleantId(e.target.value)}
-                  className="w-full p-2 border rounded-lg focus:ring-2 focus:ring-purple-600 bg-white"
+                  className="w-full p-2 border border-[#DDD7CB] rounded-[2px] focus:outline-none focus:border-[#171614] bg-[#FFFFFF] text-[#171614]"
                 >
                   <option value="">-- Sélectionner un agent ou élu --</option>
                   {entries
@@ -754,11 +678,11 @@ export function MunicipalDirectoryView() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Périmètre légal :</label>
+                  <label className="block font-medium text-[#706B62] mb-1">Périmètre légal :</label>
                   <select
                     value={delegationScope}
                     onChange={e => setDelegationScope(e.target.value)}
-                    className="w-full p-2 border rounded-lg focus:ring-2 focus:ring-purple-600 bg-white"
+                    className="w-full p-2 border border-[#DDD7CB] rounded-[2px] focus:outline-none focus:border-[#171614] bg-[#FFFFFF] text-[#171614]"
                   >
                     <option value="signature">Signature & Ordres de paiement</option>
                     <option value="visa">Visa technique dossiers</option>
@@ -768,59 +692,115 @@ export function MunicipalDirectoryView() {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Arrêté municipal :</label>
+                  <label className="block font-medium text-[#706B62] mb-1">Arrêté municipal :</label>
                   <input
                     type="text"
                     value={arreteRef}
                     onChange={e => setArreteRef(e.target.value)}
                     placeholder="ex: Arrêté 2026-DEL-04"
-                    className="w-full p-2 border rounded-lg focus:ring-2 focus:ring-purple-600 bg-white"
+                    className="w-full p-2 border border-[#DDD7CB] rounded-[2px] focus:outline-none focus:border-[#171614] bg-[#FFFFFF] text-[#171614]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Date d'effet (début) :</label>
+                  <label className="block font-medium text-[#706B62] mb-1">Date d'effet (début) :</label>
                   <input
                     type="date"
                     required
                     value={startDate}
                     onChange={e => setStartDate(e.target.value)}
-                    className="w-full p-2 border rounded-lg focus:ring-2 focus:ring-purple-600 bg-white"
+                    className="w-full p-2 border border-[#DDD7CB] rounded-[2px] focus:outline-none focus:border-[#171614] bg-[#FFFFFF] text-[#171614]"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Date de fin (optionnel) :</label>
+                  <label className="block font-medium text-[#706B62] mb-1">Date de fin (optionnel) :</label>
                   <input
                     type="date"
                     value={endDate}
                     onChange={e => setEndDate(e.target.value)}
-                    className="w-full p-2 border rounded-lg focus:ring-2 focus:ring-purple-600 bg-white"
+                    className="w-full p-2 border border-[#DDD7CB] rounded-[2px] focus:outline-none focus:border-[#171614] bg-[#FFFFFF] text-[#171614]"
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#DDD7CB]">
                 <Button 
                   type="button" 
                   variant="outline" 
                   onClick={() => setShowDelegationModal(false)}
                   disabled={delegationSaving}
-                  className="text-slate-700 border-slate-300 hover:bg-slate-100 font-medium text-xs"
+                  className="text-[#171614] border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] font-medium text-xs rounded-[4px] cursor-pointer"
                 >
                   Annuler
                 </Button>
                 <Button 
                   type="submit" 
                   disabled={delegationSaving || !suppleantId}
-                  className="bg-purple-700 hover:bg-purple-800 text-white font-medium text-xs shadow-xs"
+                  className="bg-[#171614] hover:bg-[#2C2A26] text-[#FCFBF8] font-medium text-xs rounded-[4px] cursor-pointer shadow-none"
                 >
                   {delegationSaving ? 'Enregistrement...' : 'Activer la Suppléance'}
                 </Button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Revocation Confirmation Dialog */}
+      {revokingEntry && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171614]/40 animate-in fade-in duration-150">
+          <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[6px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-150 text-[#171614]">
+            <div className="px-6 py-4 border-b border-[#DDD7CB] flex items-center justify-between bg-[#FCFBF8]">
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-[2px] bg-[#FAF0EE] text-[#A62A22] flex items-center justify-center border border-[#DDD7CB]">
+                  <UserX className="w-3.5 h-3.5" />
+                </div>
+                <h3 className="text-sm font-semibold text-[#171614]">
+                  Révoquer les habilitations
+                </h3>
+              </div>
+              <button
+                onClick={() => setRevokingEntry(null)}
+                className="p-1 rounded-[2px] text-[#706B62] hover:text-[#171614] hover:bg-[#ECE7DC] transition-colors cursor-pointer"
+              >
+                <XCircle className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 text-xs text-[#4D4942] space-y-2">
+              <p>
+                Confirmez-vous la révocation immédiate des habilitations pour :
+              </p>
+              <div className="bg-[#FFFFFF] border border-[#DDD7CB] p-3 rounded-[4px] font-mono text-[11px] text-[#171614] space-y-0.5">
+                <div className="font-semibold text-xs font-sans">{revokingEntry.display_name}</div>
+                <div>Matricule : {revokingEntry.matricule}</div>
+                <div>Poste : {revokingEntry.poste}</div>
+              </div>
+              <p className="text-[11px] text-[#706B62]">
+                Ses accès à la plateforme et ses délégations actives seront révoqués sur-le-champ.
+              </p>
+            </div>
+            <div className="px-6 py-3 border-t border-[#DDD7CB] bg-[#FCFBF8] flex items-center justify-end gap-2.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setRevokingEntry(null)}
+                className="text-xs bg-[#FCFBF8] border-[#DDD7CB] text-[#171614] hover:bg-[#ECE7DC] cursor-pointer rounded-[4px]"
+              >
+                Annuler
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={confirmRevoke}
+                className="text-xs bg-[#A62A22] text-[#FFFFFF] hover:bg-[#8B221B] cursor-pointer rounded-[4px] font-medium"
+              >
+                Confirmer la révocation
+              </Button>
+            </div>
           </div>
         </div>
       )}

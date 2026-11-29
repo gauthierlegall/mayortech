@@ -3,18 +3,23 @@ import {MessageSquare} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/ui/dialog';
 import {statuses as managedStatuses} from './model';
+import {useWorkspace} from './context';
+import {useActionParticipantNames} from './use-action-participant-names';
 import {planningActionGroups,planningConsistencyWarning,planningFormDirty,planningOwnerChoices,validDay} from './planning-model.mjs';
 import type {NativeAction} from './native-actions';
 
-interface Props {open:boolean;projectId?:string;items:NativeAction[];projects:{id:string;title:string}[];selected:NativeAction|null;canWrite:boolean;busy:boolean;start:string;end:string;progress:string;owner:string;status:string;owners:string[];error:string;onSelect:(action:NativeAction)=>void;onClearSelection:()=>void;onStart:(value:string)=>void;onEnd:(value:string)=>void;onProgress:(value:string)=>void;onOwner:(value:string)=>void;onStatus:(value:string)=>void;onSave:()=>Promise<void>;onClose:()=>void;onSource?:(sourceId:string)=>void}
+interface Props {open:boolean;projectId?:string;items:NativeAction[];projects:{id:string;title:string}[];selected:NativeAction|null;canWrite:boolean;trial?:boolean;busy:boolean;start:string;end:string;progress:string;owner:string;status:string;error:string;onSelect:(action:NativeAction)=>void;onClearSelection:()=>void;onStart:(value:string)=>void;onEnd:(value:string)=>void;onProgress:(value:string)=>void;onOwner:(value:string)=>void;onStatus:(value:string)=>void;onSave:()=>Promise<void>;onClose:()=>void;onSource?:(sourceId:string)=>void}
 type PendingChoice={kind:'action';action:NativeAction}|{kind:'project';projectId:string};
 
 /** One form for the existing action; choosing or removing dates never saves implicitly. */
-export function PlanningActionDialog({open,projectId,items,projects,selected,canWrite,busy,start,end,progress,owner,status,owners,error,onSelect,onClearSelection,onStart,onEnd,onProgress,onOwner,onStatus,onSave,onClose,onSource}:Props){
+export function PlanningActionDialog({open,projectId,items,projects,selected,canWrite,trial=false,busy,start,end,progress,owner,status,error,onSelect,onClearSelection,onStart,onEnd,onProgress,onOwner,onStatus,onSave,onClose,onSource}:Props){
+ const {api}=useWorkspace();
  const ownerListId=useId(),[chosenProject,setChosenProject]=useState(projectId||''),[pendingChoice,setPendingChoice]=useState<PendingChoice|null>(null);
  useEffect(()=>{if(open&&!selected)setChosenProject(projectId||'');setPendingChoice(null);},[open,projectId]);
  useEffect(()=>{if(selected)setChosenProject(selected.projectId);setPendingChoice(null);},[selected?.projectId,selected?.id]);
- const groups=planningActionGroups(items,projects),ownerChoices=planningOwnerChoices(owners,items,selected?.projectId===chosenProject?selected.owner:'',chosenProject);
+ const participants=useActionParticipantNames(api,chosenProject,open&&canWrite&&!trial);
+ const groups=planningActionGroups(items,projects);
+ const ownerChoices=[...new Set([...participants,...planningOwnerChoices([],items,selected?.projectId===chosenProject?selected.owner:'',chosenProject)])];
  const statusChoices=[...new Set([...managedStatuses,...(selected?.status?[selected.status]:[''])])];
  const dirty=planningFormDirty(selected,start,end,progress,owner,status),warning=planningConsistencyWarning(status,progress);
  const projectName=projects.find(project=>project.id===projectId)?.title||'Chantier ouvert';
@@ -27,7 +32,7 @@ export function PlanningActionDialog({open,projectId,items,projects,selected,can
  function confirmChoice(){if(!pendingChoice)return;if(pendingChoice.kind==='action')onSelect(pendingChoice.action);else{setChosenProject(pendingChoice.projectId);onClearSelection();}setPendingChoice(null);}
  return <Dialog open={open} onOpenChange={value=>{if(!value&&!busy)onClose();}}><DialogContent className="planning-edit-dialog max-h-[90dvh] overflow-y-auto">
   <DialogTitle>{canWrite?'Planifier une action':'Consulter une action'}</DialogTitle>
-  <DialogDescription>{selected?'Les modifications seront partagées avec le suivi Actions. Les dates confirmées du chantier et les rendez-vous restent inchangés.':projectId?'Choisissez une action existante pour renseigner ses dates et son suivi.':'Choisissez un chantier, puis l’action à planifier.'}</DialogDescription>
+  <DialogDescription>{selected?(trial&&canWrite?'Les dates d’essai sont conservées dans cet onglet.':canWrite?'Les dates de l’action sont partagées avec le suivi Actions.':'Dates et avancement de l’action.'):projectId?'Choisissez une action existante pour renseigner ses dates.':'Choisissez un chantier, puis l’action à planifier.'}</DialogDescription>
   <form className="form-stack" onSubmit={event=>{event.preventDefault();if(selected&&selected.projectId===chosenProject&&!pendingChoice)void onSave();}}>
    {projectId?<p className="planning-action-project"><span>Chantier</span><strong>{projectName}</strong></p>:<label>Chantier<select aria-label="Chantier de l’action" value={chosenProject} disabled={busy||Boolean(pendingChoice)} required onChange={event=>changeProject(event.target.value)}><option value="" disabled>Choisir un chantier…</option>{projects.map(project=><option key={project.id} value={project.id}>{project.title}</option>)}</select></label>}
    <label>Action existante<select aria-label="Action à planifier" value={selected?`${selected.projectId}:${selected.id}`:''} disabled={!chosenProject||busy||Boolean(pendingChoice)} required onChange={event=>choose(event.target.value)}><option value="" disabled>{chosenProject?'Choisir une action…':'Choisissez d’abord un chantier'}</option>{projectActions.map(action=><option key={`${action.projectId}:${action.id}`} value={`${action.projectId}:${action.id}`}>{action.title}</option>)}</select></label>
@@ -38,10 +43,10 @@ export function PlanningActionDialog({open,projectId,items,projects,selected,can
      <div className="planning-date-fields"><label><span>Début <span className="planning-optional">(facultatif)</span></span><input type="date" value={start} max={end||undefined} onChange={event=>onStart(event.target.value)}/></label><label><span>Échéance <span className="planning-optional">(facultative)</span></span><input type="date" value={end} min={start||undefined} onChange={event=>onEnd(event.target.value)}/></label></div>
      <p className="planning-form-help">Un début et une échéance affichent l’action dans la frise. Un champ vide reste non renseigné.</p>
      {validDay(selected.start)&&!start&&<p className="planning-form-help" role="status">La date de début sera effacée à l’enregistrement. L’échéance et les autres champs sont conservés tels que saisis.</p>}
-      <label>Responsable<input list={ownerListId} value={owner} placeholder="Nom ou service — facultatif" maxLength={200} onChange={event=>onOwner(event.target.value)}/><datalist id={ownerListId}>{ownerChoices.map(value=><option key={value} value={value}/>)}</datalist><small>Suggestions issues des actions de ce chantier. Vous pouvez saisir un autre nom ou service.</small></label>
-     <label>Statut<select value={status} onChange={event=>onStatus(event.target.value)}>{statusChoices.map(value=><option key={value} value={value}>{value||'Non renseigné'}</option>)}</select></label>
-     <label>Avancement (%)<input type="number" min="0" max="100" step="1" value={progress} placeholder="Non renseigné" onChange={event=>onProgress(event.target.value)}/><small>Facultatif. Le statut ne modifie pas automatiquement ce pourcentage.</small></label>
-     {warning&&<p className="planning-form-warning" role="status">{warning}</p>}
+      <label>Responsable de suivi<input list={ownerListId} value={owner} disabled={trial} placeholder="Nom ou service — facultatif" maxLength={200} onChange={event=>onOwner(event.target.value)}/><datalist id={ownerListId}>{ownerChoices.map(value=><option key={value} value={value}/>)}</datalist>{canWrite&&!trial&&<small>Vous pouvez choisir un participant du chantier ou saisir un contact externe.</small>}</label>
+     <label>Statut<select value={status} disabled={trial} onChange={event=>onStatus(event.target.value)}>{statusChoices.map(value=><option key={value} value={value}>{value||'Non renseigné'}</option>)}</select></label>
+     <label>Avancement (%)<input type="number" min="0" max="100" step="1" value={progress} disabled={trial} placeholder="Non renseigné" onChange={event=>onProgress(event.target.value)}/>{canWrite&&!trial&&<small>Facultatif. Le statut ne modifie pas automatiquement ce pourcentage.</small>}</label>
+     {warning&&canWrite&&!trial&&<p className="planning-form-warning" role="status">{warning}</p>}
     </fieldset>
     {selected.source&&<Button variant="link" type="button" disabled={busy||Boolean(pendingChoice)} onClick={()=>{if(onSource)onSource(selected.source!);else{onClose();location.hash=`#/mail/${encodeURIComponent(selected.source!)}`;}}}><MessageSquare size={15}/>Voir le message lié</Button>}
     {error&&<p className="form-error" role="alert">{error}</p>}

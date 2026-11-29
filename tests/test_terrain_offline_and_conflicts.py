@@ -50,7 +50,7 @@ def test_pwa_manifest_exists_and_conforms():
 
 
 def test_road_traffic_conflict_detection_and_arbitration():
-    # Simulation: ARR-2026-019 (Quai du Tinduff / Rue des Ajoncs) vs TRV-2026-038
+    # Simulation: ARR-2026-019 (Quai du Tinduff / Rue des Ajoncs) vs TRV-2026-021
     axis = "Rue des Ajoncs ↔ Quai du Tinduff"
     conflict = detect_road_traffic_conflict(
         axis_a=axis,
@@ -65,7 +65,7 @@ def test_road_traffic_conflict_detection_and_arbitration():
     assert conflict["overlap_start"] == "2026-11-25"
     assert conflict["overlap_end"] == "2026-11-28"
 
-    # Arbitration: post-shift of TRV-2026-038 to 2026-12-02
+    # Arbitration: post-shift of TRV-2026-021 to 2026-12-02
     resolved = detect_road_traffic_conflict(
         axis_a=axis,
         start_a="2026-11-24",

@@ -102,33 +102,33 @@ export function MayorFlowFormBuilderModal({ definitionId, nodeId, nodeName, onCl
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-fade-in font-sans">
-      <div className="relative w-full max-w-3xl bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171614]/40 backdrop-blur-xs font-sans">
+      <div className="relative w-full max-w-3xl bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/70">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#DDD7CB] bg-[#F4F1EA]">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-blue-50 border border-blue-200 rounded-lg text-blue-600">
-              <FormInput size={20} />
+            <div className="p-2 bg-[#ECE7DC] border border-[#DDD7CB] rounded-[2px] text-[#171614]">
+              <FormInput size={18} />
             </div>
             <div>
-              <span className="text-[10px] font-bold text-blue-600 uppercase tracking-widest block">
+              <span className="text-[10px] font-mono text-[#706B62] uppercase tracking-wider block">
                 Champs du formulaire
               </span>
-              <h3 className="text-sm font-bold text-slate-900 tracking-tight">Formulaire de l'étape « {nodeName} »</h3>
+              <h3 className="font-serif text-base text-[#171614] tracking-tight">Formulaire de l'étape « {nodeName} »</h3>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition" aria-label="Fermer">
+          <button onClick={onClose} className="p-1.5 text-[#706B62] hover:text-[#171614] hover:bg-[#ECE7DC] rounded-[2px] transition cursor-pointer" aria-label="Fermer">
             <X size={18} />
           </button>
         </div>
 
         {/* Fields list */}
         <div className="p-6 overflow-y-auto space-y-4 text-xs">
-          <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-            <span className="font-semibold text-slate-700">Champs configurés pour cette étape</span>
+          <div className="flex items-center justify-between pb-2 border-b border-[#DDD7CB]">
+            <span className="font-medium text-[#171614]">Champs configurés pour cette étape</span>
             <button
               onClick={addField}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 transition font-semibold"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#FCFBF8] border border-[#DDD7CB] text-[#171614] hover:bg-[#ECE7DC] transition font-medium cursor-pointer"
             >
               <Plus size={14} />
               <span>Ajouter un champ</span>
@@ -137,25 +137,25 @@ export function MayorFlowFormBuilderModal({ definitionId, nodeId, nodeName, onCl
 
           <div className="space-y-3">
             {fields.map((f, i) => (
-              <div key={i} className="flex items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+              <div key={i} className="flex items-center gap-3 p-3 bg-[#F4F1EA] border border-[#DDD7CB] rounded-[2px]">
                 <div className="flex-1 space-y-1">
-                  <label htmlFor={`champ-label-${i}`} className="text-[10px] text-slate-500 uppercase tracking-wider block">Libellé du champ</label>
+                  <label htmlFor={`champ-label-${i}`} className="text-[10px] text-[#706B62] uppercase tracking-wider block font-mono">Libellé du champ</label>
                   <input
                     id={`champ-label-${i}`}
                     type="text"
                     value={f.title}
                     onChange={(e) => updateField(i, 'title', e.target.value)}
-                    className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    className="w-full bg-[#FFFFFF] border border-[#DDD7CB] rounded-[2px] px-2.5 py-1 text-[#171614] focus:outline-none focus:border-[#171614]"
                   />
                 </div>
 
                 <div className="w-36 space-y-1">
-                  <label htmlFor={`champ-type-${i}`} className="text-[10px] text-slate-500 uppercase tracking-wider block">Type</label>
+                  <label htmlFor={`champ-type-${i}`} className="text-[10px] text-[#706B62] uppercase tracking-wider block font-mono">Type</label>
                   <select
                     id={`champ-type-${i}`}
                     value={f.type}
                     onChange={(e) => updateField(i, 'type', e.target.value)}
-                    className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    className="w-full bg-[#FFFFFF] border border-[#DDD7CB] rounded-[2px] px-2.5 py-1 text-[#171614] focus:outline-none focus:border-[#171614]"
                   >
                     <option value="string">Texte court</option>
                     <option value="textarea">Texte long</option>
@@ -167,18 +167,18 @@ export function MayorFlowFormBuilderModal({ definitionId, nodeId, nodeName, onCl
                 </div>
 
                 <div className="pt-4 flex items-center gap-2">
-                  <label className="flex items-center gap-1 text-slate-600 cursor-pointer">
+                  <label className="flex items-center gap-1 text-[#171614] cursor-pointer">
                     <input
                       type="checkbox"
                       checked={f.required}
                       onChange={(e) => updateField(i, 'required', e.target.checked)}
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      className="rounded-[2px] border-[#DDD7CB] accent-[#171614]"
                     />
                     <span className="text-[11px]">Requis</span>
                   </label>
                   <button
                     onClick={() => removeField(i)}
-                    className="p-1 text-slate-400 hover:text-rose-600 rounded transition"
+                    className="p-1 text-[#706B62] hover:text-[#A62A22] rounded-[2px] transition cursor-pointer"
                     title="Supprimer"
                   >
                     <Trash2 size={15} />
@@ -190,14 +190,14 @@ export function MayorFlowFormBuilderModal({ definitionId, nodeId, nodeName, onCl
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3 border-t border-slate-100 bg-slate-50/70 flex justify-end gap-2">
-          <button onClick={onClose} className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 transition text-xs font-medium">
+        <div className="px-6 py-3 border-t border-[#DDD7CB] bg-[#F4F1EA] flex justify-end gap-2">
+          <button onClick={onClose} className="px-4 py-2 rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] text-[#171614] hover:bg-[#ECE7DC] transition text-xs font-medium cursor-pointer">
             Annuler
           </button>
           <button
             onClick={handleSave}
             disabled={saving}
-            className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold transition active:scale-95 text-xs shadow-sm"
+            className="flex items-center gap-1.5 px-5 py-2 rounded-[4px] bg-[#171614] hover:bg-[#2C2A26] text-[#FCFBF8] font-medium transition text-xs shadow-none cursor-pointer"
           >
             <Save size={15} />
             <span>{saving ? 'Enregistrement…' : 'Enregistrer le Formulaire'}</span>

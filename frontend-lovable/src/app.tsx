@@ -15,8 +15,12 @@ import {FirstConnectionGuide} from './features/workspace/FirstConnectionGuide';
 import {preservePanels} from './features/workspace/panel-lifecycle';
 import {ReviewPage,LegacySummaryRedirect,AllActions} from './features/workspace/ServicePages';
 import '@fontsource-variable/dm-sans';
+import '@fontsource/source-serif-4';
+import '@fontsource/jetbrains-mono';
 import './styles.css';
 import './integration.css';
+
+import { ValidationDossiersProvider } from './features/workflow/validation/validationStore';
 
 const queryClient=new QueryClient({defaultOptions:{queries:{retry:1,refetchOnWindowFocus:false}}});
 const Agenda=lazy(()=>import('./features/workspace/Agenda').then(module=>({default:module.Agenda})));
@@ -30,13 +34,19 @@ const MayorFlowPage=lazy(()=>import('./features/workflow/MayorFlowView').then(mo
 const QuickSignPage=lazy(()=>import('./features/workflow/validation/QuickSignPage').then(module=>({default:module.QuickSignPage})));
 const TrackAndTracePage=lazy(()=>import('./features/workspace/TrackAndTracePage').then(module=>({default:module.TrackAndTracePage})));
 const TodayDashboardView=lazy(()=>import('./features/workspace/TodayDashboardView').then(module=>({default:module.TodayDashboardView})));
+const MunicipalOrganigramPage=lazy(()=>import('./features/municipal/MunicipalOrganigramPage').then(module=>({default:module.MunicipalOrganigramPage})));
 const PublicRegisterPage=lazy(()=>import('./features/workspace/PublicRegisterPage').then(module=>({default:module.PublicRegisterPage})));
-function Root(){return <QueryClientProvider client={queryClient}><Suspense fallback={<main className="content"><p role="status">Ouverture de l’espace travaux…</p></main>}><WorkspaceProvider><OrganizationModulesProvider><AuthGate><FirstConnectionGuide/><Shell><div id="main-content" tabIndex={-1}><Outlet/></div></Shell></AuthGate><Toaster position="bottom-right" richColors/></OrganizationModulesProvider></WorkspaceProvider></Suspense></QueryClientProvider>;}
+function LocalSimulation({children}:{children:React.ReactNode}){
+ const {bootstrap}=useWorkspace();
+ return bootstrap?.access?.signature_simulation===true?<>{children}</>:<main className="content"><h1>Simulation locale</h1><p>Cet écran est réservé à l’environnement de recette.</p><a href="#/workflows">Consulter les circuits</a></main>;
+}
+function Root(){return <QueryClientProvider client={queryClient}><Suspense fallback={<main className="content"><p role="status">Ouverture de l’espace travaux…</p></main>}><WorkspaceProvider><OrganizationModulesProvider><ValidationDossiersProvider><AuthGate><FirstConnectionGuide/><Shell><div id="main-content" tabIndex={-1}><Outlet/></div></Shell></AuthGate><Toaster position="bottom-right" richColors/></ValidationDossiersProvider></OrganizationModulesProvider></WorkspaceProvider></Suspense></QueryClientProvider>;}
 const root=createRootRoute({component:Root,errorComponent:({error})=><main className="content"><h1>La page n’a pas pu être ouverte</h1><p>{error instanceof Error?error.message:'Rechargez cette page.'}</p><a href="#/">Revenir aux chantiers</a></main>});
 const route=(path:string,component:()=>React.ReactNode)=>createRoute({getParentRoute:()=>root,path,beforeLoad:async()=>{await preservePanels();},component});
 const home=route('/',()=><TodayDashboardView/>);
 const today=route('/today',()=><TodayDashboardView/>);
 const dossiers=route('/dossiers',Projects);
+const legacyUrbanisme=route('/urbanisme',Projects),legacyEnfance=route('/enfance',Projects),legacyCulture=route('/culture',Projects);
 const project=route('/chantiers/$id',()=>{const {id}=project.useParams();return <ProjectDetail key={id} id={id}/>;});
 function LegacyProject({id}:{id:string}){const {state,session}=useWorkspace();const fallback=state.projects.find(project=>project.ref==='TRV-2026-014')||state.projects[0];useEffect(()=>{if(session?.public_demo&&!state.projects.some(project=>project.id===id)&&fallback)location.replace('#/chantiers/'+fallback.id);},[id,state.projects,session]);return <ProjectDetail key={id} id={id}/>;}
 const oldProject=route('/project/$id',()=>{const {id}=oldProject.useParams();return <LegacyProject id={id}/>;});
@@ -51,14 +61,21 @@ const oldSummaryFrench=route('/recapitulatifs/$id',()=>{const {id}=oldSummaryFre
 const overview=route('/overview',Projects),oldProjects=route('/projects',Projects),actions=route('/actions',AllActions);
 const planning=route('/planning',()=> <GlobalPlanning/>),terrain=route('/terrain',()=> <Terrain/>);
 const agenda=route('/agenda',()=> <Agenda/>),seances=route('/seances',()=> <CouncilSessionView/>),assistant=route('/assistant',()=> <ConversationPage/>),connections=route('/connexions',()=> <ConnectionsPage/>),onboarding=route('/connexion',()=> <OnboardingPage/>);
-const workflows=route('/workflows',()=> <MayorFlowPage/>),oldWorkflows=route('/processus',()=> <MayorFlowPage/>);
-const quickSign=route('/quick-sign/$token',()=>{const {token}=quickSign.useParams();return <QuickSignPage token={token}/>;});
-const quickSignBase=route('/quick-sign',()=> <QuickSignPage/>);
-const suiviToken=route('/suivi/$token',()=>{const {token}=suiviToken.useParams();return <TrackAndTracePage token={token}/>;});
-const suiviBase=route('/suivi',()=> <TrackAndTracePage/>);
-const publicRegister=route('/registre-public',()=> <PublicRegisterPage/>);
-const publicRegisterRef=route('/registre-public/$ref',()=>{const {ref}=publicRegisterRef.useParams();return <PublicRegisterPage initialRef={ref}/>;});
-const router=createRouter({history:createHashHistory(),routeTree:root.addChildren([home,today,dossiers,project,oldProject,mail,oldMail,mailMessage,settings,oldSettings,settingsSection,review,reviewId,summaries,recapitulatifs,summary,oldSummaryPlural,oldSummaryFrench,overview,oldProjects,actions,planning,terrain,agenda,seances,assistant,connections,onboarding,workflows,oldWorkflows,quickSign,quickSignBase,suiviToken,suiviBase,publicRegister,publicRegisterRef]),defaultPreload:false});
+const workflows=route('/workflows',()=> <MayorFlowPage/>),oldWorkflows=route('/processus',()=> <MayorFlowPage/>),workflowsSuivi=route('/workflows/suivi',()=> <MayorFlowPage/>);
+const quickSign=route('/quick-sign/$token',()=>{const {token}=quickSign.useParams();return <LocalSimulation><QuickSignPage token={token}/></LocalSimulation>;});
+const quickSignBase=route('/quick-sign',()=> <LocalSimulation><QuickSignPage/></LocalSimulation>);
+const suiviPublicToken=route('/suivi-public/$token',()=>{const {token}=suiviPublicToken.useParams();return <LocalSimulation><TrackAndTracePage token={token}/></LocalSimulation>;});
+const suiviPublicBase=route('/suivi-public',()=> <LocalSimulation><TrackAndTracePage/></LocalSimulation>);
+const suiviToken=route('/suivi/$token',()=>{const {token}=suiviToken.useParams();return <LocalSimulation><TrackAndTracePage token={token}/></LocalSimulation>;});
+const suiviBase=route('/suivi',()=> <MayorFlowPage/>);
+const WorkProfileChoice=lazy(()=>import('./features/workspace/WorkProfileChoice').then(module=>({default:module.WorkProfileChoice})));
+const publicRegister=route('/registre-public',()=> <LocalSimulation><PublicRegisterPage/></LocalSimulation>);
+const publicRegisterRef=route('/registre-public/$ref',()=>{const {ref}=publicRegisterRef.useParams();return <LocalSimulation><PublicRegisterPage initialRef={ref}/></LocalSimulation>;});
+const chantiers=route('/chantiers',Projects);
+const concepteur=route('/concepteur',()=> <MayorFlowPage/>);
+const profils=route('/profils',()=> <WorkProfileChoice/>);
+const organigramme=route('/organigramme',()=> <MunicipalOrganigramPage/>);
+const router=createRouter({history:createHashHistory(),routeTree:root.addChildren([home,today,dossiers,legacyUrbanisme,legacyEnfance,legacyCulture,chantiers,project,oldProject,mail,oldMail,mailMessage,settings,oldSettings,settingsSection,review,reviewId,summaries,recapitulatifs,summary,oldSummaryPlural,oldSummaryFrench,overview,oldProjects,actions,planning,terrain,agenda,seances,assistant,connections,onboarding,workflows,oldWorkflows,workflowsSuivi,concepteur,profils,organigramme,quickSign,quickSignBase,suiviPublicToken,suiviPublicBase,suiviToken,suiviBase,publicRegister,publicRegisterRef]),defaultPreload:false});
 // Keep editor/draft data safe when following native links that do not use React.
 document.addEventListener('click',event=>{const anchor=(event.target as Element)?.closest?.('a[href^="#/"]') as HTMLAnchorElement|null;if(!anchor||event.defaultPrevented||event.ctrlKey||event.metaKey||event.shiftKey)return;event.preventDefault();void preservePanels().then(()=>{location.hash=anchor.hash;}).catch(()=>{});},true);
 window.addEventListener('beforeunload',event=>{if(document.querySelector('[data-unsaved="true"]')){event.preventDefault();event.returnValue='';}});

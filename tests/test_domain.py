@@ -326,10 +326,10 @@ class DomainTests(unittest.TestCase):
         self.assertEqual(self.repo.list_sources('town-b'), [])
 
     def test_candidate_batch_is_atomic_when_a_later_value_is_invalid(self):
-        source = self.source(body='Entreprise fictive. Livraison prévue le 23 novembre 2026.')
+        source = self.source(body='Armor Travaux Publics. Livraison prévue le 23 novembre 2026.')
         with self.assertRaises(DomainError):
             self.repo.add_candidates('town-a', self.project['id'], source['id'], [
-                {'field': 'contractor', 'value': 'Entreprise fictive', 'kind': 'text', 'quote': 'Entreprise fictive'},
+                {'field': 'contractor', 'value': 'Armor Travaux Publics', 'kind': 'text', 'quote': 'Armor Travaux Publics'},
                 {'field': 'delivery_date', 'value': '2026-99-99', 'kind': 'date', 'quote': '23 novembre 2026'},
             ])
         self.assertEqual(self.repo.list_candidates('town-a', self.project['id']), [])

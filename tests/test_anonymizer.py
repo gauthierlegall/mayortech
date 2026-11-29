@@ -8,11 +8,9 @@ Vérifie :
 """
 
 import hashlib
-import pytest
 from starlette.testclient import TestClient
 
 from travaux.anonymizer import (
-    LEGAL_FRAMEWORK_NOTICE,
     anonymize_text,
     detect_personal_data,
 )

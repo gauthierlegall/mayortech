@@ -45,15 +45,14 @@
 .inbox-layout[data-mail-split-active=true]>.inbox-reader {grid-column:3}
 
 .mail-page.integrated-panel .lovable-mail>.inbox-layout[data-mail-split] {
-  --mail-list-default:310px;
-  --mail-folder-width:170px;
+  --mail-list-default:340px;
 }
 .mail-page.integrated-panel .lovable-mail>.inbox-layout[data-mail-split-active=true] {
-  grid-template-columns:var(--mail-folder-width) var(--mail-list-width) 10px minmax(0,1fr);
+  grid-template-columns:var(--mail-list-width, 340px) 10px minmax(0,1fr) !important;
 }
-.mail-page.integrated-panel .lovable-mail .inbox-layout[data-mail-split-active=true]>.inbox-list {grid-column:2;border-right:0}
-.mail-page.integrated-panel .lovable-mail .inbox-layout[data-mail-split-active=true]>.mail-splitter {grid-column:3}
-.mail-page.integrated-panel .lovable-mail .inbox-layout[data-mail-split-active=true]>.inbox-reader {grid-column:4}
+.mail-page.integrated-panel .lovable-mail .inbox-layout[data-mail-split-active=true]>.inbox-list {grid-column:1 !important;border-right:0}
+.mail-page.integrated-panel .lovable-mail .inbox-layout[data-mail-split-active=true]>.mail-splitter {grid-column:2 !important}
+.mail-page.integrated-panel .lovable-mail .inbox-layout[data-mail-split-active=true]>.inbox-reader {grid-column:3 !important}
 
 .mail-workspace .mail-layout[data-mail-split] {--mail-list-default:300px}
 .mail-workspace .mail-layout[data-mail-split-active=true] {grid-template-columns:var(--mail-list-width) 10px minmax(0,1fr) minmax(200px,235px)}

@@ -17,12 +17,26 @@ export function scopeNativeActions(scope:string,projectIds?:string[]){
  if(projectIds){const allowed=new Set(projectIds);allowedProjects=allowed;for(const id of cache.keys())if(!allowed.has(id))cache.delete(id);for(const id of notesCache.keys())if(!allowed.has(id))notesCache.delete(id);}
 }
 export function nativeAccessGuard(projectId:string){const generation=scopeGeneration;return()=>{if(generation!==scopeGeneration||(allowedProjects&&!allowedProjects.has(projectId)))throw Error('L’accès actif a changé. Rouvrez le dossier dans votre session actuelle.');};}
+const sourceFromUrl=(url:unknown)=>{
+ if(typeof url!=='string')return undefined;
+ const id=url.match(/^#\/mail\/([^/]+)$/)?.[1];
+ try{return id?decodeURIComponent(id):undefined;}catch{return undefined;}
+};
+const confirmedInputs=(actions:unknown)=>actionInputs(Array.isArray(actions)?actions.filter(action=>action?.status==='accepted'):[]);
+export function confirmedActionProjection(actions:unknown,projectId:string,boundKeys:Iterable<string>):NativeAction[]{
+ const existing=new Set(boundKeys);
+ return confirmedInputs(actions).filter(input=>!existing.has(input.sourceKey)).map(input=>({
+  id:'confirmed:'+input.sourceKey,projectId,databaseId:'',title:input.title,description:input.description,
+  owner:input.owner,start:input.startDate,due:input.dueDate,status:'À faire',priority:'Normale',source:sourceFromUrl(input.sourceUrl),
+  fingerprint:JSON.stringify(input),
+ }));
+}
 function projectRows(editor:Editor,projectId:string):NativeAction[]{
  const metadata=editor.getMetadata();const database=metadata.databases.find((item:any)=>item.id===metadata.managedActionDatabaseId)||metadata.databases.find((item:any)=>item.id===metadata.activeDatabaseId);
  if(!database)return [];
  return database.rows.map((row:any)=>{
   const read=(name:string,type?:string)=>row.fields.find((field:any)=>field.name===name||(type&&field.type===type))?.text||'';
-  const source=row.sourceUrl?.match(/^#\/mail\/([^/]+)$/)?.[1];
+  const source=sourceFromUrl(row.sourceUrl);
   const progress=read('Avancement');
   return {id:row.id,projectId,databaseId:database.id,title:read('Intitulé','title'),description:read('Description'),status:read('Statut'),owner:read('Responsable'),start:read('Début'),due:read('Échéance'),...(/^(?:100|[1-9]?\d)$/.test(progress)?{progress:Number(progress)}:{}),priority:read('Priorité'),...(source?{source}:{}),fingerprint:JSON.stringify(row.fields)};
  });
@@ -52,7 +66,12 @@ async function withEditor<T>(api:any,projectId:string,canWrite:boolean,run:(edit
    projection={status:'ready',pageId:page.id,fullText,text,revisionHash:editor!.revisionHash};
   }catch{guard();projection={status:'unavailable',pageId:page.id};}
   guard();notesCache.set(projectId,projection);
-  cache.set(projectId,projectRows(editor!,projectId));notify();return result;
+  const rows=projectRows(editor!,projectId);
+  if(!canWrite){
+   const keys=editor!.getMetadata().boundActionKeys;
+   if(Array.isArray(keys))rows.push(...confirmedActionProjection(project.actions,projectId,keys));
+  }
+  cache.set(projectId,rows);notify();return result;
  }finally{editor?.unmount();host.remove();}
 }
 function serial<T>(id:string,run:()=>Promise<T>):Promise<T>{const generation=scopeGeneration;const previous=operations.get(id)||Promise.resolve();const next=previous.catch(()=>{}).then(()=>{if(generation!==scopeGeneration)throw Error('La session active a changé. Rouvrez le dossier.');return run();});operations.set(id,next);void next.finally(()=>{if(operations.get(id)===next)operations.delete(id);}).catch(()=>{});return next;}
@@ -64,16 +83,36 @@ export async function loadNativeActions(api:any,projectIds:string[],canWrite:boo
  if(typeof api.pages!=='function')throw Error('La lecture des pages n’est pas disponible. Actualisez l’application.');
  const pages=await api.pages();guard();
  let confirmed=confirmedProjectIds;
+ const loadedActions=new Map<string,unknown>();
  const failures:unknown[]=[];
  if(confirmed===undefined){
   confirmed=[];
   for(let offset=0;offset<ids.length;offset+=6){
    const details=await Promise.allSettled(ids.slice(offset,offset+6).map(async id=>({id,project:await api.project(id)})));guard();
-   for(const result of details){if(result.status==='rejected')failures.push(result.reason);else if(actionInputs((result.value.project.actions||[]).filter((action:any)=>action.status==='accepted')).length)confirmed.push(result.value.id);}
+   for(const result of details){
+    if(result.status==='rejected'){failures.push(result.reason);continue;}
+    const {id,project}=result.value;
+    loadedActions.set(id,project.actions);
+    if(confirmedInputs(project.actions).length)confirmed.push(id);
+   }
   }
  }
  const plan=nativeReadPlan(ids,pages,confirmed,canWrite);guard();
- for(const {projectId,page}of plan.empty){cache.set(projectId,[]);if(page?.state_base64){if(!notesCache.has(projectId))notesCache.set(projectId,{status:'unavailable',pageId:page.id});}else notesCache.set(projectId,{status:'ready',...(page?{pageId:page.id}:{}),fullText:'',text:'',revisionHash:null});}
+ const confirmedProjects=new Set(confirmed);
+ for(const {projectId,page}of plan.empty){
+  let rows:NativeAction[]=[];
+  if(!canWrite&&confirmedProjects.has(projectId)){
+   try{
+    const actions=loadedActions.has(projectId)?loadedActions.get(projectId):(await api.project(projectId)).actions;
+    guard();
+    rows=confirmedActionProjection(actions,projectId,[]);
+   }catch(failure){failures.push(failure);}
+  }
+  guard();
+  cache.set(projectId,rows);
+  if(page?.state_base64){if(!notesCache.has(projectId))notesCache.set(projectId,{status:'unavailable',pageId:page.id});}
+  else notesCache.set(projectId,{status:'ready',...(page?{pageId:page.id}:{}),fullText:'',text:'',revisionHash:null});
+ }
  if(plan.empty.length)notify();
  await Promise.all(Array.from({length:Math.min(2,plan.load.length)},async(_,index)=>{
   for(let offset=index;offset<plan.load.length;offset+=2){const entry=plan.load[offset];try{guard();await serial(entry.projectId,()=>withEditor(api,entry.projectId,canWrite,async()=>undefined,undefined,entry.page));}catch(failure){failures.push(failure);}}

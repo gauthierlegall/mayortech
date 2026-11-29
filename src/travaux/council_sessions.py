@@ -16,15 +16,16 @@ from __future__ import annotations
 
 import datetime
 import hashlib
-import json
 import re
+import textwrap
 from typing import Any, Dict, List, Optional
-from uuid import uuid4
 
-from fastapi import Depends, HTTPException, Query, Response, status
+from fastapi import Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from .domain import DomainError, canonical_json, utc_now
+from .mandat_demo import COMMUNE, COUNCIL_PEOPLE, fictionalize_fixture
+from .project_access import access_scope
 from .repository import Repository
 
 COUNCIL_SESSIONS_SCHEMA = """
@@ -310,8 +311,10 @@ class CouncilSessionCloseInput(BaseModel):
 
 
 class CouncilSessionsRepository:
-    def __init__(self, repo: Repository):
+    def __init__(self, repo: Repository, *, mandat_demo: bool = False, seed_examples: bool = True):
         self._repo = repo
+        self.mandat_demo = mandat_demo
+        self.seed_examples = seed_examples
         self._ensure_schema()
 
     def _ensure_schema(self) -> None:
@@ -346,9 +349,9 @@ class CouncilSessionsRepository:
                     session_id,
                     "Séance Ordinaire du Conseil Municipal",
                     "2026-11-26",
-                    "18:30",
-                    "Salle du Conseil Municipal - Hôtel de Ville",
-                    13300,
+                    "18h30",
+                    f"Salle du Conseil · {COMMUNE}" if self.mandat_demo else "Salle du Conseil Municipal - Hôtel de Ville",
+                    11900 if self.mandat_demo else 13300,
                     33,
                     "Ordre du jour arrêté le 20 novembre 2026. Convocation légale J-5 envoyée par voie dématérialisée sécurisée.",
                     now,
@@ -360,27 +363,27 @@ class CouncilSessionsRepository:
             deliberations = [
                 (
                     "DELIB-2026-031",
-                    "Attribution du marché de rénovation thermique et CVC du groupe scolaire des Alizés (Lot 2 - Chauffage)",
-                    "Valérie GUIVARC'H (DGA Ressources & Finances)",
-                    "Rénovation énergétique globale du bâtiment Alizés. Suite à la consultation en procédure adaptée, attribution du lot 2 (Chauffage - Ventilation) au groupement Armor Énergie pour un montant de 384 500 € HT. Financement : 40% DSIL, 20% Région Bretagne, 40% autofinancement communal M57.",
-                    "adopte",
-                    27,
+                    "Révision des tarifs des services périscolaires et cantine (Nomenclature M57)",
+                    "Françoise MORVAN (2e Adjointe aux Finances & RH)",
+                    "Révision des grilles tarifaires de la restauration scolaire et de l’accueil périscolaire pour l’année 2026-2027 conformément à l’instruction budgétaire et comptable M57. Indexation sur le quotient familial CAF.",
+                    "en_attente",
                     0,
-                    2,
                     0,
-                    "transmis",
+                    0,
+                    0,
+                    "en_attente",
                 ),
                 (
-                    "DELIB-2026-032",
-                    "Convention Territoriale Globale (CTG) CAF Finistère 2026-2029 - Petite Enfance & Jeunesse",
-                    "Françoise KERVERN (Adjointe aux Affaires Sociales & CCAS)",
-                    "Approbation du cadre partenarial quadriennal avec la Caisse d'Allocations Familiales du Finistère. Maintien et extension des capacités d'accueil de la micro-crèche municipale Ty-Luan et renforcement des animations itinérantes du Relais Petite Enfance (RPE).",
-                    "adopte",
-                    29,
+                    "DELIB-2026-035",
+                    "Marché Public MP-2026-008 · Attribution du Lot 2 (CVC) - École des Alizés (Atelier Thermique des Rives - 142 500 € HT)",
+                    "Françoise MORVAN (2e Adjointe aux Finances & RH)",
+                    "Rénovation thermique du groupe scolaire des Alizés. Suite à l’avis favorable de la Commission d’Appel d’Offres, attribution du Lot 2 (Chauffage, Ventilation, Climatisation) à la société Atelier Thermique des Rives pour un montant de 142 500 € HT.",
+                    "en_attente",
                     0,
                     0,
                     0,
-                    "transmis",
+                    0,
+                    "en_attente",
                 ),
                 (
                     "DELIB-2026-033",
@@ -408,7 +411,8 @@ class CouncilSessionsRepository:
                 ),
             ]
 
-            for idx, (ref, title, rap, note, vres, p_for, p_ag, p_abs, p_nppv, meg_stat) in enumerate(deliberations, start=1):
+            agenda = fictionalize_fixture(deliberations) if self.mandat_demo else deliberations
+            for idx, (ref, title, rap, note, vres, p_for, p_ag, p_abs, p_nppv, meg_stat) in enumerate(agenda, start=1):
                 item_id = f"CS-ITM-{idx:02d}"
                 db.execute(
                     """
@@ -440,7 +444,12 @@ class CouncilSessionsRepository:
                 )
 
             # 33 Council members attendance
+            fictional_names = dict(zip((row[1] for row in DEFAULT_COUNCILORS), COUNCIL_PEOPLE, strict=True))
             for seat, name, grp, st, prx in DEFAULT_COUNCILORS:
+                if self.mandat_demo:
+                    name, prx = fictional_names[name], fictional_names.get(prx, "")
+                    if seat == 2:
+                        grp = "1ʳᵉ adjointe aux travaux et aux ports (Majorité)"
                 att_id = f"ATT-{seat:02d}"
                 db.execute(
                     """
@@ -453,7 +462,8 @@ class CouncilSessionsRepository:
                 )
 
     def list_council_sessions(self, tenant_id: str, status_filter: Optional[str] = None) -> List[Dict[str, Any]]:
-        self.seed_default_council_session(tenant_id)
+        if self.seed_examples:
+            self.seed_default_council_session(tenant_id)
         query = "SELECT * FROM council_sessions WHERE tenant_id = ?"
         params: List[Any] = [tenant_id]
         if status_filter:
@@ -465,22 +475,25 @@ class CouncilSessionsRepository:
             cur = self._repo._db.cursor()
             cur.execute(query, params)
             rows = cur.fetchall()
-
-        col_names = [d[0] for d in cur.description]
-        results = []
-        for r in rows:
-            s_dict = dict(zip(col_names, r))
-            # Enrich with convocation and quorum stats
-            s_dict["convocation"] = calculate_cgct_convocation(s_dict["session_date"], s_dict["population"])
-            # Load attendances count
-            cur.execute("SELECT status, proxy_to, member_name FROM council_attendances WHERE tenant_id = ? AND session_id = ?", (tenant_id, s_dict["id"]))
-            atts = [{"status": a[0], "proxy_to": a[1], "member_name": a[2]} for a in cur.fetchall()]
-            s_dict["quorum_stats"] = calculate_quorum_and_stats(atts, s_dict["total_members"])
-            results.append(s_dict)
-        return results
+            col_names = [d[0] for d in cur.description]
+            results = []
+            for r in rows:
+                s_dict = dict(zip(col_names, r))
+                # Enrich with convocation and quorum stats
+                s_dict["convocation"] = calculate_cgct_convocation(s_dict["session_date"], s_dict["population"])
+                # Load attendances count
+                cur.execute(
+                    "SELECT status, proxy_to, member_name FROM council_attendances WHERE tenant_id = ? AND session_id = ?",
+                    (tenant_id, s_dict["id"]),
+                )
+                atts = [{"status": a[0], "proxy_to": a[1], "member_name": a[2]} for a in cur.fetchall()]
+                s_dict["quorum_stats"] = calculate_quorum_and_stats(atts, s_dict["total_members"])
+                results.append(s_dict)
+            return results
 
     def get_council_session(self, tenant_id: str, session_id: str) -> Optional[Dict[str, Any]]:
-        self.seed_default_council_session(tenant_id)
+        if self.seed_examples:
+            self.seed_default_council_session(tenant_id)
         with self._repo._lock:
             cur = self._repo._db.cursor()
             cur.execute("SELECT * FROM council_sessions WHERE tenant_id = ? AND id = ?", (tenant_id, session_id))
@@ -594,6 +607,56 @@ class CouncilSessionsRepository:
 
         return self.get_council_session(tenant_id, session_id)
 
+    def add_agenda_item(
+        self,
+        tenant_id: str,
+        session_id: str,
+        deliberation_ref: str,
+        title: str,
+        rapporteur: str = "",
+        summary_note: str = "",
+    ) -> Dict[str, Any]:
+        session = self.get_council_session(tenant_id, session_id)
+        if not session:
+            raise DomainError("not_found", "Séance introuvable.")
+        if session["status"] == "closed":
+            raise DomainError("session_closed", "Impossible d'ajouter un point à une séance déjà clôturée.")
+
+        now = utc_now()
+        with self._repo._transaction() as db:
+            cur = db.execute(
+                "SELECT COUNT(*) FROM council_agenda_items WHERE tenant_id = ? AND session_id = ?",
+                (tenant_id, session_id),
+            )
+            count = cur.fetchone()[0]
+            item_order = count + 1
+            item_id = f"CS-ITM-{item_order:02d}"
+
+            db.execute(
+                """
+                INSERT INTO council_agenda_items (
+                    tenant_id, id, session_id, item_order, deliberation_ref, title,
+                    rapporteur, summary_note, vote_result, votes_pour, votes_contre,
+                    votes_abstention, votes_nppv, transmission_megalis_status,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'en_attente', 0, 0, 0, 0, 'en_attente', ?, ?)
+                """,
+                (
+                    tenant_id,
+                    item_id,
+                    session_id,
+                    item_order,
+                    deliberation_ref,
+                    title,
+                    rapporteur,
+                    summary_note,
+                    now,
+                    now,
+                ),
+            )
+            db.execute("UPDATE council_sessions SET updated_at = ? WHERE tenant_id = ? AND id = ?", (now, tenant_id, session_id))
+        return self.get_council_session(tenant_id, session_id)
+
     def transmit_megalis(self, tenant_id: str, session_id: str, item_id: str) -> Dict[str, Any]:
         session = self.get_council_session(tenant_id, session_id)
         if not session:
@@ -663,138 +726,191 @@ class CouncilSessionsRepository:
 
         return self.get_council_session(tenant_id, session_id)
 
+def escape_pdf_str(text: Any) -> str:
+    """Échappe les caractères réservés PDF dans un littéral parenthésé."""
+    if text is None:
+        return ""
+    t = str(text).replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    return t.replace("\r", " ").replace("\n", " ")
 
-def generate_council_dossier_pdf(session: Dict[str, Any]) -> bytes:
-    """Génère le 'Dossier des Élus' compilé au format PDF/A officiel avec sceau d'intégrité."""
-    now_str = datetime.datetime.now(datetime.timezone.utc).strftime("%d/%m/%Y à %H:%M UTC")
-    sha_dossier = hashlib.sha256(f"{session['id']}:{session['title']}:{now_str}".encode()).hexdigest()
 
-    title = session.get("title", "Conseil Municipal").replace("(", "[").replace(")", "]")[:60]
-    date_str = session.get("session_date", "2026-11-26")
+def generate_council_dossier_pdf(session: Dict[str, Any], *, municipality: str = "Collectivité territoriale") -> bytes:
+    """Génère un aperçu du dossier et de ses délibérations au format PDF."""
+    now_dt = datetime.datetime.now(datetime.timezone.utc)
+    now_str = now_dt.strftime("%d/%m/%Y à %Hh%M UTC")
+    sha_dossier = hashlib.sha256(f"{session.get('id', '')}:{session.get('title', '')}:{now_str}".encode()).hexdigest()
+
+    title = escape_pdf_str(session.get("title", "Séance du conseil municipal"))
+    date_str = escape_pdf_str(session.get("session_date", "Non renseignée"))
+    raw_time = str(session.get("session_time", "Non renseignée")).replace(":", "h")
+    session_time = escape_pdf_str(raw_time)
+    location = escape_pdf_str(session.get("location", "Salle du Conseil Municipal - Hôtel de Ville"))
     convoc = session.get("convocation", {})
+    alert_message = escape_pdf_str(convoc.get("alert_message", "Convocation à vérifier"))
     quorum = session.get("quorum_stats", {})
+    gauge_label = escape_pdf_str(quorum.get("gauge_label", "Quorum à vérifier"))
+    document_header = f"RÉPUBLIQUE FRANÇAISE · {escape_pdf_str(municipality.upper())}"
+
+    pages_lines: List[List[str]] = []
+
+    # Première page
+    current_lines: List[str] = [
+        "BT",
+        "/F1 15 Tf",
+        "50 790 Td",
+        f"({document_header}) Tj",
+        "0 -18 Td",
+        "/F2 9 Tf",
+        "(Direction Générale des Services · Secrétariat des Assemblées) Tj",
+        "0 -22 Td",
+        "/F1 12 Tf",
+        f"(DOSSIER DES ÉLUS — {title.upper()}) Tj",
+        "0 -18 Td",
+        "/F2 9 Tf",
+        f"(Date et heure de séance : {date_str} à {session_time} · Lieu : {location}) Tj",
+        "0 -14 Td",
+        f"(Convocation : {alert_message}) Tj",
+        "0 -14 Td",
+        f"(Quorum légal : {gauge_label}) Tj",
+        "0 -20 Td",
+        "/F1 11 Tf",
+        "(ORDRE DU JOUR & PROJETS DE DÉLIBÉRATIONS :) Tj",
+        "0 -16 Td",
+    ]
+    current_y = 790 - 18 - 22 - 18 - 14 - 14 - 20 - 16
 
     items = session.get("agenda_items", [])
-    items_lines = []
-    for it in items[:4]:
-        ref = it.get("deliberation_ref", "DELIB")
-        t = it.get("title", "")[:50].replace("(", "[").replace(")", "]")
-        rap = it.get("rapporteur", "")[:35].replace("(", "[").replace(")", "]")
-        res = it.get("vote_result", "en_attente").upper()
-        items_lines.append(f"({ref} : {t} - Rap: {rap} [{res}]) Tj 0 -16 Td")
+    for it in items:
+        ref = escape_pdf_str(it.get("deliberation_ref", "DELIB"))
+        t = it.get("title", "")
+        rap = it.get("rapporteur", "")
+        res_raw = it.get("vote_result", "en_attente")
+        if res_raw == "en_attente":
+            res = "Prêt au vote"
+        elif res_raw == "adopte":
+            res = "Adopté"
+        elif res_raw == "rejete":
+            res = "Rejeté"
+        else:
+            res = str(res_raw).capitalize()
 
-    items_block = "\n".join(items_lines)
+        title_wrapped = textwrap.wrap(t, width=82) or [""]
+        rap_wrapped = textwrap.wrap(f"Rapporteur : {rap}", width=82) if rap else []
+        item_height = 13 + (len(title_wrapped) * 12) + (len(rap_wrapped) * 12) + 8
 
-    stream_content = f"""BT
-/F1 15 Tf
-50 790 Td
-(REPUBLIQUE FRANCAISE - VILLE DE PLOUGASTEL-DAOULAS) Tj
-/F1 10 Tf
-0 -18 Td
-(Direction Generale des Services - Secretariat des Assemblees) Tj
-0 -25 Td
-/F1 13 Tf
-(DOSSIER DES ELUS - {title.upper()}) Tj
-/F1 10 Tf
-0 -20 Td
-(Date et heure de seance : {date_str} a {session.get('session_time', '18:30')}) Tj
-0 -18 Td
-(Lieu : {session.get('location', 'Hotel de Ville')[:60]}) Tj
-0 -18 Td
-(Conformite CGCT : {convoc.get('alert_message', '')[:75]}) Tj
-0 -18 Td
-(Quorum legal : {quorum.get('gauge_label', '24 / 33 presents - Quorum atteint')}) Tj
-0 -25 Td
-/F1 11 Tf
-(ORDRE DU JOUR & PROJETS DE DELIBERATIONS VOTEES :) Tj
-/F1 9 Tf
-0 -18 Td
-{items_block}
-0 -25 Td
-/F1 10 Tf
-(ATTESTATION D'INTEGRITE CONSEIL MUNICIPAL :) Tj
-/F1 8 Tf
-0 -16 Td
-(Le present dossier d'assemblee deliberante est certifie conforme aux regles du CGCT.) Tj
-0 -14 Td
-(Empreinte d'authenticite SHA-256 : {sha_dossier[:48]}...) Tj
-0 -14 Td
-(Horodatage eIDAS : {now_str}) Tj
-ET"""
+        if current_y - item_height < 70:
+            current_lines.append("ET")
+            pages_lines.append(current_lines)
+            current_lines = [
+                "BT",
+                "/F1 10 Tf",
+                "50 800 Td",
+                f"({document_header} — DOSSIER DES ÉLUS · Suite) Tj",
+                "0 -20 Td",
+            ]
+            current_y = 780
 
-    stream_len = len(stream_content.encode("latin-1", "replace"))
+        current_lines.append("/F1 9 Tf")
+        current_lines.append(f"({ref} — Statut : [{escape_pdf_str(res)}]) Tj 0 -13 Td")
+        current_y -= 13
 
-    pdf_document = f"""%PDF-1.4
-%âãÏÓ
-1 0 obj
-<<
-  /Type /Catalog
-  /Pages 2 0 R
->>
-endobj
-2 0 obj
-<<
-  /Type /Pages
-  /Kids [3 0 R]
-  /Count 1
->>
-endobj
-3 0 obj
-<<
-  /Type /Page
-  /Parent 2 0 R
-  /MediaBox [0 0 595 842]
-  /Contents 4 0 R
-  /Resources <<
-    /Font <<
-      /F1 5 0 R
-    >>
-  >>
->>
-endobj
-4 0 obj
-<<
-  /Length {stream_len}
->>
-stream
-{stream_content}
-endstream
-endobj
-5 0 obj
-<<
-  /Type /Font
-  /Subtype /Type1
-  /BaseFont /Helvetica-Bold
->>
-endobj
-xref
-0 6
-0000000000 65535 f 
-0000000015 00000 n 
-0000000068 00000 n 
-0000000125 00000 n 
-0000000263 00000 n 
-0000000400 00000 n 
-trailer
-<<
-  /Size 6
-  /Root 1 0 R
->>
+        current_lines.append("/F2 9 Tf")
+        for line in title_wrapped:
+            current_lines.append(f"({escape_pdf_str(line)}) Tj 0 -12 Td")
+            current_y -= 12
+
+        for line in rap_wrapped:
+            current_lines.append(f"({escape_pdf_str(line)}) Tj 0 -12 Td")
+            current_y -= 12
+
+        current_lines.append("0 -8 Td")
+        current_y -= 8
+
+    attestation_height = 10 + 14 + 12 + 12 + 12
+    if current_y - attestation_height < 50:
+        current_lines.append("ET")
+        pages_lines.append(current_lines)
+        current_lines = [
+            "BT",
+            "/F1 10 Tf",
+            "50 800 Td",
+            f"({document_header} — DOSSIER DES ÉLUS · Suite) Tj",
+            "0 -20 Td",
+        ]
+        current_y = 780
+
+    current_lines.extend([
+        "0 -10 Td",
+        "/F1 10 Tf",
+        "(ATTESTATION D'INTÉGRITÉ CONSEIL MUNICIPAL :) Tj",
+        "0 -14 Td",
+        "/F2 8 Tf",
+        "(Aperçu du dossier d'assemblée délibérante à relire avant diffusion.) Tj",
+        "0 -12 Td",
+        "(Empreinte cryptographique SHA-256 :) Tj",
+        "0 -11 Td",
+        f"({sha_dossier[:32]}) Tj",
+        "0 -11 Td",
+        f"({sha_dossier[32:]}) Tj",
+        "0 -12 Td",
+        f"(Date de génération : {now_str}) Tj",
+        "ET",
+    ])
+    pages_lines.append(current_lines)
+
+    num_pages = len(pages_lines)
+    kids_refs = " ".join(f"{5 + 2 * k} 0 R" for k in range(num_pages))
+
+    obj1 = b"<< /Type /Catalog /Pages 2 0 R >>"
+    obj2 = f"<< /Type /Pages /Kids [{kids_refs}] /Count {num_pages} >>".encode("ascii")
+    obj3 = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
+    obj4 = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+
+    objects: List[bytes] = [obj1, obj2, obj3, obj4]
+    for k in range(num_pages):
+        page_stream_content = "\n".join(pages_lines[k])
+        page_stream_bytes = page_stream_content.encode("cp1252", "replace")
+        content_len = len(page_stream_bytes)
+        content_obj_num = 6 + 2 * k
+        page_obj = f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents {content_obj_num} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>".encode("ascii")
+        content_obj = b"<< /Length " + str(content_len).encode("ascii") + b" >>\nstream\n" + page_stream_bytes + b"\nendstream"
+        objects.extend([page_obj, content_obj])
+
+    header = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"
+    offsets: List[int] = []
+    body = bytearray(header)
+    for idx, obj_data in enumerate(objects, start=1):
+        offsets.append(len(body))
+        body.extend(f"{idx} 0 obj\n".encode("ascii"))
+        body.extend(obj_data)
+        body.extend(b"\nendobj\n")
+
+    xref_offset = len(body)
+    body.extend(f"xref\n0 {len(offsets) + 1}\n0000000000 65535 f \n".encode("ascii"))
+    for off in offsets:
+        body.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+
+    trailer = f"""trailer
+<< /Size {len(offsets) + 1} /Root 1 0 R >>
 startxref
-490
-%%EOF"""
-    return pdf_document.encode("latin-1", "replace")
+{xref_offset}
+%%EOF
+"""
+    body.extend(trailer.encode("ascii"))
+    return bytes(body)
 
 
-def generate_deliberations_summary_data(session: Dict[str, Any]) -> Dict[str, Any]:
-    """Génère la synthèse publiable légale (art. L. 2121-25 CGCT et ordonnance 2021-1310)."""
+def generate_deliberations_summary_data(
+    session: Dict[str, Any], *, municipality: str = "Collectivité territoriale",
+) -> Dict[str, Any]:
+    """Prépare le récapitulatif des décisions pour relecture."""
     return {
-        "commune": "Ville de Plougastel-Daoulas",
+        "commune": municipality,
         "session_id": session["id"],
         "session_title": session["title"],
         "session_date": session["session_date"],
-        "session_time": session["session_time"],
-        "presidence": "Dominique CAP, Maire de Plougastel-Daoulas",
+        "session_time": str(session["session_time"]).replace(":", "h"),
+        "presidence": session.get("closed_by") or "Non renseignée",
         "quorum_constate": session["quorum_stats"]["gauge_label"],
         "deliberations": [
             {
@@ -808,9 +924,31 @@ def generate_deliberations_summary_data(session: Dict[str, Any]) -> Dict[str, An
             }
             for it in session.get("agenda_items", [])
         ],
-        "date_affichage_legal": datetime.date.today().isoformat(),
-        "mentions_legales": "Affiché au recueil des actes administratifs sous 8 jours conformément à l'article L. 2121-25 du CGCT.",
+        "date_affichage_legal": None,
+        "mentions_legales": "Synthèse à relire avant publication.",
     }
+
+
+def _resolve_actor_display_name(repo: Repository, tenant_id: str, current: Dict[str, Any]) -> str:
+    actor_id = current.get("actor_id", "")
+    with repo._lock:
+        db = repo._db
+        row = db.execute(
+            "SELECT display_name FROM identity_members WHERE tenant_id = ? AND actor_id = ?",
+            (tenant_id, actor_id),
+        ).fetchone()
+        if row and row["display_name"]:
+            return row["display_name"]
+    return current.get("display_name") or actor_id or "Agent municipal"
+
+
+def _check_council_permission(repo: Repository, current: Dict[str, Any], capability: str) -> None:
+    scope = access_scope(repo, current)
+    cap1 = scope.commission_capabilities("commission-1").get(capability, False)
+    cap4 = scope.commission_capabilities("commission-4").get(capability, False)
+    if cap1 or cap4:
+        return
+    raise DomainError("forbidden", "Droits insuffisants sur les séances du conseil municipal.")
 
 
 def register_council_sessions_routes(
@@ -825,15 +963,37 @@ def register_council_sessions_routes(
         status: Optional[str] = None,
         current=Depends(actor_dep),
     ):
+        _check_council_permission(repo, current, "can_read")
         items = council_repo.list_council_sessions(settings.tenant_id, status_filter=status)
         return {"items": items, "total": len(items)}
 
     @app.get("/api/v1/council-sessions/{session_id}")
     def get_council_session_endpoint(session_id: str, current=Depends(actor_dep)):
+        _check_council_permission(repo, current, "can_read")
         s = council_repo.get_council_session(settings.tenant_id, session_id)
         if not s:
             raise HTTPException(status_code=404, detail="Séance du conseil municipal introuvable.")
         return s
+
+    @app.post("/api/v1/council-sessions/{session_id}/agenda-items")
+    def add_agenda_item_endpoint(
+        session_id: str,
+        body: CouncilAgendaItemInput,
+        current=Depends(actor_dep),
+    ):
+        _check_council_permission(repo, current, "can_edit")
+        try:
+            return council_repo.add_agenda_item(
+                settings.tenant_id,
+                session_id,
+                deliberation_ref=body.deliberation_ref,
+                title=body.title,
+                rapporteur=body.rapporteur,
+                summary_note=body.summary_note,
+            )
+        except DomainError as err:
+            status = 403 if err.code == "forbidden" else 400
+            raise HTTPException(status_code=status, detail={"code": err.code, "message": err.message})
 
     @app.post("/api/v1/council-sessions/{session_id}/attendances")
     def update_attendances_endpoint(
@@ -841,11 +1001,13 @@ def register_council_sessions_routes(
         body: CouncilAttendanceBatchUpdate,
         current=Depends(actor_dep),
     ):
+        _check_council_permission(repo, current, "can_edit")
         atts = [a.model_dump() for a in body.attendances]
         try:
             return council_repo.update_attendances(settings.tenant_id, session_id, atts)
         except DomainError as err:
-            raise HTTPException(status_code=400, detail={"code": err.code, "message": err.message})
+            status = 403 if err.code == "forbidden" else 400
+            raise HTTPException(status_code=status, detail={"code": err.code, "message": err.message})
 
     @app.post("/api/v1/council-sessions/{session_id}/items/{item_id}/vote")
     def record_vote_endpoint(
@@ -854,6 +1016,7 @@ def register_council_sessions_routes(
         body: CouncilVoteInput,
         current=Depends(actor_dep),
     ):
+        _check_council_permission(repo, current, "can_edit")
         try:
             return council_repo.record_vote(
                 settings.tenant_id,
@@ -865,7 +1028,8 @@ def register_council_sessions_routes(
                 votes_nppv=body.votes_nppv,
             )
         except DomainError as err:
-            raise HTTPException(status_code=400, detail={"code": err.code, "message": err.message})
+            status = 403 if err.code == "forbidden" else 400
+            raise HTTPException(status_code=status, detail={"code": err.code, "message": err.message})
 
     @app.post("/api/v1/council-sessions/{session_id}/items/{item_id}/transmit-megalis")
     def transmit_megalis_endpoint(
@@ -873,6 +1037,9 @@ def register_council_sessions_routes(
         item_id: str,
         current=Depends(actor_dep),
     ):
+        _check_council_permission(repo, current, "can_edit")
+        if settings.mode != "demo":
+            raise DomainError("forbidden", "La télétransmission est réservée à la simulation locale.")
         return council_repo.transmit_megalis(settings.tenant_id, session_id, item_id)
 
     @app.post("/api/v1/council-sessions/{session_id}/close")
@@ -881,34 +1048,45 @@ def register_council_sessions_routes(
         body: CouncilSessionCloseInput,
         current=Depends(actor_dep),
     ):
+        _check_council_permission(repo, current, "can_edit")
+        closed_by = _resolve_actor_display_name(repo, settings.tenant_id, current)
         try:
             return council_repo.close_council_session(
                 settings.tenant_id,
                 session_id,
-                closed_by=body.closed_by,
+                closed_by=closed_by,
                 force_quorum=body.force_quorum,
             )
         except DomainError as err:
-            raise HTTPException(status_code=400, detail={"code": err.code, "message": err.message})
+            status = 403 if err.code == "forbidden" else 400
+            raise HTTPException(status_code=status, detail={"code": err.code, "message": err.message})
 
     @app.get("/api/v1/council-sessions/{session_id}/dossier-elus.pdf")
-    def download_dossier_elus_pdf_endpoint(session_id: str):
+    def download_dossier_elus_pdf_endpoint(
+        session_id: str,
+        current=Depends(actor_dep),
+    ):
+        _check_council_permission(repo, current, "can_read")
         session = council_repo.get_council_session(settings.tenant_id, session_id)
         if not session:
             raise HTTPException(status_code=404, detail="Séance introuvable.")
-        pdf_bytes = generate_council_dossier_pdf(session)
+        municipality = app.state.governance.organization(current)["name"]
+        pdf_bytes = generate_council_dossier_pdf(session, municipality=municipality)
+        safe_session_id = re.sub(r"[^A-Za-z0-9._-]", "_", session_id)[:64]
         return Response(
             content=pdf_bytes,
             media_type="application/pdf",
             headers={
-                "Content-Disposition": f'attachment; filename="Dossier_Elus_{session_id}.pdf"',
+                "Content-Disposition": f'attachment; filename="Dossier_Elus_{safe_session_id}.pdf"',
                 "X-Municipal-Act-Hash": session.get("pv_hash", "DRAFT"),
             },
         )
 
     @app.get("/api/v1/council-sessions/{session_id}/deliberations-summary")
     def get_deliberations_summary_endpoint(session_id: str, current=Depends(actor_dep)):
+        _check_council_permission(repo, current, "can_read")
         session = council_repo.get_council_session(settings.tenant_id, session_id)
         if not session:
             raise HTTPException(status_code=404, detail="Séance introuvable.")
-        return generate_deliberations_summary_data(session)
+        municipality = app.state.governance.organization(current)["name"]
+        return generate_deliberations_summary_data(session, municipality=municipality)

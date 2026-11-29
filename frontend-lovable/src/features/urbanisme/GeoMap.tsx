@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {useWorkspace} from '../workspace/context';
+import {usesMunicipalExamples,workspaceOrganizationName} from '../workspace/workspace-presentation.mjs';
 import './geomap.css';
 
 export interface GeoFeature {
@@ -41,17 +42,18 @@ export interface GeoFeature {
 import {projectLonLat, unprojectXY} from './geo-projection.mjs';
 export {projectLonLat, unprojectXY};
 
-const FALLBACK_FEATURES: GeoFeature[] = [
+const DEMO_FEATURES: GeoFeature[] = [
   {
-    id: 'geo-tinduff',
+    id: 'geo-roseaux',
     type: 'Feature',
-    geometry: {type: 'Point', coordinates: [-4.3820, 48.3370]},
+    geometry: {type: 'Point', coordinates: [0,0]},
     properties: {
-      id: 'geo-tinduff',
+      id: 'geo-roseaux',
+      schematic: [440,408],
       project_id: 'TRV-2026-042',
       feature_type: 'port_ouvrage',
-      name: 'Port du Tinduff — Ponton et Cale',
-      port_name: 'Port du Tinduff',
+      name: 'Port des Roseaux — Ponton et Cale',
+      port_name: 'Port des Roseaux',
       condition_rating: 'moyen',
       ouvrage_type: 'Ponton plaisance'
     }
@@ -59,27 +61,29 @@ const FALLBACK_FEATURES: GeoFeature[] = [
   {
     id: 'geo-passage',
     type: 'Feature',
-    geometry: {type: 'Point', coordinates: [-4.4210, 48.3615]},
+    geometry: {type: 'Point', coordinates: [0,0]},
     properties: {
       id: 'geo-passage',
-      project_id: 'TRV-2026-038',
+      schematic: [217,294],
+      project_id: 'TRV-2026-021',
       feature_type: 'port_ouvrage',
-      name: 'Port du Passage — Cale historique',
-      port_name: 'Port du Passage',
+      name: 'Port des Saules — Cale des Pêcheurs',
+      port_name: 'Port des Saules',
       condition_rating: 'bon',
       ouvrage_type: 'Cale de mise à l\'eau'
     }
   },
   {
-    id: 'geo-auberlach',
+    id: 'geo-rive-claire',
     type: 'Feature',
-    geometry: {type: 'Point', coordinates: [-4.3975, 48.3512]},
+    geometry: {type: 'Point', coordinates: [0,0]},
     properties: {
-      id: 'geo-auberlach',
+      id: 'geo-rive-claire',
+      schematic: [355,350],
       project_id: 'TRV-2026-045',
       feature_type: 'port_ouvrage',
-      name: 'Port de l\'Auberlac\'h — Zone de mouillage',
-      port_name: 'Port de l\'Auberlac\'h',
+      name: 'Port de la Rive-Claire — Zone de mouillage',
+      port_name: 'Port de la Rive-Claire',
       condition_rating: 'degrade',
       ouvrage_type: 'Chaîne d\'amarrage'
     }
@@ -87,9 +91,10 @@ const FALLBACK_FEATURES: GeoFeature[] = [
   {
     id: 'geo-parcelle-a12',
     type: 'Feature',
-    geometry: {type: 'Point', coordinates: [-4.3680, 48.3750]},
+    geometry: {type: 'Point', coordinates: [0,0]},
     properties: {
       id: 'geo-parcelle-a12',
+      schematic: [547,212],
       project_id: 'TRV-2026-031',
       feature_type: 'parcelle',
       name: 'Parcelle Exemple A-12 — Centre Bourg',
@@ -107,16 +112,20 @@ export function GeoMap({
   selectedProjectId?: string;
   onSelectFeature?: (feature: GeoFeature) => void;
 }) {
-  const {api} = useWorkspace();
-  const [features, setFeatures] = useState<GeoFeature[]>(FALLBACK_FEATURES);
+  const {api,session,state} = useWorkspace();
+  const demo = usesMunicipalExamples(session);
+  const organizationName = workspaceOrganizationName(session,state.organization);
+  const [features, setFeatures] = useState<GeoFeature[]>(demo ? DEMO_FEATURES : []);
   const [filterType, setFilterType] = useState<string>('all');
   const [viewMode, setViewMode] = useState<'map' | 'list'>('map');
   const [selectedFeature, setSelectedFeature] = useState<GeoFeature | null>(null);
-  const [hoverCoords, setHoverCoords] = useState<[number, number]>([-4.3750, 48.3650]);
+  const [hoverCoords, setHoverCoords] = useState<[number, number] | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     let alive = true;
+    setFeatures(demo ? DEMO_FEATURES : []);
+    setSelectedFeature(null);
     async function loadFeatures() {
       if (!api || typeof api.geoFeatures !== 'function') return;
       try {
@@ -125,8 +134,8 @@ export function GeoMap({
         if (alive && res && Array.isArray(res.features) && res.features.length > 0) {
           setFeatures(res.features);
         }
-      } catch (err) {
-        console.warn('GeoFeatures api fallback used', err);
+      } catch {
+        if (alive && !demo) setFeatures([]);
       } finally {
         if (alive) setLoading(false);
       }
@@ -135,7 +144,7 @@ export function GeoMap({
     return () => {
       alive = false;
     };
-  }, [api]);
+  }, [api,demo]);
 
   const filteredFeatures = useMemo(() => {
     if (filterType === 'all') return features;
@@ -143,6 +152,7 @@ export function GeoMap({
   }, [features, filterType]);
 
   const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (demo) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const svgX = ((e.clientX - rect.left) / rect.width) * 900;
     const svgY = ((e.clientY - rect.top) / rect.height) * 580;
@@ -163,7 +173,7 @@ export function GeoMap({
         <div className="geomap-title-group">
           <h3>
             <Compass size={20} className="text-sky-500" />
-            Cartographie du Territoire — Plougastel-Daoulas
+            Cartographie du territoire · {organizationName}
           </h3>
           <p>Visualisation spatiale des ouvrages portuaires, parcelles d'urbanisme et chantiers.</p>
         </div>
@@ -221,37 +231,37 @@ export function GeoMap({
         <div className="geomap-viewport-wrapper">
           {/* HUD Overlay with Live Coordinates */}
           <div className="geomap-hud">
-            <span>WGS84:</span>
-            <strong>{hoverCoords[0].toFixed(4)}° E, {hoverCoords[1].toFixed(4)}° N</strong>
-            <span className="text-slate-400">| Presqu'île de Plougastel</span>
+            {demo ? <strong>Carte schématique · Keravel-sur-Rive</strong> : hoverCoords && <>
+              <span>WGS84</span>
+              <strong>{hoverCoords[0].toFixed(4)}° E, {hoverCoords[1].toFixed(4)}° N</strong>
+            </>}
           </div>
 
-          {/* SVG Vector Map of Plougastel Peninsula */}
+          {/* SVG Vector Map of Keravel-sur-Rive Peninsula */}
           <svg
             className="geomap-svg"
             viewBox="0 0 900 580"
             onMouseMove={handleMouseMove}
-            aria-label="Carte vectorielle interactive de Plougastel-Daoulas"
+            aria-label={`Carte vectorielle interactive · ${organizationName}`}
           >
             <defs>
               <linearGradient id="seaGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#081426" />
-                <stop offset="50%" stopColor="#0b1b33" />
-                <stop offset="100%" stopColor="#06101e" />
+                <stop offset="0%" stopColor="#E6EEF5" />
+                <stop offset="100%" stopColor="#DCE8F2" />
               </linearGradient>
 
               <linearGradient id="landGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#1e293b" />
-                <stop offset="100%" stopColor="#172234" />
+                <stop offset="0%" stopColor="#FCFBF8" />
+                <stop offset="100%" stopColor="#F4F1EA" />
               </linearGradient>
 
               <radialGradient id="coastGlow" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="rgba(56, 189, 248, 0.25)" />
-                <stop offset="100%" stopColor="rgba(56, 189, 248, 0)" />
+                <stop offset="0%" stopColor="rgba(22, 55, 158, 0.08)" />
+                <stop offset="100%" stopColor="rgba(22, 55, 158, 0)" />
               </radialGradient>
 
               <filter id="pinShadow" x="-20%" y="-20%" width="140%" height="140%">
-                <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#000" floodOpacity="0.6" />
+                <feDropShadow dx="0" dy="1" stdDeviation="2" floodColor="#171614" floodOpacity="0.15" />
               </filter>
             </defs>
 
@@ -259,7 +269,7 @@ export function GeoMap({
             <rect width="900" height="580" fill="url(#seaGrad)" />
 
             {/* Subtle Nautical Coordinate Grid */}
-            <g stroke="rgba(255, 255, 255, 0.04)" strokeWidth="1" strokeDasharray="4 6">
+            <g stroke="#DDD7CB" strokeWidth="1" strokeDasharray="4 6" opacity="0.6">
               <line x1="150" y1="0" x2="150" y2="580" />
               <line x1="300" y1="0" x2="300" y2="580" />
               <line x1="450" y1="0" x2="450" y2="580" />
@@ -275,13 +285,13 @@ export function GeoMap({
             <path
               d="M 280 80 Q 200 280 90 380 Q 150 480 360 520 Q 550 500 850 380 L 850 80 Z"
               fill="none"
-              stroke="rgba(56, 189, 248, 0.08)"
-              strokeWidth="12"
+              stroke="#DDD7CB"
+              strokeWidth="6"
               pointerEvents="none"
             />
 
-            {/* Plougastel Peninsula Landmass Polygon */}
-            {/* Realistically contours the Elorn estuary, Pont de l'Iroise, Le Passage, Armorique, Auberlac'h, Tinduff, Corbeaux */}
+            {/* Keravel-sur-Rive Peninsula Landmass Polygon */}
+            {/* Schematic coastline for the map background. */}
             <path
               d="M 315 100
                  C 290 140, 260 220, 220 290
@@ -298,63 +308,63 @@ export function GeoMap({
                  C 780 180, 680 160, 560 145
                  C 460 130, 370 115, 315 100 Z"
               fill="url(#landGrad)"
-              stroke="#38bdf8"
+              stroke="#102A4C"
+              strokeWidth="1.5"
+              strokeOpacity="0.75"
+              pointerEvents="none"
+            />
+
+            {/* Main road */}
+            <path
+              d="M 315 20 L 315 100 C 320 180, 370 250, 460 270 C 560 290, 700 310, 850 330"
+              fill="none"
+              stroke="#DDD7CB"
               strokeWidth="2.5"
+              strokeDasharray="6 3"
+              strokeOpacity="0.9"
+              pointerEvents="none"
+            />
+            {/* Link to the quay */}
+            <path
+              d="M 460 270 C 440 320, 420 370, 415 440"
+              fill="none"
+              stroke="#DDD7CB"
+              strokeWidth="2"
               strokeOpacity="0.8"
               pointerEvents="none"
             />
 
-            {/* Pont de l'Iroise / RN165 road axis */}
-            <path
-              d="M 315 20 L 315 100 C 320 180, 370 250, 460 270 C 560 290, 700 310, 850 330"
-              fill="none"
-              stroke="#e2e8f0"
-              strokeWidth="3.5"
-              strokeDasharray="8 3"
-              strokeOpacity="0.5"
-              pointerEvents="none"
-            />
-            {/* D29 Route vers Tinduff */}
-            <path
-              d="M 460 270 C 440 320, 420 370, 415 440"
-              fill="none"
-              stroke="#cbd5e1"
-              strokeWidth="2"
-              strokeOpacity="0.4"
-              pointerEvents="none"
-            />
-
             {/* Waterway & Geographic Labels */}
-            <text x="180" y="80" fill="#7dd3fc" fontSize="13" fontWeight="600" letterSpacing="1" opacity="0.75">
-              L'ÉLORN
+            {demo && <><text x="180" y="80" fill="#16379E" fontSize="12" fontWeight="600" letterSpacing="1" opacity="0.7">
+              LA RIVE-CLAIRE
             </text>
-            <text x="60" y="300" fill="#7dd3fc" fontSize="13" fontWeight="600" letterSpacing="1" opacity="0.75">
-              RADE DE BREST
+            <text x="60" y="300" fill="#16379E" fontSize="12" fontWeight="600" letterSpacing="1" opacity="0.7">
+              BAIE DES ROSEAUX
             </text>
-            <text x="210" y="520" fill="#7dd3fc" fontSize="12" fontWeight="500" letterSpacing="0.8" opacity="0.65">
-              Anse de l'Auberlac'h
+            <text x="210" y="520" fill="#16379E" fontSize="11" fontWeight="500" letterSpacing="0.8" opacity="0.6">
+              Anse de la Rive-Claire
             </text>
-            <text x="330" y="65" fill="#94a3b8" fontSize="11" opacity="0.8">
-              Pont de l'Iroise (RN165)
+            <text x="330" y="65" fill="#605A52" fontSize="11" opacity="0.85">
+              Pont des Rives
             </text>
-            <text x="500" y="240" fill="#cbd5e1" fontSize="13" fontWeight="600" opacity="0.7">
-              Plougastel-Daoulas
-            </text>
+            <text x="500" y="240" fill="#171614" fontSize="13" fontWeight="600" opacity="0.85">
+              Keravel-sur-Rive
+            </text></>}
 
             {/* Render Geo Feature Markers */}
             {filteredFeatures.map(f => {
-              const [x, y] = projectLonLat(f.geometry.coordinates[0], f.geometry.coordinates[1]);
+              const [x, y] = demo && f.properties.schematic ? f.properties.schematic : projectLonLat(f.geometry.coordinates[0], f.geometry.coordinates[1]);
               const isSelected = selectedFeature?.id === f.id;
               const type = f.properties.feature_type;
 
-              let fillColor = '#0284c7'; // Port (Sky/Blue)
-              let strokeColor = '#38bdf8';
+              let fillColor = '#16379E'; // Port (Bleu outremer)
+              let strokeColor = '#102A4C';
               if (type === 'parcelle') {
-                fillColor = '#059669'; // Parcelle (Emerald)
-                strokeColor = '#34d399';
+                fillColor = '#1E5A3B'; // Parcelle (Vert forêt / sauge)
+                strokeColor = '#15402A';
               } else if (type === 'chantier_travaux') {
-                fillColor = '#d97706'; // Travaux (Amber)
-                strokeColor = '#fbbf24';
+                fillColor = '#945A14'; // Travaux (Ocre chaud / ambre)
+                strokeColor = '#73440D';
               }
 
               return (
@@ -382,22 +392,21 @@ export function GeoMap({
                   <circle
                     r={isSelected ? '12' : '9'}
                     fill={fillColor}
-                    stroke="#ffffff"
+                    stroke="#FCFBF8"
                     strokeWidth="2"
                     filter="url(#pinShadow)"
                   />
 
                   {/* Inner Symbol Dot */}
-                  <circle r="3.5" fill="#ffffff" />
+                  <circle r="3.5" fill="#FCFBF8" />
 
                   {/* Label on hover or selection */}
                   <text
                     x="14"
                     y="4"
-                    fill="#ffffff"
+                    fill="#171614"
                     fontSize={isSelected ? '12' : '11'}
                     fontWeight={isSelected ? '700' : '500'}
-                    filter="url(#pinShadow)"
                     pointerEvents="none"
                   >
                     {f.properties.name}
@@ -457,10 +466,10 @@ export function GeoMap({
                 </button>
               </div>
 
-              <div className="geomap-drawer-coords">
+              {!demo&&<div className="geomap-drawer-coords">
                 Coordonnées : {selectedFeature.geometry.coordinates[0].toFixed(4)}° E,{' '}
                 {selectedFeature.geometry.coordinates[1].toFixed(4)}° N
-              </div>
+              </div>}
 
               {selectedFeature.properties.port_name && (
                 <div className="text-xs text-slate-300">
@@ -532,8 +541,8 @@ export function GeoMap({
                 <div>
                   <div className="geomap-list-title">{f.properties.name}</div>
                   <div className="geomap-list-meta">
-                    {f.geometry.coordinates[0].toFixed(4)}° E, {f.geometry.coordinates[1].toFixed(4)}° N ·{' '}
-                    {f.properties.port_name || f.properties.parcel_ref || 'Territoire de Plougastel'}
+                    {!demo&&`${f.geometry.coordinates[0].toFixed(4)}° E, ${f.geometry.coordinates[1].toFixed(4)}° N · `}
+                    {f.properties.port_name || f.properties.parcel_ref || organizationName}
                   </div>
                 </div>
               </div>

@@ -398,19 +398,19 @@ export function SessionManager() {
                 <div
                   key={s.id}
                   onClick={() => selectSessionById(s.id)}
-                  className={`p-4 bg-white border rounded-xl cursor-pointer transition-all ${
+                  className={`p-4 bg-[#FCFBF8] border rounded-[4px] cursor-pointer transition-all ${
                     selectedSession?.id === s.id
-                      ? 'border-indigo-600 shadow-sm ring-1 ring-indigo-600'
-                      : 'border-slate-200 hover:border-slate-300'
+                      ? 'border-[#16379E] ring-1 ring-[#16379E]/20'
+                      : 'border-[#DDD7CB] hover:border-[#BFB7A8]'
                   }`}
                 >
                   <div className="flex justify-between items-start gap-2">
-                    <span className="font-semibold text-slate-900 line-clamp-1">{s.title}</span>
+                    <span className="font-medium text-[#171614] line-clamp-1">{s.title}</span>
                     <span className={`session-badge ${s.status}`}>
                       {s.status === 'closed' ? 'Clôturée' : s.status === 'en_cours' ? 'En cours' : 'Brouillon'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-3 mt-2 text-xs text-slate-500">
+                  <div className="flex items-center gap-3 mt-2 text-xs text-[#706B62] font-mono">
                     <span className="flex items-center gap-1">
                       <Calendar className="h-3.5 w-3.5" />
                       {s.session_date}
@@ -432,7 +432,7 @@ export function SessionManager() {
           {/* Active Session Detail Workspace */}
           <div className="lg:col-span-8 flex flex-col gap-4">
             {selectedSession ? (
-              <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
+              <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-6 shadow-xs">
                 {/* Cryptographic Seal Banner if Closed */}
                 {selectedSession.status === 'closed' && (
                   <div className="session-seal-banner">
@@ -723,7 +723,7 @@ export function SessionManager() {
                 )}
               </div>
             ) : (
-              <div className="p-8 bg-white border border-slate-200 rounded-xl text-center text-slate-500">
+              <div className="p-8 bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] text-center text-[#706B62]">
                 Sélectionnez une séance pour afficher son ordre du jour et ses délibérations.
               </div>
             )}
@@ -757,7 +757,7 @@ export function SessionManager() {
               onClick={() => setSelectedInstanceId('ccid')}
               className="flex items-center gap-2"
             >
-              <Building2 className="h-4 w-4 text-purple-600" />
+              <Building2 className="h-4 w-4 text-[#945A14]" />
               CCID (Impôts & Cadastre)
             </Button>
           </div>
@@ -765,49 +765,49 @@ export function SessionManager() {
           {/* Instance Context Card */}
           {selectedInstanceId === 'cao' && (
             <div className="specialized-instance-hero instance-cao">
-              <h3 className="text-lg font-bold text-emerald-950 flex items-center gap-2">
-                <FileCheck className="h-5 w-5 text-emerald-700" />
+              <h3 className="text-lg font-serif font-normal text-[#171614] flex items-center gap-2">
+                <FileCheck className="h-5 w-5 text-[#1E5A3B]" />
                 Commission d'Appel d'Offres (CAO) · Mégalis Bretagne
               </h3>
-              <p className="text-sm text-emerald-800 mt-1">
+              <p className="text-sm text-[#4D4942] mt-1">
                 Instruction des marchés publics formalisés, seuils réglementaires (Travaux : 5 382 000 € HT / Fournitures : 215 000 € HT), traçabilité de l'ouverture des plis et attribution.
               </p>
-              <div className="flex flex-wrap gap-4 mt-3 text-xs font-semibold text-emerald-900">
-                <span>Plateforme : <strong>Mégalis Bretagne</strong></span>
-                <span>Mandat : <strong>2026-2032</strong></span>
-                <span>Présidence : <strong>Maire de Plougastel-Daoulas</strong></span>
+              <div className="flex flex-wrap gap-4 mt-3 text-xs text-[#706B62]">
+                <span>Plateforme : <strong className="text-[#171614]">Mégalis Bretagne</strong></span>
+                <span>Mandat : <strong className="text-[#171614]">2026-2032</strong></span>
+                <span>Présidence : <strong className="text-[#171614]">Maire de Keravel-sur-Rive (Camille Rivel)</strong></span>
               </div>
             </div>
           )}
 
           {selectedInstanceId === 'ccspl' && (
             <div className="specialized-instance-hero instance-ccspl">
-              <h3 className="text-lg font-bold text-sky-950 flex items-center gap-2">
-                <Landmark className="h-5 w-5 text-sky-700" />
+              <h3 className="text-lg font-serif font-normal text-[#171614] flex items-center gap-2">
+                <Landmark className="h-5 w-5 text-[#16379E]" />
                 Commission Consultative des Services Publics Locaux (CCSPL)
               </h3>
-              <p className="text-sm text-sky-800 mt-1">
-                Contrôle annuel des délégations de service public : eau potable, assainissement collectif (Eau du Ponant), gestion du port de plaisance du Tinduff, et rapport sur le prix et la qualité des services.
+              <p className="text-sm text-[#4D4942] mt-1">
+                Contrôle annuel des délégations de service public : eau potable, assainissement collectif (Eaux des Rives), gestion du port de plaisance des Roseaux, et rapport sur le prix et la qualité des services.
               </p>
-              <div className="flex flex-wrap gap-4 mt-3 text-xs font-semibold text-sky-900">
-                <span>Délégations suivies : <strong>Eau, Assainissement, Déchets, Port</strong></span>
-                <span>Périodicité des rapports : <strong>Annuelle</strong></span>
+              <div className="flex flex-wrap gap-4 mt-3 text-xs text-[#706B62]">
+                <span>Délégations suivies : <strong className="text-[#171614]">Eau, Assainissement, Déchets, Port</strong></span>
+                <span>Périodicité des rapports : <strong className="text-[#171614]">Annuelle</strong></span>
               </div>
             </div>
           )}
 
           {selectedInstanceId === 'ccid' && (
             <div className="specialized-instance-hero instance-ccid">
-              <h3 className="text-lg font-bold text-purple-950 flex items-center gap-2">
-                <Building2 className="h-5 w-5 text-purple-700" />
+              <h3 className="text-lg font-serif font-normal text-[#171614] flex items-center gap-2">
+                <Building2 className="h-5 w-5 text-[#945A14]" />
                 Commission Communale des Impôts Directs (CCID)
               </h3>
-              <p className="text-sm text-purple-800 mt-1">
-                Évaluation et mise à jour des valeurs locatives cadastrales des locaux commerciaux et d'habitation sur l'ensemble des sections cadastrales communales, en liaison avec le Service des Impôts des Particuliers (SIP Brest Ouest).
+              <p className="text-sm text-[#4D4942] mt-1">
+                Évaluation et mise à jour des valeurs locatives cadastrales des locaux commerciaux et d'habitation sur l'ensemble des sections cadastrales communales, en liaison avec le Service des Impôts des Particuliers (SIP Pont-des-Rives Ouest).
               </p>
-              <div className="flex flex-wrap gap-4 mt-3 text-xs font-semibold text-purple-900">
-                <span>Commissaires : <strong>8 titulaires & 8 suppléants</strong></span>
-                <span>Périmètre : <strong>Sections A à Z (Plougastel)</strong></span>
+              <div className="flex flex-wrap gap-4 mt-3 text-xs text-[#706B62]">
+                <span>Commissaires : <strong className="text-[#171614]">8 titulaires & 8 suppléants</strong></span>
+                <span>Périmètre : <strong className="text-[#171614]">Sections A à Z (Keravel-sur-Rive)</strong></span>
               </div>
             </div>
           )}
@@ -899,7 +899,7 @@ export function SessionManager() {
               <input
                 name="location"
                 required
-                defaultValue="Hôtel de Ville de Plougastel-Daoulas"
+                defaultValue="Hôtel de Ville de Keravel-sur-Rive"
                 className="w-full mt-1 px-3 py-2 border rounded-md"
               />
             </label>

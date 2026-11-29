@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+import json
+import re
+from typing import Any, Dict, Optional
 from fastapi import Depends, FastAPI, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from .connector_routes import generate_magic_token, get_magic_link_secret
 from .domain import DomainError
+from .mandat_demo import COMMUNE
 from .intelligence_juridique import (
     evaluate_delegation_rule,
     compute_legal_timeline,
@@ -15,6 +19,7 @@ from .intelligence_juridique import (
     get_public_register_act,
     format_official_signature_block,
 )
+from .project_access import access_scope
 
 
 class EvaluateThresholdPayload(BaseModel):
@@ -42,6 +47,11 @@ def register_intelligence_routes(
 ) -> None:
     """Enregistre les routes d'intelligence juridique et registre public."""
 
+    def require_local_portal():
+        settings = getattr(app.state, "settings", None)
+        if settings is None or settings.mode != "demo":
+            raise DomainError("forbidden", "Le portail citoyen est réservé à la recette locale.")
+
     # 1. Évaluation des seuils et délégations
     @app.post("/api/v1/workflows/evaluate-threshold")
     def evaluate_threshold(payload: EvaluateThresholdPayload, current=Depends(actor)):
@@ -63,60 +73,60 @@ def register_intelligence_routes(
     @app.get("/api/v1/workflows/{workflow_id}/proof-bundle")
     def download_proof_bundle(
         workflow_id: str,
-        town_name: str = "Ville de Plougastel-Daoulas",
+        town_name: str = COMMUNE,
         current=Depends(actor),
     ):
-        # Récupération de l'instance ou génération d'un dossier conforme certifié
+        if not workflow_engine or not hasattr(workflow_engine, "get_instance"):
+            raise DomainError("not_found", f"Instance de workflow {workflow_id} introuvable.")
+
+        inst = workflow_engine.get_instance(workflow_id, tenant_id=tenant)
+        if not inst:
+            raise DomainError("not_found", f"Instance de workflow {workflow_id} introuvable.")
+
+        # Vérification CCAS
+        if inst.get("definition_commission") == "commission-2":
+            scope = access_scope(repo, current)
+            if not scope.commission_capabilities("commission-2").get("can_read"):
+                raise DomainError("forbidden", "Accès refusé au dossier de preuve confidentiel CCAS.")
+
+        vars_dict = inst.get("variables") or {}
+        applicant = vars_dict.get("demandeur") or vars_dict.get("applicant") or "Demandeur non spécifié"
+        preview_article = (
+            vars_dict.get("contenu_acte")
+            or vars_dict.get("previewArticle")
+            or "Aucun projet d’acte n’a été enregistré pour cette recette."
+        )
+
+        audit_trail = []
+        if hasattr(workflow_engine, "get_instance_audit_trail"):
+            real_audit = workflow_engine.get_instance_audit_trail(workflow_id, tenant_id=tenant)
+            for a in real_audit:
+                audit_trail.append(
+                    {
+                        "timestamp": a.get("created_at", ""),
+                        "author": a.get("actor_id", "Agent"),
+                        "role": "Habilité",
+                        "stepName": a.get("action", "Action"),
+                        "comment": json.dumps(a.get("variables_diff", {}), ensure_ascii=False),
+                        "sha256": a.get("sha256_hash", ""),
+                    }
+                )
+
         dossier: Dict[str, Any] = {
-            "id": workflow_id,
-            "title": f"Dossier juridique municipal {workflow_id}",
-            "applicant": "Entreprise Ouest Réseaux / Particulier",
-            "previewArticle": (
-                "ARTICLE 1ER : Le présent acte est certifié exécutoire conformément aux dispositions "
-                "du Code Général des Collectivités Territoriales (CGCT).\n"
-                "ARTICLE 2 : Transmission effectuée en préfecture au titre du contrôle de légalité.\n"
-                "ARTICLE 3 : Notification immédiate au demandeur."
-            ),
-            "auditTrail": [
-                {
-                    "timestamp": "2026-11-19T09:12:00Z",
-                    "author": "Loïc Kerbrat",
-                    "role": "Directeur des Services Techniques",
-                    "stepName": "Visa de conformité technique",
-                    "comment": "Conforme aux prescriptions de voirie communale.",
-                    "sha256": "8f4e2b10a34c56789abcdef0123456789abcdef0123456789abcdef012345678",
-                },
-                {
-                    "timestamp": "2026-11-20T10:30:00Z",
-                    "author": "Dominique CAP",
-                    "role": "Maire de Plougastel-Daoulas",
-                    "stepName": "Signature finale exécutoire",
-                    "comment": "Arrêté signé et certifié exécutoire.",
-                    "sha256": "4a5c6d7e8f90123456789abcdef0123456789abcdef0123456789abcdef01234",
-                },
-            ],
+            "id": inst.get("business_key") or inst.get("id") or workflow_id,
+            "title": inst.get("title") or f"Dossier juridique municipal {workflow_id}",
+            "applicant": applicant,
+            "previewArticle": preview_article,
+            "auditTrail": audit_trail,
             "signatureBlock": format_official_signature_block(
-                signatory_title="Maire de Plougastel-Daoulas",
+                signatory_title=f"Maire de {town_name}",
                 delegation_active=False,
             ),
         }
 
-        # Si le workflow existe dans workflow_engine, on enrichit les données réelles
-        if workflow_engine and hasattr(workflow_engine, "get_instance"):
-            try:
-                inst = workflow_engine.get_instance(workflow_id)
-                if inst:
-                    dossier["title"] = inst.get("title", dossier["title"])
-                    if "variables" in inst:
-                        vars_dict = inst["variables"]
-                        dossier["applicant"] = vars_dict.get("demandeur", dossier["applicant"])
-                        if "contenu_acte" in vars_dict:
-                            dossier["previewArticle"] = vars_dict["contenu_acte"]
-            except Exception:
-                pass
-
         zip_bytes = generate_proof_bundle_zip(dossier, town_name=town_name)
-        filename = f"dossier-preuve-{workflow_id}.zip"
+        safe_workflow_id = re.sub(r"[^A-Za-z0-9._-]", "_", workflow_id)[:64]
+        filename = f"dossier-preuve-{safe_workflow_id}.zip"
 
         return Response(
             content=zip_bytes,
@@ -134,12 +144,32 @@ def register_intelligence_routes(
         category: Optional[str] = Query(default=None),
     ):
         """Liste publique des actes administratifs (Sécurité : données CCAS strictement impossibles)."""
-        return list_public_register_acts(query=q, category=category)
+        require_local_portal()
+        return list_public_register_acts(repo=repo, tenant_id=tenant, query=q, category=category)
 
     @app.get("/api/v1/public/registre/{ref}")
     def public_register_detail(ref: str):
         """Consultation d'un acte municipal public officiel avec horodatage et visas scellés."""
-        act = get_public_register_act(ref)
+        require_local_portal()
+        act = get_public_register_act(ref, repo=repo, tenant_id=tenant)
         if not act:
             raise DomainError("not_found", f"L'acte municipal '{ref}' est introuvable ou non communicable.")
         return act
+
+    @app.get("/api/v1/public/suivi/demo-token")
+    def get_public_suivi_demo_token():
+        """Fournit un jeton HMAC signé avec expiration pour la démonstration du portail citoyen."""
+        require_local_portal()
+        settings = getattr(app.state, "settings", None)
+        secret = get_magic_link_secret(settings)
+        token = generate_magic_token("PC-2026-042", tenant, secret)
+        return {
+            "token": token,
+            "ref": "PC-2026-042",
+            "url": f"/#/suivi-public/{token}",
+            "expires_in_hours": 72,
+        }
+
+    @app.post("/api/v1/public/suivi/pieces")
+    def upload_public_piece():
+        raise DomainError("forbidden", "Le dépôt de pièces depuis le portail citoyen est indisponible.")

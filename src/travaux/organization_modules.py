@@ -9,9 +9,10 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -34,10 +35,10 @@ MODULES_CATALOG = [
     {
         "key": "core_workflows",
         "name": "Circuits de validation BPMN",
-        "description": "Moteur de circuits BPMN 2.0, visas régaliens, signatures et journal d'audit",
+        "description": "Circuits de validation, visas régaliens, signatures et journal d'audit",
         "category": "socle",
         "locked": True,
-        "circuits": ["Moteur BPMN 2.0"],
+        "circuits": ["Circuits de validation"],
         "icon": "GitBranch",
     },
     {
@@ -117,7 +118,7 @@ MODULES_CATALOG = [
     {
         "key": "ai_assistant",
         "name": "Assistant IA & Prompt-to-BPMN",
-        "description": "Génération automatique de processus BPMN 2.0 et assistance à la rédaction d'arrêtés",
+        "description": "Création de circuits de validation et assistance à la rédaction d'arrêtés",
         "category": "options",
         "locked": False,
         "circuits": ["Studio IA"],
@@ -157,8 +158,8 @@ CORE_LOCKED_KEYS = {m["key"] for m in MODULES_CATALOG if m.get("locked")}
 
 # Presets en 1 clic
 PRESETS = {
-    "iterop_pure": {
-        "id": "iterop_pure",
+    "circuits_seuls": {
+        "id": "circuits_seuls",
         "label": "Circuits seuls",
         "description": "Socle uniquement : circuits de validation, documents et coffre certifié",
         "modules": ["core_directory", "core_workflows", "core_documents"],
@@ -225,24 +226,30 @@ class OrganizationModulesUpdateInput(BaseModel):
 
 
 # -----------------------------------------------------------------------------
-# Repository SQLite Isolé (WAL)
+# Repository SQLite Isolé (WAL / Réutilisation de connexion)
 # -----------------------------------------------------------------------------
 
 class OrganizationModulesRepository:
-    def __init__(self, db_path: Path | str):
-        self.db_path = Path(db_path)
+    def __init__(self, repo_or_db_path: Any, *, mandat_demo: bool = False):
+        self.mandat_demo = mandat_demo
+        if hasattr(repo_or_db_path, "_db"):
+            self.repo = repo_or_db_path
+            self._db = repo_or_db_path._db
+            self._lock = repo_or_db_path._lock
+            self.db_path = getattr(repo_or_db_path, "db_path", None)
+        else:
+            self.repo = None
+            self.db_path = Path(repo_or_db_path)
+            self._db = sqlite3.connect(str(self.db_path), timeout=30.0, check_same_thread=False)
+            self._db.row_factory = sqlite3.Row
+            self._lock = threading.RLock()
+            self._db.execute("PRAGMA journal_mode=WAL;")
+            self._db.execute("PRAGMA busy_timeout=5000;")
         self._init_db()
 
-    def _get_connection(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path), timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL;")
-        conn.execute("PRAGMA busy_timeout=5000;")
-        return conn
-
     def _init_db(self):
-        with self._get_connection() as conn:
-            conn.execute(
+        with self._lock:
+            self._db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS organization_module_configs (
                     tenant_id TEXT PRIMARY KEY,
@@ -256,18 +263,17 @@ class OrganizationModulesRepository:
                 );
                 """
             )
-            conn.commit()
+            self._db.commit()
 
-    def get_or_create_default(self, tenant_id: str, default_name: str = "Ville de Plougastel-Daoulas") -> Dict[str, Any]:
-        with self._get_connection() as conn:
-            cur = conn.execute(
+    def get_or_create_default(self, tenant_id: str, default_name: str = "Collectivité territoriale") -> Dict[str, Any]:
+        with self._lock:
+            cur = self._db.execute(
                 "SELECT * FROM organization_module_configs WHERE tenant_id = ?",
                 (tenant_id,)
             )
             row = cur.fetchone()
             if row:
                 modules = json.loads(row["enabled_modules_json"])
-                # Assure that all locked core modules are present
                 modules = list(set(modules).union(CORE_LOCKED_KEYS))
                 return {
                     "tenant_id": row["tenant_id"],
@@ -280,12 +286,14 @@ class OrganizationModulesRepository:
                     "updated_at": row["updated_at"],
                 }
 
-            # Create default with all modules enabled (Commune littorale Plougastel)
             now = datetime.now(timezone.utc).isoformat()
             modules_json = json.dumps(ALL_MODULE_KEYS)
-            insee = "29189" if "plougastel" in tenant_id.lower() or "demo" in tenant_id.lower() else ""
-            domain = "plougastel.fr" if "plougastel" in tenant_id.lower() or "demo" in tenant_id.lower() else ""
-            conn.execute(
+            insee = domain = ""
+            if self.mandat_demo:
+                from .mandat_demo import COMMUNE, MAIL_DOMAIN
+
+                default_name, insee, domain = COMMUNE, "", MAIL_DOMAIN
+            self._db.execute(
                 """
                 INSERT INTO organization_module_configs 
                 (tenant_id, name, insee_code, stratum, email_domain, enabled_modules_json, created_at, updated_at)
@@ -293,7 +301,7 @@ class OrganizationModulesRepository:
                 """,
                 (tenant_id, default_name, insee, "3500-15000", domain, modules_json, now, now)
             )
-            conn.commit()
+            self._db.commit()
             return {
                 "tenant_id": tenant_id,
                 "name": default_name,
@@ -306,20 +314,19 @@ class OrganizationModulesRepository:
             }
 
     def update_modules(self, tenant_id: str, enabled_modules: List[str]) -> Dict[str, Any]:
-        # Enforce locked modules presence
         final_modules = list(set(enabled_modules).union(CORE_LOCKED_KEYS))
         now = datetime.now(timezone.utc).isoformat()
         modules_json = json.dumps(final_modules)
 
-        with self._get_connection() as conn:
-            cur = conn.execute(
+        with self._lock:
+            cur = self._db.execute(
                 "SELECT tenant_id FROM organization_module_configs WHERE tenant_id = ?",
                 (tenant_id,)
             )
             if not cur.fetchone():
                 self.get_or_create_default(tenant_id)
 
-            conn.execute(
+            self._db.execute(
                 """
                 UPDATE organization_module_configs 
                 SET enabled_modules_json = ?, updated_at = ?
@@ -327,7 +334,7 @@ class OrganizationModulesRepository:
                 """,
                 (modules_json, now, tenant_id)
             )
-            conn.commit()
+            self._db.commit()
 
         return self.get_or_create_default(tenant_id)
 
@@ -341,8 +348,8 @@ class OrganizationModulesRepository:
         now = datetime.now(timezone.utc).isoformat()
         modules_json = json.dumps(final_modules)
 
-        with self._get_connection() as conn:
-            conn.execute(
+        with self._lock:
+            self._db.execute(
                 """
                 INSERT INTO organization_module_configs 
                 (tenant_id, name, insee_code, stratum, email_domain, enabled_modules_json, created_at, updated_at)
@@ -350,7 +357,7 @@ class OrganizationModulesRepository:
                 """,
                 (tenant_id, data.name, data.insee_code, data.stratum, data.email_domain, modules_json, now, now)
             )
-            conn.commit()
+            self._db.commit()
 
         return {
             "tenant_id": tenant_id,
@@ -374,14 +381,18 @@ class OrganizationModulesRepository:
 # Enregistrement des Routes FastAPI
 # -----------------------------------------------------------------------------
 
-def register_organization_modules_routes(app, db_path: Path | str, tenant: str, actor_dependency):
-    modules_repo = OrganizationModulesRepository(db_path)
+def register_organization_modules_routes(app: Any, repo_or_db_path: Any, tenant: str, actor_dependency: Any, *, mandat_demo: bool = False):
+    modules_repo = OrganizationModulesRepository(repo_or_db_path, mandat_demo=mandat_demo)
     app.state.organization_modules_repo = modules_repo
 
     router = APIRouter(prefix="/api/v1/organizations", tags=["organizations_modules"])
 
+    def _require_admin(current: Dict[str, Any]):
+        if current.get("role") != "admin" and not current.get("permissions", {}).get("organization", {}).get("write"):
+            raise HTTPException(status_code=403, detail="Opération réservée aux administrateurs.")
+
     @router.get("/current/modules")
-    def get_current_modules(request: Request):
+    def get_current_modules(request: Request, current=Depends(actor_dependency)):
         cfg = modules_repo.get_or_create_default(tenant)
         return {
             **cfg,
@@ -390,7 +401,12 @@ def register_organization_modules_routes(app, db_path: Path | str, tenant: str, 
         }
 
     @router.patch("/current/modules")
-    def update_current_modules(payload: OrganizationModulesUpdateInput, request: Request):
+    def update_current_modules(
+        payload: OrganizationModulesUpdateInput,
+        request: Request,
+        current=Depends(actor_dependency),
+    ):
+        _require_admin(current)
         updated = modules_repo.update_modules(tenant, payload.enabled_modules)
         return {
             "status": "success",
@@ -401,7 +417,12 @@ def register_organization_modules_routes(app, db_path: Path | str, tenant: str, 
         }
 
     @router.post("")
-    def create_organization_endpoint(payload: OrganizationCreateInput, request: Request):
+    def create_organization_endpoint(
+        payload: OrganizationCreateInput,
+        request: Request,
+        current=Depends(actor_dependency),
+    ):
+        _require_admin(current)
         created = modules_repo.create_organization(payload)
         return {
             "status": "created",

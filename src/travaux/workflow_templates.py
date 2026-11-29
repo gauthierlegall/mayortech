@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from .workflow_engine import BpmnXmlBuilder
+from .mandat_demo import fictionalize_fixture
 
 
 MUNICIPAL_TEMPLATES: List[Dict[str, Any]] = [
@@ -254,10 +255,11 @@ MUNICIPAL_TEMPLATES: List[Dict[str, Any]] = [
 ]
 
 
-def seed_municipal_templates(repo: Any, tenant_id: str) -> List[Dict[str, Any]]:
+def seed_municipal_templates(repo: Any, tenant_id: str, *, mandat_demo: bool = False) -> List[Dict[str, Any]]:
     """Seeds the 10 municipal templates into the database if not already present."""
     seeded = []
-    for tmpl in MUNICIPAL_TEMPLATES:
+    templates = fictionalize_fixture(MUNICIPAL_TEMPLATES) if mandat_demo else MUNICIPAL_TEMPLATES
+    for tmpl in templates:
         key = tmpl["key"]
         existing = repo.list_definitions(tenant_id)
         if any(d["key"] == key for d in existing):
@@ -288,7 +290,7 @@ def seed_municipal_templates(repo: Any, tenant_id: str) -> List[Dict[str, Any]]:
     return seeded
 
 
-def seed_demo_workflow_instances(token_engine: Any, repo: Any, tenant_id: str) -> None:
+def seed_demo_workflow_instances(token_engine: Any, repo: Any, tenant_id: str, *, mandat_demo: bool = False) -> None:
     """Pre-seeds active demonstration instances for Play Inbox and Watch Dashboard."""
     if repo.list_instances(tenant_id):
         return
@@ -296,9 +298,12 @@ def seed_demo_workflow_instances(token_engine: Any, repo: Any, tenant_id: str) -
     defs = repo.list_definitions(tenant_id)
     by_key = {d["key"]: d for d in defs}
 
+    def start_instance(**values):
+        token_engine.start_instance(**(fictionalize_fixture(values) if mandat_demo else values))
+
     # 1. Urbanisme ADS
     if "urbanisme_ads" in by_key:
-        token_engine.start_instance(
+        start_instance(
             tenant_id=tenant_id,
             definition_id=by_key["urbanisme_ads"]["id"],
             business_key="PC-2026-042",
@@ -315,7 +320,7 @@ def seed_demo_workflow_instances(token_engine: Any, repo: Any, tenant_id: str) -
 
     # 2. Marchés Publics CAO
     if "marches_cao" in by_key:
-        token_engine.start_instance(
+        start_instance(
             tenant_id=tenant_id,
             definition_id=by_key["marches_cao"]["id"],
             business_key="MAPA-2026-018",
@@ -331,7 +336,7 @@ def seed_demo_workflow_instances(token_engine: Any, repo: Any, tenant_id: str) -
 
     # 3. CCAS Aide d'Urgence
     if "ccas_aide_sociale" in by_key:
-        token_engine.start_instance(
+        start_instance(
             tenant_id=tenant_id,
             definition_id=by_key["ccas_aide_sociale"]["id"],
             business_key="CCAS-2026-089",

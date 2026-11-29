@@ -13,18 +13,31 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import html
 import io
 import json
-from pathlib import Path
+import re
+import sqlite3
 from typing import Any, Dict, List, Optional
 import zipfile
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse
 
 from .domain import DomainError, utc_now
+from .project_access import access_scope
+from .mandat_demo import fictionalize_fixture, is_mandat_demo
 
 GENESIS_PREV_HASH = "0" * 64
+
+
+def _is_social_audit_entry(entry):
+    details = entry.get("details") or {}
+    return (
+        str(entry.get("document_ref", "")).startswith("CCAS-")
+        or entry.get("action") in {"rgpd_consultation_dossier_ccas", "rgpd_consultation_dossiers_familles"}
+        or details.get("commission_id") in {"commission-2", "comm_solidarites_enfance", "enfance_sociale"}
+    )
 
 AUDIT_CHAIN_SCHEMA = """
 CREATE TABLE IF NOT EXISTS audit_chain_entries (
@@ -55,9 +68,14 @@ def compute_entry_hash(
     document_ref: str,
     document_sha256: str,
     prev_hash: str,
+    tenant_id: str = "",
+    actor_name: str = "",
+    actor_role: str = "",
+    details: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Calcule le hash SHA-256 d'une entrée chaînée."""
-    payload = f"{chain_index}|{timestamp}|{actor_id}|{action}|{document_ref}|{document_sha256}|{prev_hash}"
+    """Calcule le hash SHA-256 d'une entrée chaînée avec sérialisation canonique."""
+    canon_details = json.dumps(details or {}, sort_keys=True, separators=(",", ":"))
+    payload = f"{tenant_id}|{chain_index}|{timestamp}|{actor_id}|{actor_name}|{actor_role}|{action}|{document_ref}|{document_sha256}|{canon_details}|{prev_hash}"
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -133,6 +151,10 @@ class AuditChainRepository:
                 document_ref=document_ref,
                 document_sha256=document_sha256,
                 prev_hash=prev_hash,
+                tenant_id=tenant_id,
+                actor_name=actor_name,
+                actor_role=actor_role,
+                details=details,
             )
 
             db.execute(
@@ -176,7 +198,8 @@ class AuditChainRepository:
         }
 
     def list_entries(self, tenant_id: str) -> List[Dict[str, Any]]:
-        with self._repo._transaction() as db:
+        with self._repo._lock:
+            db = self._repo._db
             rows = db.execute(
                 """
                 SELECT chain_index, entry_id, timestamp, actor_id, actor_name,
@@ -242,6 +265,10 @@ class AuditChainRepository:
                 document_ref=entry["document_ref"],
                 document_sha256=entry["document_sha256"],
                 prev_hash=entry["prev_hash"],
+                tenant_id=tenant_id,
+                actor_name=entry.get("actor_name", ""),
+                actor_role=entry.get("actor_role", ""),
+                details=entry.get("details"),
             )
             if recomputed != entry["entry_hash"]:
                 err_msg = f"Altération cryptographique à l'index {entry['chain_index']} : hash recalculé {recomputed} != hash enregistré {entry['entry_hash']}"
@@ -267,7 +294,7 @@ class AuditChainRepository:
             "message": "Intégrité mathématique de la chaîne d'audit vérifiée avec succès (0 altération détectée).",
         }
 
-    def seed_default_audit_chain(self, tenant_id: str):
+    def seed_default_audit_chain(self, tenant_id: str, *, mandat_demo: bool = False):
         """Initialise la chaîne d'audit avec les visas de démonstration de Plougastel."""
         entries = self.list_entries(tenant_id)
         if entries:
@@ -299,7 +326,7 @@ class AuditChainRepository:
                 "visa",
                 "ARR-2026-019",
                 "8c3b2e5f1a9d47c68c3b2e5f1a9d47c6",
-                "Erwan KERVRAN",
+                "Erwan KERVELLA",
                 "Responsable CTM",
                 {"motif": "Avis technique favorable pour signalisation et déviation"},
                 "2026-11-19T09:45:00Z",
@@ -309,7 +336,7 @@ class AuditChainRepository:
                 "visa",
                 "MP-2026-008",
                 "3d9f7a2b1c8e54a03d9f7a2b1c8e54a0",
-                "Marie ROLLAND",
+                "Laurence Bernard",
                 "Directrice Générale des Services",
                 {"motif": "Contrôle financier DGS accordé sans réserve"},
                 "2026-11-19T10:15:00Z",
@@ -319,14 +346,14 @@ class AuditChainRepository:
                 "visa",
                 "PC-2026-042",
                 "9f86d081884c7d659a2feaa0c55ad015",
-                "Marie ROLLAND",
+                "Laurence Bernard",
                 "Directrice Générale des Services",
                 {"motif": "Modification coquille en relecture v1.1 scellée"},
                 "2026-11-20T08:30:00Z",
             ),
         ]
 
-        for s in seeds:
+        for s in (fictionalize_fixture(seeds) if mandat_demo else seeds):
             self.append_entry(
                 tenant_id=tenant_id,
                 actor_id=s[0],
@@ -340,103 +367,218 @@ class AuditChainRepository:
             )
 
     def generate_sovereign_export(self, tenant_id: str) -> bytes:
-        """Génère l'archive ZIP ouverte garantissant la réversibilité totale (Anti-Vendor Lock-In)."""
+        """Exporte les sections de la recette dans des formats ouverts."""
         buffer = io.BytesIO()
         verification = self.verify_chain(tenant_id)
+        if not verification["valid"]:
+            raise DomainError("export_unavailable", "La chaîne d’audit ne peut pas être vérifiée.")
         entries = self.list_entries(tenant_id)
+
+        # Exclure les entrées CCAS / secret L.226-13 de l'export souverain communicable
+        filtered_entries = [
+            e for e in entries
+            if not _is_social_audit_entry(e)
+            and (not isinstance(e.get("details"), dict) or e.get("details", {}).get("visibility") != "restricted")
+        ]
+
+        # Résolution du nom officiel de la collectivité
+        org_name = tenant_id
+        try:
+            with self._repo._lock:
+                db = self._repo._db
+                row = db.execute("SELECT name FROM organization_profiles WHERE tenant_id = ?", (tenant_id,)).fetchone()
+                if row and row[0]:
+                    org_name = row[0]
+        except (TypeError, ValueError, sqlite3.Error) as exc:
+            raise DomainError("export_unavailable", "Les informations de la collectivité sont indisponibles.") from exc
 
         with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
             # 1. Manifeste et documentation ouverte
-            readme_text = f"""# EXPORT SOUVERAIN MAYORTECH — VILLE DE PLOUGASTEL-DAOULAS
-Date d'exportation : {utc_now()}
-Standard : Formats ouverts et interopérables (Anti-Vendor Lock-In)
+            readme_text = f"""# EXPORT DE RECETTE MANDAT · {org_name.upper()}
 
-Cet export contient l'intégralité des données de votre collectivité :
-1. /audit/ : Journal d'audit chaîné SHA-256 inaltérable (norme ISO/IEC 19510) + Certificat d'intégrité.
-2. /actes/ : Actes officiels, arrêtés et permis de construire (format HTML/PDF/A conforme).
-3. /workflows/ : Schémas des circuits de validation municipaux au format standard XML BPMN 2.0.
-4. /registres/ : Données tabulaires en format ouvert CSV (Dossiers, Délibérations, Annuaire).
+Date d'exportation {utc_now()}
 
-La commune conserve 100 % de sa souveraineté numérique. Vos données sont réutilisables dans n'importe quel autre système.
+1. /audit/ contient les vérifications et les entrées communicables du journal interne.
+2. /actes/ contient les projets d’actes de recette au format HTML.
+3. /workflows/ contient les définitions BPMN enregistrées.
+4. /registres/ contient les tableaux CSV disponibles dans cette recette.
+
+Cette archive de recette couvre les sections ci-dessus et exclut les données confidentielles.
 """
             zf.writestr("README_REVERSIBILITE.md", readme_text)
 
-            # 2. Section Audit et chaîne SHA-256
-            audit_json = json.dumps(entries, indent=2, ensure_ascii=False)
+            # 2. Section Audit et chaîne SHA-256 (hors CCAS)
+            audit_json = json.dumps(filtered_entries, indent=2, ensure_ascii=False)
             zf.writestr("audit/journal_audit_chaine_sha256.json", audit_json)
 
-            cert_data = {
-                "collectivite": "Ville de Plougastel-Daoulas",
-                "code_insee": "29189",
-                "date_certification": utc_now(),
+            verification_data = {
+                "collectivite": org_name,
+                "tenant_id": tenant_id,
+                "verified_at": utc_now(),
                 "audit_verification": verification,
-                "norme": "Ordonnance n° 2021-1310 du 7 octobre 2021 & RGPD UE 2016/679",
-                "signature_autorite": "MayorTech Sovereign Vault SHA-256",
+                "purpose": "Vérification interne de la chaîne de hachage",
             }
-            zf.writestr("audit/certificat_integrite.json", json.dumps(cert_data, indent=2, ensure_ascii=False))
+            zf.writestr("audit/verification_integrite.json", json.dumps(verification_data, indent=2, ensure_ascii=False))
 
-            # 3. Section Actes municipaux
-            pc_html = """<!DOCTYPE html>
-<html lang="fr"><head><meta charset="UTF-8"><title>PC-2026-042</title></head>
+            audit_csv = io.StringIO()
+            aw = csv.writer(audit_csv)
+            aw.writerow(["chain_index", "entry_id", "timestamp", "actor_id", "actor_name", "actor_role", "action", "document_ref", "document_sha256", "prev_hash", "entry_hash"])
+            for e in filtered_entries:
+                aw.writerow([e["chain_index"], e["entry_id"], e["timestamp"], e["actor_id"], e["actor_name"], e["actor_role"], e["action"], e["document_ref"], e["document_sha256"], e["prev_hash"], e["entry_hash"]])
+            zf.writestr("audit/journal_audit.csv", audit_csv.getvalue())
+
+            # 3. Section Actes municipaux réels depuis SQLite (hors CCAS)
+            try:
+                with self._repo._lock:
+                    db = self._repo._db
+                    wf_rows = db.execute(
+                        """SELECT i.id, i.business_key, i.title, i.variables_json, d.commission_id
+                           FROM workflow_instances i
+                           LEFT JOIN workflow_definitions d ON d.id = i.definition_id
+                           WHERE i.tenant_id = ?
+                           ORDER BY i.created_at ASC""",
+                        (tenant_id,),
+                    ).fetchall()
+                    for r in wf_rows:
+                        if (
+                            r["commission_id"] in ("commission-2", "comm_solidarites_enfance", "enfance_sociale")
+                            or (r["business_key"] and r["business_key"].startswith("CCAS-"))
+                        ):
+                            continue
+                        ref = r["business_key"] or r["id"]
+                        title = r["title"] or "Acte municipal"
+                        vars_dict = json.loads(r["variables_json"]) if r["variables_json"] else {}
+                        content = vars_dict.get("contenu_acte") or vars_dict.get("previewArticle") or ""
+                        safe_ref = re.sub(r"[^A-Za-z0-9._-]", "_", ref)
+                        act_html = f"""<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8"><title>{html.escape(ref)}</title></head>
 <body style="font-family:serif; max-width:800px; margin:40px auto; line-height:1.6;">
-<h1>VILLE DE PLOUGASTEL-DAOULAS</h1>
-<h2>Arrêté Municipal n° PC-2026-042</h2>
-<p>Permis de Construire · Extension & Toiture Ardoise Ty-Ar-Braz</p>
-<p>ARTICLE 1ER : Les travaux déclarés sous le formulaire Cerfa 13406*12 numéro PC-2026-042 portant sur la rénovation de toiture en ardoise naturelle et extension de 38 m² sont AUTORISÉS.</p>
-<p>ARTICLE 2 : Les eaux pluviales devront impérativement être infiltrées à la parcelle.</p>
-<p>ARTICLE 3 : Le présent arrêté est transmis au contrôle de légalité (@CTES) et certifié exécutoire.</p>
-<hr/><p><small>Empreinte SHA-256 : 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08</small></p>
+<h1>{html.escape(org_name).upper()}</h1>
+<h2>Projet d’acte de recette n° {html.escape(ref)}</h2>
+<p>{html.escape(title)}</p>
+<div>{html.escape(content)}</div>
 </body></html>"""
-            zf.writestr("actes/PC-2026-042_permis_construire.html", pc_html)
+                        zf.writestr(f"actes/{safe_ref}.html", act_html)
 
-            arr_html = """<!DOCTYPE html>
-<html lang="fr"><head><meta charset="UTF-8"><title>ARR-2026-019</title></head>
+                    p_rows = db.execute(
+                        """SELECT p.id, p.reference, p.name, p.description, p.commission_id
+                           FROM projects p
+                           WHERE p.tenant_id = ? AND (p.reference LIKE 'ARR-%' OR p.reference LIKE 'PC-%' OR p.reference LIKE 'DELIB-%')
+                           ORDER BY p.created_at ASC""",
+                        (tenant_id,),
+                    ).fetchall()
+                    for p in p_rows:
+                        if (
+                            p["commission_id"] in ("commission-2", "comm_solidarites_enfance", "enfance_sociale")
+                            or (p["reference"] and p["reference"].startswith("CCAS-"))
+                        ):
+                            continue
+                        ref = p["reference"] or p["id"]
+                        safe_ref = re.sub(r"[^A-Za-z0-9._-]", "_", ref)
+                        if f"actes/{safe_ref}.html" not in zf.namelist():
+                            act_html = f"""<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8"><title>{html.escape(ref)}</title></head>
 <body style="font-family:serif; max-width:800px; margin:40px auto; line-height:1.6;">
-<h1>VILLE DE PLOUGASTEL-DAOULAS</h1>
-<h2>Arrêté Municipal n° ARR-2026-019</h2>
-<p>Réglementation temporaire de circulation Quai du Tinduff</p>
-<p>ARTICLE 1ER : La circulation sur le Quai du Tinduff sera régulée par alternat par feux tricolores du 24 au 28 novembre 2026.</p>
-<p>ARTICLE 2 : Le stationnement de tout véhicule sera interdit sur une distance de 50 mètres jusqu’au 28 novembre 2026 inclus.</p>
-<hr/><p><small>Empreinte SHA-256 : 8c3b2e5f1a9d47c68c3b2e5f1a9d47c67b2a9e4d1c8f30b57b2a9e4d1c8f30b5</small></p>
+<h1>{html.escape(org_name).upper()}</h1>
+<h2>Projet d’acte de recette n° {html.escape(ref)}</h2>
+<p>{html.escape(p['name'] or '')}</p>
+<div>{html.escape(p['description'] or '')}</div>
 </body></html>"""
-            zf.writestr("actes/ARR-2026-019_arrete_voirie.html", arr_html)
+                            zf.writestr(f"actes/{safe_ref}.html", act_html)
+            except (TypeError, ValueError, sqlite3.Error) as exc:
+                raise DomainError("export_unavailable", "Une section de l’archive de recette est indisponible.") from exc
 
-            # 4. Section Workflows BPMN 2.0 standard XML
-            bpmn_xml = """<?xml version="1.0" encoding="UTF-8"?>
-<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
-                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
-                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
-                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
-                  id="Definitions_MayorTech" targetNamespace="http://mayortech.fr/schema/bpmn20">
-  <bpmn:process id="Circuit_Validation_Municipal" name="Circuit de Validation Actes Municipaux" isExecutable="true">
-    <bpmn:startEvent id="Start_Depot" name="Dépôt Dossier"/>
-    <bpmn:sequenceFlow id="Flow_1" sourceRef="Start_Depot" targetRef="Task_Instruction"/>
-    <bpmn:userTask id="Task_Instruction" name="Instruction Agent ADS / CTM"/>
-    <bpmn:sequenceFlow id="Flow_2" sourceRef="Task_Instruction" targetRef="Task_DGS"/>
-    <bpmn:userTask id="Task_DGS" name="Visa Régalien DGS"/>
-    <bpmn:sequenceFlow id="Flow_3" sourceRef="Task_DGS" targetRef="Task_Maire"/>
-    <bpmn:userTask id="Task_Maire" name="Signature Arrêté Maire (@CTES)"/>
-    <bpmn:sequenceFlow id="Flow_4" sourceRef="Task_Maire" targetRef="End_Scelle"/>
-    <bpmn:endEvent id="End_Scelle" name="Acte Scellé &amp; Exécutoire"/>
-  </bpmn:process>
-</bpmn:definitions>"""
-            zf.writestr("workflows/circuits_validation_bpmn20.xml", bpmn_xml)
+            # 4. Section Workflows BPMN 2.0 (depuis SQLite workflow_definitions et versions réelles)
+            wf_csv = io.StringIO()
+            wfw = csv.writer(wf_csv)
+            wfw.writerow(["id", "key", "name", "category", "commission_id", "current_version", "created_at"])
+            primary_bpmn = None
+            try:
+                with self._repo._lock:
+                    db = self._repo._db
+                    wf_rows = db.execute(
+                        """SELECT d.id, d.key, d.name, d.category, d.commission_id, d.current_version, d.created_at, v.bpmn_xml
+                           FROM workflow_definitions d
+                           LEFT JOIN workflow_versions v ON v.definition_id = d.id AND v.version_number = d.current_version
+                           WHERE d.tenant_id = ? ORDER BY d.name""",
+                        (tenant_id,),
+                    ).fetchall()
+                    for wfr in wf_rows:
+                        wfw.writerow([wfr[0], wfr[1], wfr[2], wfr[3], wfr[4], wfr[5], wfr[6]])
+                        if wfr[7]:
+                            safe_key = re.sub(r"[^A-Za-z0-9._-]", "_", str(wfr[1]))
+                            zf.writestr(f"workflows/{safe_key}.bpmn20.xml", wfr[7])
+                            if not primary_bpmn:
+                                primary_bpmn = wfr[7]
+            except (TypeError, ValueError, sqlite3.Error) as exc:
+                raise DomainError("export_unavailable", "Une section de l’archive de recette est indisponible.") from exc
+            zf.writestr("registres/workflows_circuits.csv", wf_csv.getvalue())
 
-            # 5. Section Registres CSV
-            dossiers_csv = io.StringIO()
-            cw = csv.writer(dossiers_csv)
-            cw.writerow(["id", "titre", "type", "commission", "demandeur", "echeance", "statut", "sha256"])
-            cw.writerow(["PC-2026-042", "Permis de Construire Ty-Ar-Braz", "ADS", "commission-3", "M. & Mme Kervadec", "20/11/2026", "signe", "9f86d081884c7d65"])
-            cw.writerow(["ARR-2026-019", "Arrêté voirie Port du Tinduff", "Voirie", "commission-3", "Morbihan TP", "20/11/2026", "en_cours", "8c3b2e5f1a9d47c6"])
-            cw.writerow(["MP-2026-008", "Marché Public École des Alizés", "CAO", "commission-1", "CAO Plougastel", "22/11/2026", "en_cours", "3d9f7a2b1c8e54a0"])
-            zf.writestr("registres/dossiers_registre.csv", dossiers_csv.getvalue())
+            if primary_bpmn:
+                zf.writestr("workflows/circuits_validation_bpmn20.xml", primary_bpmn)
 
+            # 5. Section Registres CSV réels depuis SQLite (projects, council_agenda_items, directory)
+            # Projets / Chantiers (hors CCAS et dossiers confidentiels)
+            projects_csv = io.StringIO()
+            pw = csv.writer(projects_csv)
+            pw.writerow(["id", "reference", "name", "description", "status", "created_at"])
+            try:
+                with self._repo._lock:
+                    db = self._repo._db
+                    p_rows = db.execute(
+                        """SELECT id, reference, name, description, status, created_at
+                           FROM projects
+                           WHERE tenant_id = ?
+                             AND commission_id NOT IN ('commission-2', 'comm_solidarites_enfance', 'enfance_sociale')
+                             AND (visibility != 'restricted' OR visibility IS NULL)
+                             AND (reference NOT LIKE 'CCAS-%' OR reference IS NULL)
+                           ORDER BY reference""",
+                        (tenant_id,),
+                    ).fetchall()
+                    for pr in p_rows:
+                        pw.writerow([pr[0], pr[1], pr[2], pr[3], pr[4], pr[5]])
+            except (TypeError, ValueError, sqlite3.Error) as exc:
+                raise DomainError("export_unavailable", "Une section de l’archive de recette est indisponible.") from exc
+            zf.writestr("registres/projets_chantiers.csv", projects_csv.getvalue())
+            zf.writestr("registres/dossiers_registre.csv", projects_csv.getvalue())
+
+            # Délibérations du conseil
             delibs_csv = io.StringIO()
             cw = csv.writer(delibs_csv)
-            cw.writerow(["seance_id", "deliberation_ref", "titre", "rapporteur", "votes_pour", "votes_contre", "abstention", "teletransmission_ctes"])
-            cw.writerow(["SEANCE-2026-11-26", "DELIB-2026-114", "Budget primitif 2027", "Valérie Gestin", 28, 2, 3, "ACQUITTE"])
-            cw.writerow(["SEANCE-2026-11-26", "DELIB-2026-115", "Extension école des Alizés", "Loïc Kerbrat", 33, 0, 0, "ACQUITTE"])
+            cw.writerow(["session_id", "deliberation_ref", "item_order", "title", "rapporteur", "vote_result", "votes_pour", "votes_contre", "votes_abstention", "votes_nppv", "teletransmission_megalis"])
+            try:
+                with self._repo._lock:
+                    db = self._repo._db
+                    c_rows = db.execute(
+                        """SELECT session_id, deliberation_ref, item_order, title, rapporteur,
+                                  vote_result, votes_pour, votes_contre, votes_abstention, votes_nppv,
+                                  transmission_megalis_status
+                           FROM council_agenda_items WHERE tenant_id = ? ORDER BY session_id, item_order""",
+                        (tenant_id,),
+                    ).fetchall()
+                    for cr in c_rows:
+                        cw.writerow([cr[0], cr[1], cr[2], cr[3], cr[4], cr[5], cr[6], cr[7], cr[8], cr[9], cr[10]])
+            except (TypeError, ValueError, sqlite3.Error) as exc:
+                raise DomainError("export_unavailable", "Une section de l’archive de recette est indisponible.") from exc
             zf.writestr("registres/deliberations_conseil.csv", delibs_csv.getvalue())
+
+            # Annuaire agents & élus
+            dir_csv = io.StringIO()
+            dw = csv.writer(dir_csv)
+            dw.writerow(["matricule", "nom", "prenom", "email", "statut", "direction", "poste", "commission_id", "niveau", "role", "active"])
+            try:
+                with self._repo._lock:
+                    db = self._repo._db
+                    d_rows = db.execute(
+                        """SELECT matricule, nom, prenom, email, statut, direction, poste, commission_id, niveau, role, active
+                           FROM municipal_directory_entries WHERE tenant_id = ? ORDER BY matricule""",
+                        (tenant_id,),
+                    ).fetchall()
+                    for dr in d_rows:
+                        dw.writerow([dr[0], dr[1], dr[2], dr[3], dr[4], dr[5], dr[6], dr[7], dr[8], dr[9], bool(dr[10])])
+            except (TypeError, ValueError, sqlite3.Error) as exc:
+                raise DomainError("export_unavailable", "Une section de l’archive de recette est indisponible.") from exc
+            zf.writestr("registres/annuaire_agents_elus.csv", dir_csv.getvalue())
 
         buffer.seek(0)
         return buffer.getvalue()
@@ -445,7 +587,8 @@ La commune conserve 100 % de sa souveraineté numérique. Vos données sont réu
 def register_audit_chain_routes(app: FastAPI, repo: Any, tenant: str, actor: Any, settings: Any):
     """Enregistre les routes de la chaîne d'audit et de l'export souverain."""
     audit_chain = AuditChainRepository(repo)
-    audit_chain.seed_default_audit_chain(tenant)
+    if settings.mode in {"demo", "public_demo"}:
+        audit_chain.seed_default_audit_chain(tenant, mandat_demo=is_mandat_demo(settings))
 
     @app.get("/api/v1/audit/verify")
     def api_verify_audit_chain(request: Request):
@@ -454,15 +597,17 @@ def register_audit_chain_routes(app: FastAPI, repo: Any, tenant: str, actor: Any
 
     @app.get("/api/v1/audit/entries")
     def api_list_audit_entries(request: Request):
-        actor(request)
+        current = actor(request)
         entries = audit_chain.list_entries(tenant)
+        if not access_scope(repo, current).commission_capabilities("commission-2").get("can_read"):
+            entries = [entry for entry in entries if not _is_social_audit_entry(entry)]
         return JSONResponse({"entries": entries, "total": len(entries)})
 
     @app.post("/api/v1/organizations/current/sovereign-export")
     def api_sovereign_export(request: Request):
         actor(request)
         zip_bytes = audit_chain.generate_sovereign_export(tenant)
-        filename = f"export_souverain_plougastel_daoulas_{utc_now()[:10]}.zip"
+        filename = f"export_souverain_recette_{utc_now()[:10]}.zip"
         return Response(
             content=zip_bytes,
             media_type="application/zip",

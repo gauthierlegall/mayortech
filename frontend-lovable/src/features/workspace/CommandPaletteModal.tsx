@@ -19,13 +19,12 @@ import {
   UserCheck
 } from 'lucide-react';
 import { useOrganizationModules } from './organization-modules-context';
-import { INITIAL_DOSSIERS } from '../workflow/validation/validationData';
+import {useWorkspace} from './context';
+import {usesMunicipalExamples} from './workspace-presentation.mjs';
 
 interface CommandPaletteModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onOpenValidationLaunch?: () => void;
-  onOpenDelegation?: () => void;
 }
 
 interface PaletteItem {
@@ -42,13 +41,12 @@ interface PaletteItem {
 export function CommandPaletteModal({
   isOpen,
   onClose,
-  onOpenValidationLaunch,
-  onOpenDelegation,
 }: CommandPaletteModalProps) {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const { hasModule } = useOrganizationModules();
+  const {state,session}=useWorkspace();
 
   // Focus input on open
   useEffect(() => {
@@ -76,178 +74,24 @@ export function CommandPaletteModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  // Catalog of items
   const allItems = useMemo<PaletteItem[]>(() => {
-    const items: PaletteItem[] = [
-      // Actions Rapides
-      {
-        id: 'act-launch-validation',
-        category: 'actions',
-        title: 'Lancer un circuit de validation',
-        subtitle: 'Nouvel arrêté de voirie, permis de construire ou marché public',
-        badge: 'Validation',
-        badgeColor: 'blue',
-        icon: <Plus className="w-4 h-4 text-blue-600" />,
-        action: () => {
-          onClose();
-          if (onOpenValidationLaunch) {
-            onOpenValidationLaunch();
-          } else {
-            window.location.hash = '/workflows?launch=1';
-          }
-        },
-      },
-      {
-        id: 'act-parapheur-mode',
-        category: 'actions',
-        title: 'Passer en Mode Parapheur (rafale)',
-        subtitle: 'Validation séquentielle rapide au clavier des actes en attente',
-        badge: 'Rafale',
-        badgeColor: 'purple',
-        icon: <Zap className="w-4 h-4 text-purple-600" />,
-        action: () => {
-          onClose();
-          window.location.hash = '/workflows?parapheur=1';
-        },
-      },
+    const navigate=(path:string)=>()=>{onClose();window.location.hash=path;};
+    const items:PaletteItem[]=[
+      {id:'actions',category:'actions',title:'Voir les actions',subtitle:'Suivre les tâches et leur échéance',icon:<CheckCircle2 size={16}/>,action:navigate('/actions')},
+      {id:'planning',category:'actions',title:'Ouvrir le planning',subtitle:'Échéances et périodes des dossiers autorisés',icon:<Calendar size={16}/>,action:navigate('/planning')},
     ];
-
-    if (hasModule('travaux_terrain')) {
-      items.push({
-        id: 'act-constat-terrain',
-        category: 'actions',
-        title: 'Créer un constat terrain',
-        subtitle: 'Signalement voirie, éclairage ou intervention des équipes CTM',
-        badge: 'Terrain',
-        badgeColor: 'emerald',
-        icon: <HardHat className="w-4 h-4 text-emerald-600" />,
-        action: () => {
-          onClose();
-          window.location.hash = '/terrain';
-        },
-      });
-    }
-
-    items.push({
-      id: 'act-absence-delegation',
-      category: 'actions',
-      title: 'Déclarer une absence / suppléant',
-      subtitle: 'Délégation automatique de signature pour un élu ou un chef de pôle',
-      badge: 'Délégation',
-      badgeColor: 'amber',
-      icon: <UserCheck className="w-4 h-4 text-amber-600" />,
-      action: () => {
-        onClose();
-        if (onOpenDelegation) {
-          onOpenDelegation();
-        } else {
-          window.dispatchEvent(new CustomEvent('mayortech:open-delegation'));
-        }
-      },
+    if(hasModule('travaux_terrain'))items.push({id:'terrain',category:'actions',title:'Ouvrir le suivi terrain',subtitle:'Constats, réserves et interventions',icon:<HardHat size={16}/>,action:navigate('/terrain')});
+    if(usesMunicipalExamples(session))items.push({id:'circuits',category:'actions',title:'Consulter les exemples de circuits',subtitle:'Exemples fictifs en consultation',icon:<ShieldCheck size={16}/>,action:navigate('/workflows')});
+    for(const project of state.projects)items.push({
+      id:'dossier-'+project.id,
+      category:'dossiers',
+      title:project.title,
+      subtitle:[project.ref,project.status].filter(Boolean).join(' · '),
+      icon:<FileText size={16}/>,
+      action:navigate('/chantiers/'+encodeURIComponent(project.id)),
     });
-
-    items.push({
-      id: 'act-config-modules',
-      category: 'actions',
-      title: 'Activer / désactiver un module',
-      subtitle: 'Périmètre modulaire, connecteurs d’État et options de l’organisation',
-      badge: 'Paramètres',
-      badgeColor: 'blue',
-      icon: <SlidersHorizontal className="w-4 h-4 text-slate-600" />,
-      action: () => {
-        onClose();
-        window.location.hash = '/parametres?section=modules';
-      },
-    });
-
-    // Dossiers & Actes en cours
-    INITIAL_DOSSIERS.forEach((d) => {
-      items.push({
-        id: `dossier-${d.id}`,
-        category: 'dossiers',
-        title: `${d.id} · ${d.title}`,
-        subtitle: `${d.circuitLabel} · ${d.applicant} · ${d.slaDeadline}`,
-        badge: d.status === 'signed' ? 'Signé' : d.slaStatus === 'warning' ? 'Urgent' : 'En cours',
-        badgeColor: d.status === 'signed' ? 'emerald' : d.slaStatus === 'warning' ? 'rose' : 'blue',
-        icon: <FileText className="w-4 h-4 text-blue-600" />,
-        action: () => {
-          onClose();
-          window.location.hash = `/workflows?dossier=${d.id}`;
-        },
-      });
-    });
-
-    // Annuaire & Chantiers
-    items.push(
-      {
-        id: 'ann-maire',
-        category: 'annuaire',
-        title: 'M. le Maire · Dominique Cap',
-        subtitle: 'Exécutif municipal · Titulaire signature régale',
-        badge: 'Élu',
-        badgeColor: 'purple',
-        icon: <Stamp className="w-4 h-4 text-purple-600" />,
-        action: () => {
-          onClose();
-          window.location.hash = '/parametres?section=members';
-        },
-      },
-      {
-        id: 'ann-dgs',
-        category: 'annuaire',
-        title: 'Mme Laurence Guivarc’h · DGS',
-        subtitle: 'Direction Générale des Services · Contrôle de légalité',
-        badge: 'Direction',
-        badgeColor: 'blue',
-        icon: <Building2 className="w-4 h-4 text-blue-600" />,
-        action: () => {
-          onClose();
-          window.location.hash = '/parametres?section=members';
-        },
-      },
-      {
-        id: 'ann-ctm',
-        category: 'annuaire',
-        title: 'M. Jean-Marc Morvan · Responsable CTM',
-        subtitle: 'Services Techniques municipaux · Avis voirie & réseaux',
-        badge: 'Technique',
-        badgeColor: 'emerald',
-        icon: <HardHat className="w-4 h-4 text-emerald-600" />,
-        action: () => {
-          onClose();
-          window.location.hash = '/parametres?section=members';
-        },
-      },
-      {
-        id: 'ann-alizes',
-        category: 'annuaire',
-        title: 'Chantier · Parvis de l’école des Alizés',
-        subtitle: 'TRV-2026-014 · Réfection accès piétons et portail sécurisé',
-        badge: 'Chantier',
-        badgeColor: 'emerald',
-        icon: <HardHat className="w-4 h-4 text-emerald-600" />,
-        action: () => {
-          onClose();
-          window.location.hash = '/dossiers';
-        },
-      },
-      {
-        id: 'ann-ajoncs',
-        category: 'annuaire',
-        title: 'Chantier · Rue des Ajoncs',
-        subtitle: 'TRV-2026-021 · Renouvellement du réseau pluvial et voirie',
-        badge: 'Chantier',
-        badgeColor: 'emerald',
-        icon: <HardHat className="w-4 h-4 text-emerald-600" />,
-        action: () => {
-          onClose();
-          window.location.hash = '/dossiers';
-        },
-      }
-    );
-
     return items;
-  }, [hasModule, onClose, onOpenValidationLaunch, onOpenDelegation]);
+  }, [hasModule,onClose,session,state.projects]);
 
   // Filtered items
   const filteredItems = useMemo(() => {
@@ -292,16 +136,16 @@ export function CommandPaletteModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150 font-sans"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 p-4 bg-[#171614]/40 backdrop-blur-xs animate-in fade-in duration-150 font-sans"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-2xl bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95 duration-150"
+        className="relative w-full max-w-2xl bg-[#FCFBF8] border border-[#DDD7CB] rounded-[6px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95 duration-150 text-[#171614]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Search Input Bar */}
-        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-slate-100 bg-white">
-          <Search className="w-5 h-5 text-slate-400 shrink-0" />
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[#DDD7CB] bg-[#FCFBF8]">
+          <Search className="w-4 h-4 text-[#706B62] shrink-0" />
           <input
             ref={inputRef}
             type="text"
@@ -312,28 +156,28 @@ export function CommandPaletteModal({
             }}
             onKeyDown={handleInputKeyDown}
             placeholder="Rechercher un dossier, un arrêté, un agent ou une action..."
-            className="flex-1 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none bg-transparent"
+            className="flex-1 text-xs text-[#171614] placeholder:text-[#706B62] focus:outline-none bg-transparent"
           />
           {query && (
             <button
               onClick={() => setQuery('')}
-              className="p-1 text-slate-400 hover:text-slate-600 rounded-lg"
+              className="p-1 text-[#706B62] hover:text-[#171614] rounded-[2px]"
               title="Effacer"
             >
               <X className="w-4 h-4" />
             </button>
           )}
-          <kbd className="hidden sm:inline-flex items-center px-2 py-0.5 text-[10px] font-mono font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded shadow-3xs">
+          <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-medium text-[#706B62] bg-[#ECE7DC] border border-[#DDD7CB] rounded-[2px]">
             Échap
           </kbd>
         </div>
 
         {/* Results List */}
-        <div className="flex-1 overflow-y-auto p-2 space-y-3 text-xs">
+        <div className="flex-1 overflow-y-auto p-2 space-y-3 text-xs bg-[#F4F1EA]">
           {filteredItems.length === 0 ? (
-            <div className="p-8 text-center text-slate-500 space-y-1">
-              <p className="font-semibold text-slate-700">Aucun résultat trouvé pour « {query} »</p>
-              <p className="text-xs text-slate-400">Essayez une référence (ex: PC-2026), un nom ou une rue.</p>
+            <div className="p-8 text-center text-[#706B62] space-y-1">
+              <p className="font-medium text-[#171614]">Aucun résultat trouvé pour « {query} »</p>
+              <p className="text-xs text-[#706B62]">Essayez une référence (ex: PC-2026), un nom ou une rue.</p>
             </div>
           ) : (
             <>
@@ -350,7 +194,7 @@ export function CommandPaletteModal({
 
                 return (
                   <div key={cat} className="space-y-1">
-                    <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-[#706B62]">
                       {catLabels[cat]}
                     </div>
                     {groupItems.map((item) => {
@@ -362,25 +206,25 @@ export function CommandPaletteModal({
                           key={item.id}
                           onClick={() => item.action()}
                           onMouseEnter={() => setSelectedIndex(itemGlobalIndex)}
-                          className={`flex items-center justify-between px-3 py-2.5 rounded-xl cursor-pointer transition-colors ${
+                          className={`flex items-center justify-between px-3 py-2 rounded-[2px] cursor-pointer transition-colors ${
                             isSelected
-                              ? 'bg-blue-50 text-blue-900 ring-1 ring-blue-300 shadow-2xs'
-                              : 'text-slate-800 hover:bg-slate-50'
+                              ? 'bg-[#ECE7DC] text-[#171614]'
+                              : 'text-[#4D4942] hover:bg-[#FFFFFF]'
                           }`}
                         >
-                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             <div
-                              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${
-                                isSelected ? 'bg-white border-blue-200' : 'bg-slate-100 border-slate-200/80'
+                              className={`w-6 h-6 rounded-[2px] flex items-center justify-center shrink-0 border ${
+                                isSelected ? 'bg-[#FFFFFF] border-[#DDD7CB] text-[#16379E]' : 'bg-[#FCFBF8] border-[#DDD7CB] text-[#706B62]'
                               }`}
                             >
                               {item.icon}
                             </div>
                             <div className="min-w-0 flex-1">
-                              <p className="font-semibold text-xs text-slate-900 truncate">
+                              <p className="font-medium text-xs text-[#171614] truncate">
                                 {item.title}
                               </p>
-                              <p className="text-[11px] text-slate-500 truncate">
+                              <p className="text-[11px] text-[#706B62] truncate">
                                 {item.subtitle}
                               </p>
                             </div>
@@ -389,23 +233,21 @@ export function CommandPaletteModal({
                           <div className="flex items-center gap-2 shrink-0 ml-3">
                             {item.badge && (
                               <span
-                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${
+                                className={`text-[10px] font-mono font-medium px-1.5 py-0.5 rounded-[2px] border ${
                                   item.badgeColor === 'rose'
-                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                    ? 'bg-[#FCFBF8] text-[#A62A22] border-[#DDD7CB]'
                                     : item.badgeColor === 'emerald'
-                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    ? 'bg-[#FCFBF8] text-[#1E5A3B] border-[#DDD7CB]'
                                     : item.badgeColor === 'amber'
-                                    ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                    : item.badgeColor === 'purple'
-                                    ? 'bg-purple-50 text-purple-700 border-purple-200'
-                                    : 'bg-blue-50 text-blue-700 border-blue-200'
+                                    ? 'bg-[#FCFBF8] text-[#945A14] border-[#DDD7CB]'
+                                    : 'bg-[#FCFBF8] text-[#16379E] border-[#DDD7CB]'
                                 }`}
                               >
                                 {item.badge}
                               </span>
                             )}
                             {isSelected && (
-                              <CornerDownLeft className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                              <CornerDownLeft className="w-3.5 h-3.5 text-[#16379E] shrink-0" />
                             )}
                           </div>
                         </div>
@@ -419,15 +261,15 @@ export function CommandPaletteModal({
         </div>
 
         {/* Footer shortcuts */}
-        <div className="px-4 py-2 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+        <div className="px-4 py-2 bg-[#FCFBF8] border-t border-[#DDD7CB] flex items-center justify-between text-[11px] text-[#706B62]">
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono shadow-3xs">↑</kbd>
-              <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono shadow-3xs">↓</kbd>
+              <kbd className="px-1.5 py-0.5 bg-[#ECE7DC] border border-[#DDD7CB] rounded-[2px] font-mono text-[10px] text-[#171614]">↑</kbd>
+              <kbd className="px-1.5 py-0.5 bg-[#ECE7DC] border border-[#DDD7CB] rounded-[2px] font-mono text-[10px] text-[#171614]">↓</kbd>
               <span>Naviguer</span>
             </span>
             <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono shadow-3xs">Entrée</kbd>
+              <kbd className="px-1.5 py-0.5 bg-[#ECE7DC] border border-[#DDD7CB] rounded-[2px] font-mono text-[10px] text-[#171614]">Entrée</kbd>
               <span>Ouvrir</span>
             </span>
           </div>

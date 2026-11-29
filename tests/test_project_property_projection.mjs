@@ -6,11 +6,11 @@ import {statusLabel} from '../web/model.js';
 
 test('human property values including an explicit clear override the list projection without altering facts',()=>{
  const facts=[{id:'f',field:'location',value:'Lieu sourcé',status:'accepted'}];
- const properties={values:{location:'',service_owner:'Équipe fictive',category:'Bâtiments',contractor:'Entreprise fictive'},origins:{}};
- const projected=projectFromApi({id:'p',name:'Dossier fictif',status:'on_hold'},{facts,properties});
+ const properties={values:{location:'',service_owner:'Équipe technique',category:'Bâtiments',contractor:'Armor Travaux Publics'},origins:{}};
+ const projected=projectFromApi({id:'p',name:'Dossier test',status:'on_hold'},{facts,properties});
  assert.equal(projected.location,'');
- assert.equal(projected.owner,'Équipe fictive');
- assert.equal(projected.company,'Entreprise fictive');
+ assert.equal(projected.owner,'Équipe technique');
+ assert.equal(projected.company,'Armor Travaux Publics');
  assert.equal(projected.category,'Bâtiments');
  assert.equal(projected.status,'En attente');
  assert.equal(statusLabel('on_hold'),'En attente');

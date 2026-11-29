@@ -1,55 +1,60 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {createRoot} from 'react-dom/client';
-import {ArrowRight,ArrowLeft,Landmark,Mail,ShieldCheck,Building2,KeyRound,RefreshCw} from 'lucide-react';
+import {ArrowRight,ArrowLeft,RefreshCw} from 'lucide-react';
+import {MandatMonogram} from './components/MandatMonogram';
 import {beginProfessionalLogin,PRO_AUTH_ERROR,PRO_AUTH_REAUTHENTICATE} from './features/workspace/pro-auth-client.mjs';
 import {portalMode,portalCapabilities,portalDestination,legacyDemoDestination,validLoginEmail,privateEntry} from './features/workspace/auth-portal-model.mjs';
 import '@fontsource-variable/dm-sans';
+import '@fontsource/source-serif-4';
 import './auth.css';
 
 const mode=portalMode(window.location.pathname) as 'login'|'signup'|'recovery';
 const copy={
  login:{
-  title:'Bienvenue dans votre espace.',
-  description:'Retrouvez les dossiers et les actions de votre collectivité.',
-  help:'Vous saisirez votre mot de passe, puis le code à 6 chiffres affiché dans votre application d’authentification.',
+  title:'Connexion',
+  description:'Accédez à votre espace municipal sécurisé.',
+  help:'Saisissez votre adresse professionnelle pour ouvrir la session.',
   button:'Se connecter',
-  pending:'Ouverture de la connexion…',
+  pending:'Connexion…',
  },
  signup:{
-  title:'Votre compte, votre collectivité.',
-  description:'Créez votre compte personnel. Vous choisirez ensuite l’organisation à rejoindre.',
-  help:'Confirmez votre adresse avec le lien reçu par email, puis choisissez votre mot de passe. Pour la double authentification, ouvrez une application d’authentification sur votre téléphone, scannez le QR code et saisissez le code à 6 chiffres qu’elle affiche.',
+  title:'Créer un compte',
+  description:'Rejoignez l’espace de votre collectivité.',
+  help:'Confirmez votre adresse professionnelle avec le lien reçu par email.',
   button:'Créer mon compte',
-  pending:'Ouverture de l’inscription…',
+  pending:'Inscription…',
  },
  recovery:{
-  title:'Retrouver votre accès.',
-  description:'Indiquez l’adresse associée à votre compte pour ouvrir la récupération du mot de passe.',
-  help:'Vous recevrez un lien de réinitialisation si cette adresse est associée à un compte.',
-  button:'Récupérer mon accès',
-  pending:'Ouverture de la récupération…',
+  title:'Récupérer mon accès',
+  description:'Indiquez votre adresse pour réinitialiser votre mot de passe.',
+  help:'Un lien de réinitialisation vous sera envoyé.',
+  button:'Envoyer le lien',
+  pending:'Envoi…',
  },
 };
 const current=copy[mode];
+
 async function request(path:string,body?:unknown){
  const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{Accept:'application/json'}:{Accept:'application/json','Content-Type':'application/json','X-Requested-With':'Travaux'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(20000)});
  if(!response.ok)throw Error('Le service de connexion ne répond pas. Réessayez dans un instant.');
  return response.json();
 }
+
 function AuthPortal(){
  const [capabilities,setCapabilities]=useState<ReturnType<typeof portalCapabilities>|null>(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[email,setEmail]=useState(''),[error,setError]=useState(''),[status,setStatus]=useState('');
  const [privateHref,setPrivateHref]=useState<string|null>(null);
  const inFlight=useRef(false),mounted=useRef(true);
+
  async function load(){
   setLoading(true);setError('');
   try{
    const options=await request('/api/v1/auth/options');if(!mounted.current)return;
    const view=portalCapabilities(options);setCapabilities(view);setPrivateHref(privateEntry(options,mode));
-   // A public demo cookie is never an individual account. No business data is requested here.
    if(!view.demo){const session=await request('/api/v1/session');if(!mounted.current)return;const destination=portalDestination(session);if(destination){location.replace(destination);return;}}
-  }catch{if(mounted.current)setError('Le service de connexion est inaccessible. Vérifiez votre connexion puis réessayez.');}
+  }catch{if(mounted.current)setError('Le service de connexion est inaccessible. Vérifiez votre réseau puis réessayez.');}
   finally{if(mounted.current)setLoading(false);}
  }
+
  useEffect(()=>{
   mounted.current=true;
   const oldDemo=legacyDemoDestination(location.pathname,location.hash);
@@ -57,12 +62,12 @@ function AuthPortal(){
   const marker=new URLSearchParams(location.search).get('auth');
   const legacyMarker=location.hash.startsWith('#/connexion?')?new URLSearchParams(location.hash.split('?')[1]).get('auth'):null;
   if(marker==='failed'||legacyMarker==='failed')setStatus('La connexion n’a pas abouti. Réessayez avec votre compte personnel.');
-  if(marker==='pending'||legacyMarker==='pending')setStatus('Votre demande d’accès attend la validation de l’administrateur de l’organisation.');
+  if(marker==='pending'||legacyMarker==='pending')setStatus('Votre demande d’accès attend la validation de l’administrateur.');
   if(marker==='reauthenticate')setStatus(PRO_AUTH_REAUTHENTICATE);
-  // Remove callback markers promptly; never display provider errors, codes or query text.
   if(location.search||location.hash)history.replaceState(null,'',location.pathname);
   void load();return()=>{mounted.current=false;};
  },[]);
+
  async function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(inFlight.current||!capabilities?.[mode])return;
   const hint=email.trim();if(!validLoginEmail(hint)){setError('Saisissez une adresse email complète, par exemple prenom@collectivite.fr.');return;}
@@ -70,53 +75,103 @@ function AuthPortal(){
   try{await beginProfessionalLogin({authStart:(payload:unknown)=>request('/api/v1/auth/start',payload)},(url:string)=>location.assign(url),mode,hint);}
   catch{if(mounted.current){setError(PRO_AUTH_ERROR);setBusy(false);}inFlight.current=false;}
  }
+
  const available=capabilities?.[mode]===true;
- return <div className="auth-page">
-  <a className="auth-skip" href="#auth-main">Aller à la connexion</a>
-  <header className="auth-header"><a className="auth-brand" href="/connexion.html" aria-label="MayorTech, connexion"><span><Landmark size={22}/></span>MayorTech<span className="auth-brand-dot">.</span></a><a className="auth-header-link" href={mode==='signup'?'/connexion.html':'/inscription.html'}>{mode==='signup'?'Déjà un compte ?':'Première visite ?'} <strong>{mode==='signup'?'Se connecter':'Créer un compte'}<ArrowRight size={15}/></strong></a></header>
-  <div className="auth-layout">
-   <aside className="auth-story" aria-label="Votre espace de travail municipal">
-    <h2>Les dossiers avancent.<br/>Vous gardez le fil.</h2>
-    <p>Les échanges, les documents et les actions se retrouvent dans un même espace de travail, au service de votre collectivité.</p>
-    <ol className="auth-journey">
-     <li><span><KeyRound size={19}/></span><div><strong>Un compte personnel</strong><p>Votre identité et vos accès vous appartiennent.</p></div></li>
-     <li><span><Building2 size={19}/></span><div><strong>Votre organisation</strong><p>Rejoignez l’espace de votre collectivité.</p></div></li>
-     <li><span><Mail size={19}/></span><div><strong>Les échanges utiles</strong><p>Reliez ensuite votre messagerie aux dossiers.</p></div></li>
-    </ol>
-    <p className="auth-story-note">Un compte ne donne pas accès aux données d’une mairie : chaque organisation autorise ses membres.</p>
-   </aside>
-   <main id="auth-main" className="auth-main" tabIndex={-1}>
-    <div className="auth-form-wrap">
-     {mode==='recovery'&&<a href="/connexion.html" className="auth-back"><ArrowLeft size={16}/>Retour à la connexion</a>}
-     <h1>{current.title}</h1><p className="auth-description">{current.description}</p>
-     {status&&<p className="auth-notice" role="status">{status}</p>}
-     {error&&<p className="auth-error" role="alert">{error}</p>}
-     {loading?<p className="auth-loading" role="status">Vérification du service de connexion…</p>:available?<form className="auth-form" onSubmit={event=>void submit(event)} aria-busy={busy}>
-      <label htmlFor="account-email">Adresse email</label><input id="account-email" name="email" type="email" autoComplete="username" inputMode="email" maxLength={254} required value={email} onChange={event=>setEmail(event.target.value)} placeholder="prenom@collectivite.fr" disabled={busy} aria-describedby="account-email-help"/>
-      <p id="account-email-help" className="auth-field-help">{current.help}</p>
-      <button className="auth-primary" type="submit" disabled={busy}>{busy?current.pending:current.button}<ArrowRight size={18}/></button>
-      {mode==='login'&&<a className="auth-recovery" href="/mot-de-passe-oublie.html">Mot de passe oublié ?</a>}
-     </form>:privateHref?<div className="auth-private-handoff"><a className="auth-primary" href={privateHref}>{current.button}<ArrowRight size={18}/></a><p className="auth-field-help">La connexion s’ouvre dans votre espace privé.</p>{mode==='login'&&<a className="auth-recovery" href="/mot-de-passe-oublie.html">Mot de passe oublié ?</a>}</div>:capabilities?<div className="auth-unavailable">
-      <div className="auth-unavailable-heading"><ShieldCheck size={21}/><h2>{capabilities.pilot?'Cet espace utilise un accès pilote':mode==='recovery'?'La récupération n’est pas encore activée':'Les comptes sont en cours d’activation'}</h2></div>
-      <p>{capabilities.pilot?'L’accès pilote est géré par l’administrateur. La création de comptes personnels sera proposée après l’activation du service de connexion.':mode==='recovery'?'L’envoi des emails de récupération doit être configuré par l’administrateur. Aucun lien ne peut être envoyé pour le moment.':'Le service de connexion doit être activé avant de créer un compte ou de relier une messagerie réelle. Vos identifiants ne sont pas demandés ici.'}</p>
-      <button className="auth-secondary" type="button" onClick={()=>void load()}><RefreshCw size={16}/>Vérifier à nouveau</button>
-      {capabilities.pilot&&<a className="auth-primary" href="/espace.html#/">Ouvrir l’accès pilote<ArrowRight size={18}/></a>}
-     </div>:<button className="auth-secondary" type="button" onClick={()=>void load()}><RefreshCw size={16}/>Réessayer la connexion</button>}
-     {(mode==='login'||capabilities?.demo)&&<a className="auth-demo-link" href="/demo.html#/">
-      Découvrir la démo<ArrowRight size={17} aria-hidden="true"/><span>Explorez des dossiers fictifs sans créer de compte.</span>
-     </a>}
-     <section className="auth-safety" aria-labelledby="auth-privacy-title">
-      <ShieldCheck size={17} aria-hidden="true"/>
-      <div>
-       <h2 id="auth-privacy-title">Vos données et le RGPD européen</h2>
-       <p>La double authentification protège votre compte. Votre organisation décide qui peut accéder à ses dossiers.</p>
-       <a href="/confidentialite.html">Confidentialité et exercice de vos droits</a>
-      </div>
-     </section>
+ const privateOrigin=privateHref?new URL(privateHref).origin:null;
+
+ return <div className="min-h-screen bg-[#F4F1EA] flex flex-col justify-between items-center py-10 px-4 font-sans text-[#171614]">
+  <div className="w-full max-w-[420px] flex flex-col items-center my-auto">
+   {/* Brand Minimaliste & Éditorial */}
+   <div className="flex flex-col items-center mb-8 text-center">
+    <div className="flex items-center gap-2.5 mb-2">
+     <MandatMonogram size={32}/>
+     <span className="font-serif font-medium text-2xl tracking-tight text-[#171614]">Mandat<span className="text-[#16379E]">.</span></span>
     </div>
-   </main>
+    <p className="text-xs text-[#706B62] font-medium tracking-wide">Espace de travail des collectivités</p>
+   </div>
+
+   {/* Surface papier vergé contemporaine */}
+   <div className="w-full bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-6 sm:p-8">
+    {mode==='recovery'&&<a href="/connexion.html" className="inline-flex items-center gap-1.5 text-xs text-[#16379E] hover:underline mb-4"><ArrowLeft size={14}/>Retour à la connexion</a>}
+    <h1 className="font-serif text-2xl font-normal tracking-tight text-[#171614] mb-1.5">{current.title}</h1>
+    <p className="text-xs text-[#4D4942] mb-6 leading-relaxed">{privateOrigin&&mode==='login'?'La connexion continue sur '+new URL(privateOrigin).hostname+'.':current.description}</p>
+
+    {status&&<p className="text-xs text-[#16379E] bg-[#EEF1FA] border border-[#DDD7CB] rounded-[2px] p-3 mb-4" role="status">{status}</p>}
+    {error&&<p className="text-xs text-[#A62A22] bg-[#FAF0EE] border border-[#DDD7CB] rounded-[2px] p-3 mb-4" role="alert">{error}</p>}
+
+    {loading ? (
+     <p className="text-xs text-[#706B62] py-4 text-center" role="status">Vérification du service de connexion…</p>
+    ) : available ? (
+     <form className="space-y-4" onSubmit={event=>void submit(event)} aria-busy={busy}>
+      <div>
+       <label htmlFor="account-email" className="block text-xs font-medium text-[#4D4942] mb-1.5">Adresse email professionnelle</label>
+       <input id="account-email" name="email" type="email" autoComplete="username" inputMode="email" maxLength={254} required value={email} onChange={event=>setEmail(event.target.value)} placeholder="prenom.nom@collectivite.fr" disabled={busy} className="w-full text-xs px-3.5 py-2.5 rounded-[2px] border border-[#DDD7CB] bg-[#FCFBF8] focus:outline-none focus:border-[#16379E] text-[#171614] placeholder:text-[#706B62] transition-colors"/>
+      </div>
+      <button className="w-full py-2.5 px-4 rounded-[4px] bg-[#171614] hover:bg-[#2B2925] text-[#FCFBF8] text-xs font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer" style={{ color: "#FCFBF8" }} type="submit" disabled={busy}>
+       {busy?current.pending:current.button}<ArrowRight size={15}/>
+      </button>
+      {mode==='login'&&<div className="text-center pt-2"><a className="text-xs text-[#706B62] hover:text-[#171614] transition-colors" href="/mot-de-passe-oublie.html">Mot de passe oublié ?</a></div>}
+     </form>
+    ) : privateHref ? (
+     <div className="space-y-3">
+      <a className="auth-private-link w-full py-2.5 px-4 rounded-[4px] text-xs font-medium flex items-center justify-center gap-2 transition-colors" href={privateHref}>
+       {mode==='login'?'Ouvrir mon espace privé':current.button}<ArrowRight size={15}/>
+      </a>
+      {mode==='login'&&privateOrigin&&<div className="space-y-2 text-center text-xs text-[#4D4942]">
+       <p>Si une vérification en deux étapes vous est demandée, ouvrez votre application d’authentification.</p>
+       <a className="auth-text-link" href={new URL('/mot-de-passe-oublie.html',privateOrigin).href}>Mot de passe oublié ?</a>
+      </div>}
+     </div>
+    ) : (
+     <div className="space-y-4 text-center">
+      <div className="p-3 bg-[#F4F1EA] border border-[#DDD7CB] rounded-[2px] text-xs text-[#4D4942]">
+       <p className="font-semibold text-[#171614] mb-1">Authentification professionnelle en cours d'activation</p>
+       <p className="text-[11px] text-[#706B62]">Vous pouvez explorer l'ensemble des modules en mode démonstration souveraine.</p>
+      </div>
+
+      <a
+       href="/demo.html#/"
+       className="w-full py-2.5 px-4 rounded-[4px] bg-[#171614] hover:bg-[#2B2925] text-[#FCFBF8] text-xs font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer" style={{ color: "#FCFBF8" }}
+      >
+       <span>Explorer la démonstration</span>
+       <ArrowRight size={15}/>
+      </a>
+
+      <button
+       type="button"
+       onClick={()=>void load()}
+       className="w-full py-2 px-4 rounded-[4px] border border-[#DDD7CB] hover:border-[#BFB7A8] bg-transparent hover:bg-[#ECE7DC] text-[#171614] text-xs font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer"
+      >
+       <RefreshCw size={13}/><span>Vérifier à nouveau</span>
+      </button>
+     </div>
+    )}
+
+    {(available||privateHref)&&mode==='login' && (
+     <>
+      <div className="relative my-6">
+       <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-[#DDD7CB]"></div></div>
+       <div className="relative flex justify-center text-xs"><span className="bg-[#FCFBF8] px-2 text-[#706B62]">ou</span></div>
+      </div>
+
+      <a
+       href="/demo.html#/"
+       className="w-full py-2.5 px-4 rounded-[4px] border border-[#DDD7CB] hover:border-[#BFB7A8] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-[#171614] text-xs font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer"
+      >
+       <span>Explorer la démonstration</span>
+       <ArrowRight size={15} className="text-[#706B62]"/>
+      </a>
+      <p className="mt-2 text-center text-xs text-[#706B62]">Explorez les dossiers de la commune fictive de Keravel-sur-Rive.</p>
+     </>
+    )}
+   </div>
   </div>
-  <footer className="auth-footer"><span>MayorTech · L’espace de travail des collectivités</span><nav aria-label="Informations légales"><a href="/mentions-legales.html">Mentions légales</a><a href="/confidentialite.html">Confidentialité</a></nav></footer>
+
+  {/* Pied de page discret unique */}
+  <footer className="mt-8 text-center text-xs text-[#706B62]">
+   {privateOrigin&&<><a href="/fonctionnalites" className="auth-text-link">Présentation de Mandat</a><span aria-hidden="true"> · </span></>}
+   <a href="/confidentialite.html" className="hover:text-[#171614] transition-colors">Confidentialité et droits au titre du RGPD européen</a>
+  </footer>
  </div>;
 }
 createRoot(document.getElementById('auth-root')!).render(<AuthPortal/>);

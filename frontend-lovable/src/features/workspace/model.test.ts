@@ -1,10 +1,125 @@
-import {describe,it,expect} from 'vitest';
-import {makeSeed,receiveMail,confirmDelivery} from './model';
-describe('Scénario du portail',()=>{
- it('contient cinq mails et une livraison initiale au 18 novembre',()=>{const s=makeSeed();expect(s.messages.filter(m=>m.projectId==='portail')).toHaveLength(5);expect(s.projects[0]?.delivery).toBe('2026-11-18');});
- it('rattache le nouveau mail sans doublon et crée une seule action accès',()=>{const s=receiveMail(receiveMail(makeSeed()));expect(s.projects).toHaveLength(4);expect(s.messages.filter(m=>m.id==='m6')).toHaveLength(1);expect(s.actions.filter(a=>a.title==='Confirmer l’accès vendredi')).toHaveLength(1);});
- it('ne confirme pas automatiquement le report annoncé',()=>{expect(receiveMail(makeSeed()).projects[0]?.delivery).toBe('2026-11-18');});
- it('confirme le 25 novembre et conserve ancienne valeur et source',()=>{const s=confirmDelivery(receiveMail(makeSeed()));expect(s.projects[0]?.delivery).toBe('2026-11-25');expect(s.history.at(-1)).toMatchObject({detail:'2026-11-18 → 2026-11-25',source:'m6',author:'Thomas Le Gall'});});
- it('ne remplace pas le devis validé par le dernier devis reçu',()=>{const s=receiveMail(makeSeed());expect(s.documents[0]?.status).toBe('Validé');expect(s.documents[1]?.status).toBe('En examen');});
- it('préserve les notes humaines après une confirmation',()=>{const s=receiveMail(makeSeed());s.notes['portail']='Note personnelle';expect(confirmDelivery(s).notes['portail']).toBe('Note personnelle');});
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  emptyWorkspace,
+  formatDate,
+  projectFromApi,
+  confirmedActionsFromApi,
+  documentFromApi,
+  messageFromApi,
+  historyFromApi,
+} from './model.ts';
+
+describe('Workspace Model Projections', () => {
+  it('creates an empty workspace with default collections', () => {
+    const ws = emptyWorkspace();
+    assert.deepEqual(ws.projects, []);
+    assert.deepEqual(ws.actions, []);
+    assert.deepEqual(ws.messages, []);
+    assert.deepEqual(ws.documents, []);
+    assert.deepEqual(ws.history, []);
+    assert.equal(ws.messageTotal, 0);
+    assert.equal(ws.messagesComplete, true);
+  });
+
+  it('formats French dates correctly', () => {
+    assert.equal(formatDate('2026-11-18'), '18 novembre');
+    assert.equal(formatDate('2026-11-18', 'Non renseignée', true), '18 novembre 2026');
+    assert.equal(formatDate(null), 'Non renseignée');
+    assert.equal(formatDate('invalid-date'), 'Non renseignée');
+  });
+
+  it('leaves unreported owners and deadlines unset, even for a sample reference', () => {
+    const proj = projectFromApi({
+      id: 'p1',
+      name: 'Rénovation école des Alizés',
+      reference: 'TRV-2026-014',
+      status: 'in_progress',
+    });
+    assert.equal(proj.id, 'p1');
+    assert.equal(proj.title, 'Rénovation école des Alizés');
+    assert.equal(proj.ref, 'TRV-2026-014');
+    assert.equal(proj.status, 'En cours');
+    assert.equal(proj.owner, '');
+    assert.equal(proj.delivery, '');
+    assert.equal(proj.deadline, '');
+  });
+
+  it('preserves a cleared owner and deadline on an imported dossier', () => {
+    const proj = projectFromApi({ id: 'xlsx-1', reference: 'XLSX-001', owner: 'Ancien responsable' }, {
+      properties: { values: { service_owner: '', deadline: '' } },
+      facts: [{ field: 'deadline', status: 'accepted', value: '2026-12-18' }],
+    });
+    assert.equal(proj.owner, '');
+    assert.equal(proj.initials, '');
+    assert.equal(proj.deadline, '');
+    assert.equal(proj.delivery, '');
+  });
+
+  it('projects confirmed actions from detail payload', () => {
+    const detail = {
+      actions: [
+        {
+          id: 'act-1',
+          field: 'action.order_wood',
+          status: 'accepted',
+          value: {
+            title: 'Commander le bois douglas',
+            status: 'À faire',
+            priority: 'Haute',
+          },
+        },
+      ],
+    };
+    const actions = confirmedActionsFromApi(detail, 'proj-1');
+    assert.equal(actions.length, 1);
+    assert.equal(actions[0].id, 'act-1');
+    assert.equal(actions[0].projectId, 'proj-1');
+    assert.equal(actions[0].title, 'Commander le bois douglas');
+    assert.equal(actions[0].status, 'À faire');
+  });
+
+  it('projects document and message from API correctly', () => {
+    const doc = documentFromApi(
+      {
+        id: 'doc-1',
+        filename: 'devis.pdf',
+        available: true,
+        media_type: 'application/pdf',
+        sha256: 'abcdef123456',
+      },
+      'proj-1'
+    );
+    assert.equal(doc.id, 'doc-1');
+    assert.equal(doc.name, 'devis.pdf');
+    assert.equal(doc.available, true);
+    assert.equal(doc.file, '/api/v1/documents/doc-1/download');
+
+    const msg = messageFromApi({
+      id: 'msg-1',
+      project_id: 'proj-1',
+      sender: 'CTM Plougastel <ctm@plougastel.bzh>',
+      subject: 'Planning voirie',
+      body: 'Travaux confirmés',
+      read: true,
+    });
+    assert.equal(msg.id, 'msg-1');
+    assert.equal(msg.email, 'ctm@plougastel.bzh');
+    assert.equal(msg.read, true);
+  });
+
+  it('projects history entry from API provenance', () => {
+    const h = historyFromApi({
+      id: 'h-1',
+      project_id: 'proj-1',
+      action: 'candidate.accepted',
+      actor_label: 'Dominique Cap',
+      provenance: { source_title: 'Courrier CTM' },
+      created_at: '2026-11-20T10:00:00Z',
+    });
+    assert.equal(h.id, 'h-1');
+    assert.equal(h.title, 'Information confirmée');
+    assert.equal(h.author, 'Dominique Cap');
+    assert.equal(h.detail, 'Courrier CTM');
+  });
 });

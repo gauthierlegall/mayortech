@@ -62,7 +62,7 @@ export function UrbanismePortsPanel({projectId}: {projectId: string}) {
   // Urbanisme state
   const [parcelRef, setParcelRef] = useState('Parcelle Exemple A-12');
   const [requestType, setRequestType] = useState('permis_construire');
-  const [regulationSource, setRegulationSource] = useState('PLU Plougastel — Zone Ub (Centre-Bourg)');
+  const [regulationSource, setRegulationSource] = useState('PLU Keravel-sur-Rive — Zone Ub (Centre-Bourg)');
   const [adviceStatus, setAdviceStatus] = useState('en_cours');
   const [followUpDate, setFollowUpDate] = useState('2027-02-15');
   const [checklist, setChecklist] = useState<ChecklistItem[]>(DEFAULT_CHECKLIST);
@@ -70,9 +70,9 @@ export function UrbanismePortsPanel({projectId}: {projectId: string}) {
   // Port Inspections state
   const [inspections, setInspections] = useState<PortInspection[]>([]);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [newPortName, setNewPortName] = useState('Port du Tinduff');
+  const [newPortName, setNewPortName] = useState('Port des Roseaux');
   const [newOuvrageType, setNewOuvrageType] = useState('Ponton plaisance');
-  const [newInspector, setNewInspector] = useState('Service Maritime Plougastel');
+  const [newInspector, setNewInspector] = useState('Service Maritime Keravel-sur-Rive');
   const [newInspectionDate, setNewInspectionDate] = useState(new Date().toISOString().split('T')[0]);
   const [newConditionRating, setNewConditionRating] = useState<'bon' | 'moyen' | 'degrade' | 'urgent'>('moyen');
   const [newObservations, setNewObservations] = useState('');
@@ -208,7 +208,7 @@ export function UrbanismePortsPanel({projectId}: {projectId: string}) {
         <div>
           <h2>
             <MapPin className="text-sky-500" />
-            Urbanisme, Travaux & Ports — Plougastel-Daoulas
+            Urbanisme, Travaux & Ports — Keravel-sur-Rive
           </h2>
           <p>
             Instruction réglementaire des sols, cadastre et suivi des infrastructures maritimes littorales.
@@ -301,7 +301,7 @@ export function UrbanismePortsPanel({projectId}: {projectId: string}) {
                   value={regulationSource}
                   onChange={e => setRegulationSource(e.target.value)}
                   disabled={!canWrite}
-                  placeholder="Ex. PLU Plougastel Zone Ub / Loi Littoral"
+                  placeholder="Ex. PLU Keravel-sur-Rive Zone Ub / Loi Littoral"
                 />
                 <a
                   href="https://www.geoportail-urbanisme.gouv.fr"
@@ -407,7 +407,7 @@ export function UrbanismePortsPanel({projectId}: {projectId: string}) {
 
           <div className="text-sm text-slate-600">
             Suivi périodique de l'état structurel des pontons, cales de mise à l'eau, digues et chaînes d'amarrage
-            (Ports du Tinduff, du Passage et de l'Auberlac'h).
+            (Ports des Roseaux, du Passage et de la Rive-Claire).
           </div>
 
           <div className="inspections-list">
@@ -474,7 +474,7 @@ export function UrbanismePortsPanel({projectId}: {projectId: string}) {
         <DialogContent>
           <DialogTitle>Enregistrer une inspection portuaire</DialogTitle>
           <DialogDescription>
-            Rapport de visite périodique des équipements portuaires et maritimes de Plougastel.
+            Rapport de visite périodique des équipements portuaires et maritimes de Keravel-sur-Rive.
           </DialogDescription>
 
           <form className="space-y-4 pt-2" onSubmit={handleCreateInspection}>
@@ -485,9 +485,9 @@ export function UrbanismePortsPanel({projectId}: {projectId: string}) {
                 value={newPortName}
                 onChange={e => setNewPortName(e.target.value)}
               >
-                <option value="Port du Tinduff">Port du Tinduff</option>
-                <option value="Port du Passage">Port du Passage</option>
-                <option value="Port de l'Auberlac'h">Port de l'Auberlac'h</option>
+                <option value="Port des Roseaux">Port des Roseaux</option>
+                <option value="Port des Saules">Port des Saules</option>
+                <option value="Port de la Rive-Claire">Port de la Rive-Claire</option>
               </select>
             </div>
 

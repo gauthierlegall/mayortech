@@ -71,18 +71,18 @@ export function MayorFlowPlayInbox() {
   });
 
   return (
-    <div className="space-y-4 font-sans">
+    <div className="space-y-4 font-sans text-[#171614]">
       {/* Top Banner */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-600">
-            <Inbox size={22} />
+          <div className="p-2 rounded-[2px] bg-[#ECE7DC] border border-[#DDD7CB] text-[#171614]">
+            <Inbox size={20} />
           </div>
           <div>
-            <h2 className="text-base font-bold text-slate-900 tracking-tight">
+            <h2 className="font-serif text-lg font-normal text-[#171614] tracking-tight">
               MayorFlow Play — Boîte de Réception des Tâches Métier
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[#706B62]">
               Interface souveraine de traitement des dossiers communaux. Suivez vos délais réglementaires et traitez vos visas en direct.
             </p>
           </div>
@@ -90,7 +90,7 @@ export function MayorFlowPlayInbox() {
 
         <button
           onClick={fetchTasks}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:text-slate-900 hover:bg-slate-100 text-xs transition"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] text-[#706B62] hover:text-[#171614] hover:bg-[#ECE7DC] text-xs transition cursor-pointer"
           title="Actualiser les tâches"
         >
           <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
@@ -99,45 +99,45 @@ export function MayorFlowPlayInbox() {
       </div>
 
       {/* Tabs and Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DDD7CB] pb-3">
         {/* Tabs */}
-        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/70">
+        <div className="flex items-center gap-1 bg-[#F4F1EA] p-0.5 rounded-[4px] border border-[#DDD7CB]">
           <button
             onClick={() => setActiveTab('my_tasks')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`px-3 py-1 rounded-[2px] text-xs transition cursor-pointer ${
               activeTab === 'my_tasks'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#FCFBF8] text-[#171614] font-medium border border-[#DDD7CB]'
+                : 'text-[#706B62] hover:text-[#171614]'
             }`}
           >
             Mes Tâches ({tasks.length})
           </button>
           <button
             onClick={() => setActiveTab('service_pool')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`px-3 py-1 rounded-[2px] text-xs transition cursor-pointer ${
               activeTab === 'service_pool'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#FCFBF8] text-[#171614] font-medium border border-[#DDD7CB]'
+                : 'text-[#706B62] hover:text-[#171614]'
             }`}
           >
             Pool du Service (Non assignées)
           </button>
           <button
             onClick={() => setActiveTab('initiated')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`px-3 py-1 rounded-[2px] text-xs transition cursor-pointer ${
               activeTab === 'initiated'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#FCFBF8] text-[#171614] font-medium border border-[#DDD7CB]'
+                : 'text-[#706B62] hover:text-[#171614]'
             }`}
           >
             Dossiers Initiés
           </button>
           <button
             onClick={() => setActiveTab('completed')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`px-3 py-1 rounded-[2px] text-xs transition cursor-pointer ${
               activeTab === 'completed'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#FCFBF8] text-[#171614] font-medium border border-[#DDD7CB]'
+                : 'text-[#706B62] hover:text-[#171614]'
             }`}
           >
             Historique Clôturé
@@ -147,13 +147,13 @@ export function MayorFlowPlayInbox() {
         {/* Search & Commission Filter */}
         <div className="flex items-center gap-2">
           <div className="relative">
-            <Search size={14} className="absolute left-2.5 top-2.5 text-slate-400" />
+            <Search size={14} className="absolute left-2.5 top-2.5 text-[#706B62]" />
             <input
               type="text"
               placeholder="Rechercher par réf ou intitulé…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="bg-white border border-slate-200 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500 w-48 shadow-2xs"
+              className="bg-[#FFFFFF] border border-[#DDD7CB] rounded-[2px] pl-8 pr-3 py-1 text-xs text-[#171614] placeholder-[#706B62] focus:outline-none focus:border-[#171614] w-48"
             />
           </div>
 
@@ -161,7 +161,7 @@ export function MayorFlowPlayInbox() {
             aria-label="Filtrer par commission"
             value={commissionFilter}
             onChange={(e) => setCommissionFilter(e.target.value)}
-            className="bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 shadow-2xs"
+            className="bg-[#FFFFFF] border border-[#DDD7CB] rounded-[2px] px-2.5 py-1 text-xs text-[#171614] focus:outline-none focus:border-[#171614]"
           >
             <option value="all">Toutes Commissions</option>
             <option value="urbanisme">Urbanisme & Cadre de Vie</option>
@@ -176,45 +176,45 @@ export function MayorFlowPlayInbox() {
       {/* Task List */}
       <div className="space-y-2.5">
         {loading ? (
-          <div className="py-12 text-center text-slate-400 text-xs">
+          <div className="py-12 text-center text-[#706B62] text-xs">
             Chargement des tâches en cours…
           </div>
         ) : filteredTasks.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-500 space-y-2 shadow-sm">
-            <CheckCircle2 size={36} className="mx-auto text-emerald-500" />
-            <p className="text-sm font-semibold text-slate-800">Aucune tâche en attente dans cette boîte</p>
-            <p className="text-xs text-slate-500">Toutes les instructions de votre service sont à jour.</p>
+          <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-12 text-center text-[#706B62] space-y-2">
+            <CheckCircle2 size={36} className="mx-auto text-[#1E5A3B]" />
+            <p className="text-sm font-medium text-[#171614]">Aucune tâche en attente dans cette boîte</p>
+            <p className="text-xs text-[#706B62]">Toutes les instructions de votre service sont à jour.</p>
           </div>
         ) : (
           filteredTasks.map((task) => (
             <div
               key={task.id}
-              className="bg-white hover:bg-slate-50/80 border border-slate-200/90 hover:border-blue-400 rounded-xl p-4 transition flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-xs"
+              className="bg-[#FCFBF8] hover:bg-[#ECE7DC]/40 border border-[#DDD7CB] rounded-[4px] p-3.5 transition flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
             >
               {/* Task Details */}
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2 py-0.5 rounded text-[10px] bg-blue-50 text-blue-700 border border-blue-200 font-mono font-bold">
+                  <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] bg-[#ECE7DC] text-[#171614] border border-[#DDD7CB] font-mono font-bold">
                     {task.business_key || 'DOSSIER-MUNICIPAL'}
                   </span>
-                  <span className="text-[11px] font-semibold text-slate-600">
+                  <span className="text-[11px] font-medium text-[#706B62]">
                     {task.workflow_name || 'Workflow Communal'}
                   </span>
-                  <span className="text-slate-300">•</span>
-                  <span className="px-2 py-0.5 rounded text-[10px] bg-slate-100 text-slate-700 border border-slate-200/70">
+                  <span className="text-[#DDD7CB]">•</span>
+                  <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] bg-[#F4F1EA] text-[#4D4942] border border-[#DDD7CB]">
                     Commission {task.assigned_commission || 'Générale'}
                   </span>
 
                   {/* Urgency SLA Badge */}
-                  <span className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold font-mono">
+                  <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] text-[10px] bg-[#1E5A3B]/10 text-[#1E5A3B] border border-[#1E5A3B]/30 font-medium font-mono">
                     <Clock size={11} />
                     <span>SLA : 48h ouvrées</span>
                   </span>
                 </div>
 
-                <h3 className="text-sm font-bold text-slate-900 tracking-tight">{task.node_name}</h3>
-                <p className="text-xs text-slate-500">
-                  {task.instance_title || 'Instruction administrative pour la commune de Plougastel-Daoulas'}
+                <h3 className="text-sm font-medium text-[#171614] tracking-tight">{task.node_name}</h3>
+                <p className="text-xs text-[#706B62]">
+                  {task.instance_title || 'Instruction administrative pour la commune de Keravel-sur-Rive'}
                 </p>
               </div>
 
@@ -223,7 +223,7 @@ export function MayorFlowPlayInbox() {
                 {!task.assigned_user_id && (
                   <button
                     onClick={() => handleClaim(task)}
-                    className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-semibold transition"
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] text-[#171614] hover:bg-[#ECE7DC] text-xs font-medium transition cursor-pointer"
                   >
                     <HandMetal size={13} />
                     <span>Prendre en charge</span>
@@ -232,7 +232,7 @@ export function MayorFlowPlayInbox() {
 
                 <button
                   onClick={() => setExecutingTask(task)}
-                  className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition active:scale-95"
+                  className="flex items-center gap-1.5 px-4 py-1.5 rounded-[4px] bg-[#171614] hover:bg-[#2C2A26] text-[#FCFBF8] font-medium text-xs transition cursor-pointer"
                 >
                   <Play size={13} />
                   <span>Traiter la tâche</span>

@@ -1,7 +1,54 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dayFromGanttDate,validDay,scheduleOf,schedulePatch,scheduleFormPatch,ganttTasks,calendarEventsOf,safeCalendarUrl,monthWindow,shiftMonth,timelinePlacement} from './planning-model.mjs';
+import {dayFromGanttDate,initialPlanningMonth,validDay,scheduleOf,schedulePatch,scheduleFormPatch,ganttTasks,calendarEventsOf,safeCalendarUrl,monthWindow,shiftMonth,timelinePlacement} from './planning-model.mjs';
+
+test('planning links open the requested civil month and ignore invalid dates',()=>{
+ const today=new Date(2027,3,18);
+ assert.equal(initialPlanningMonth('#/chantiers/juste?view=planning&date=2026-11-25',today),'2026-11');
+ assert.equal(initialPlanningMonth('#/planning?date=2026-02-29',today),'2027-04');
+ assert.equal(initialPlanningMonth('#/planning',today),'2027-04');
+});
+
+test('planning opens the nearest scheduled month unless a valid date was requested',()=>{
+ const today=new Date(2027,3,18);
+ const groups=[{project:{},actions:[{start:'2026-11-25',due:'2026-11-27'}]}];
+ assert.equal(planning.initialPlanningMonth('#/planning',today,groups),'2026-11');
+ assert.equal(planning.initialPlanningMonth('#/planning?date=2027-01-05',today,groups),'2027-01');
+ assert.equal(planning.initialPlanningMonth('#/planning',new Date(2026,10,25),groups),'2026-11');
+});
+
+test('the explicit Gantt link also selects the timeline on narrow screens',()=>{
+ assert.equal(planning.initialPlanningView('#/planning?view=gantt',true),'timeline');
+ assert.equal(planning.initialPlanningView('#/chantiers/parvis?view=planning',true),'list');
+ assert.equal(planning.initialPlanningView('#/planning',false),'timeline');
+});
 import * as planning from './planning-model.mjs';
+
+test('moving across a DST change shifts both civil dates by the same number of days',()=>{
+ const action={start:'2026-10-23',due:'2026-10-26',owner:'Service travaux',progress:30};
+ assert.deepEqual(planning.shiftPlanningRange(action,'move',3),{startDate:'2026-10-26',dueDate:'2026-10-29'});
+ assert.deepEqual(planning.shiftPlanningRange(action,'move',-4),{startDate:'2026-10-19',dueDate:'2026-10-22'});
+ assert.equal(planning.shiftPlanningRange(action,'move',0),null);
+});
+
+test('resizing changes only the chosen edge and preserves an inclusive single day',()=>{
+ const action={start:'2026-11-28',due:'2026-12-01'};
+ assert.deepEqual(planning.shiftPlanningRange(action,'start',12),{startDate:'2026-12-01',dueDate:'2026-12-01'});
+ assert.deepEqual(planning.shiftPlanningRange(action,'end',-5),{startDate:'2026-11-28',dueDate:'2026-11-28'});
+ assert.deepEqual(planning.shiftPlanningRange(action,'end',1),{startDate:'2026-11-28',dueDate:'2026-12-02'});
+ assert.equal(planning.shiftPlanningRange({due:'2026-12-01'},'move',1),null);
+ assert.equal(planning.shiftPlanningRange(action,'end',1e9),null);
+});
+
+test('Gantt week uses Monday across a year boundary and quarter spans calendar months',()=>{
+ const week=planning.timelineWindow('2027-01','week','2027-01-01');
+ assert.equal(week.start,'2026-12-28');
+ assert.equal(week.days.at(-1),'2027-01-03');
+ const quarter=planning.timelineWindow('2028-02','quarter');
+ assert.equal(quarter.start,'2028-01-01');
+ assert.equal(quarter.days.length,91);
+ assert.equal(quarter.days.at(-1),'2028-03-31');
+});
 
 test('an action can keep only its known deadline when editing its follow-up',()=>{
  assert.deepEqual(scheduleFormPatch({owner:'',status:'À faire'},'','2026-11-20','','Service scolaire','En attente'),{startDate:'',dueDate:'2026-11-20',progress:'',owner:'Service scolaire',status:'En attente'});

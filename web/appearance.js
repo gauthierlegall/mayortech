@@ -1,6 +1,6 @@
 export const palettes=Object.freeze([
   {id:'forest',name:'Vert',accent:'#0F766E',hover:'#0D635D',soft:'#F0FDFA'},
-  {id:'blue',name:'Encre Marine',accent:'#102A4C',hover:'#193D6B',soft:'#F0F4F8'},
+  {id:'blue',name:'Bleu marine',accent:'#172947',hover:'#253F66',soft:'#E9EFF8'},
   {id:'violet',name:'Violet',accent:'#655095',hover:'#503f79',soft:'#f1eef7'},
   {id:'slate',name:'Gris',accent:'#4b5966',hover:'#3c4854',soft:'#eef1f4'},
   {id:'teal',name:'Bleu-vert',accent:'#246871',hover:'#1c525a',soft:'#eaf3f4'},

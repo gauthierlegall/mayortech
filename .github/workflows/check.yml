@@ -13,18 +13,24 @@ jobs:
         with:
           version: "0.11.27"
           enable-cache: true
-      - run: uv sync --frozen --extra dev --extra exchange --extra documents --extra appflowy
+      - run: uv sync --frozen --extra dev --extra exchange --extra documents --extra appflowy --extra signature
       - run: uv run --frozen ruff check src tests
       - run: uv run --frozen pytest -q
       - run: uv run --frozen pytest deploy/hetzner/tests -q
+      - run: uv run --frozen pytest deploy/private-site/tests deploy/ovh/test_candidate.py -q
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0, Node24
         with:
           node-version: "22"
-      - run: node --test web/tests/model.test.mjs web/tests/mail.test.mjs web/tests/workspace.test.mjs
+      - run: node --test "web/tests/*.test.mjs" "tests/*.mjs"
+      - run: node --test "frontend-lovable/src/**/*.test.mjs"
       - run: npm ci --ignore-scripts
         working-directory: native-editor
       - run: npm test
         working-directory: native-editor
       - run: npm run build
         working-directory: native-editor
+      - run: npm ci --ignore-scripts
+        working-directory: frontend-lovable
+      - run: npm run build
+        working-directory: frontend-lovable
       - run: uv build

@@ -15,6 +15,7 @@ from .documents import DocumentRepository
 from .project_access import access_scope
 from .document_review import DocumentReviewService
 from .domain import DomainError, evidence_span
+from .llm import structured_message_text
 from .summary_format import summary_field_label
 
 
@@ -122,7 +123,7 @@ class DossierAssistant:
                         raw.extend(chunk)
                         if len(raw) > 100_000:
                             raise ValueError("provider_response_too_large")
-            result = PassageSelection.model_validate_json(json.loads(raw)["choices"][0]["message"]["content"])
+            result = PassageSelection.model_validate_json(structured_message_text(json.loads(raw)))
         except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, ValidationError):
             raise DomainError(
                 "assistant_unavailable",

@@ -1,356 +1,219 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  ShieldCheck, 
-  CheckCircle2, 
-  FileText, 
-  Download, 
-  Clock, 
-  ArrowLeft, 
-  Check, 
-  AlertCircle, 
-  RotateCcw,
-  Building2,
-  ExternalLink,
-  Landmark,
-  Lock
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { toast } from 'sonner';
+import {useEffect, useRef, useState} from 'react';
+import {ArrowLeft, CheckCircle2, Clock} from 'lucide-react';
+import {Button} from '@/components/ui/button';
+import {MandatMonogram} from '@/components/MandatMonogram';
+import {quickSignReceipt} from './quick-sign-receipt.mjs';
 
-interface QuickSignPageProps {
-  token?: string;
+type Decision = 'signed' | 'returned';
+type Dossier = {
+ dossier_id: string;
+ title: string;
+ category?: string;
+ signatory?: string;
+ preview_text?: string;
+ documents?: {name: string; size?: string}[];
+ is_ready_for_mayor?: boolean;
+ current_step?: string;
+};
+
+/** The router mounts this screen only in the local test environment. */
+export function QuickSignPage({token}: {token?: string}) {
+ return <QuickSignForm key={token || ''} token={token}/>;
 }
 
-export function QuickSignPage({ token: propToken }: QuickSignPageProps) {
-  // Extract token from URL hash or props: #/quick-sign/:token
-  const [token, setToken] = useState(() => {
-    if (propToken) return propToken;
-    const hash = window.location.hash;
-    const match = hash.match(/quick-sign\/([^/?]+)/);
-    return match ? match[1] : 'DEMO-TOKEN-PLOUGASTEL-2026';
-  });
+function QuickSignForm({token}: {token?: string}) {
+ const [dossier, setDossier] = useState<Dossier | null>(null);
+ const [observation, setObservation] = useState('');
+ const [failure, setFailure] = useState(token ? '' : 'Ouvrez le lien de validation de recette.');
+ const [busy, setBusy] = useState(false);
+ const [result, setResult] = useState<ReturnType<typeof quickSignReceipt>>(null);
+ const pending = useRef(false);
+ const active = useRef(false);
+ const path = token ? `/api/v1/validation/quick-sign/${encodeURIComponent(token)}` : '';
 
-  const [dossier, setDossier] = useState({
-    dossier_id: 'ARR-2026-019',
-    title: 'Arrêté municipal · Travaux voirie Rue des Ajoncs',
-    applicant: 'Entreprise Ouest Réseaux · Brest',
-    category: 'Arrêté de Voirie & Police',
-    deadline: 'Reste 24h (Échéance légale)',
-    signatory: 'Dominique CAP (Maire de Plougastel-Daoulas)',
-    documents: [
-      { name: 'Projet_Arrete_Ajoncs_2026.pdf', size: '1.4 Mo', status: 'Vérifié & Prêt pour signature' },
-      { name: 'Plan_Signalisation_Chantier.pdf', size: '2.8 Mo', status: 'Annexe technique CTM' }
-    ],
-    preview_text: `ARTICLE 1ER : La circulation des véhicules sera temporairement alternée par feux tricolores à cycle dynamique du 24 au 28 novembre 2026, au droit du chantier Rue des Ajoncs.\n\nARTICLE 2 : La vitesse maximale autorisée est abaissée à 30 km/h aux abords directs de la zone de travaux.\n\nARTICLE 3 : Le présent arrêté sera télétransmis en Préfecture du Finistère (@CTES) et affiché en mairie.`
-  });
+ useEffect(() => {
+  active.current = true;
+  const controller = new AbortController();
+  if (path) {
+   void fetch(path, {cache: 'no-store', signal: controller.signal}).then(async response => {
+    if (!response.ok) throw Error();
+    const data = await response.json();
+    if (typeof data?.dossier_id !== 'string' || !data.dossier_id || typeof data.title !== 'string') throw Error();
+    if (!controller.signal.aborted) setDossier(data);
+   }).catch(() => {
+    if (!controller.signal.aborted) setFailure('Ce lien de recette est indisponible ou a expiré.');
+   });
+  }
+  return () => { active.current = false; controller.abort(); };
+ }, [path]);
 
-  const [observation, setObservation] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [decisionResult, setDecisionResult] = useState<{
-    status: 'signed' | 'returned';
-    bordereau?: string;
-    sha256?: string;
-    date?: string;
-  } | null>(null);
+ async function decide(decision: Decision) {
+  if (!dossier || !path || pending.current || result) return;
+  if (decision === 'returned' && !observation.trim()) {
+   setFailure('Indiquez le motif obligatoire du renvoi.');
+   return;
+  }
+  if (decision === 'signed' && dossier.is_ready_for_mayor === false) return;
+  pending.current = true;
+  setBusy(true);
+  setFailure('');
+  try {
+   const response = await fetch(path, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-Requested-With': 'Travaux'},
+    body: JSON.stringify({decision, observation}),
+   });
+   const receipt = quickSignReceipt(response.ok, await response.json(), decision, dossier.dossier_id);
+   if (!receipt) throw Error();
+   if (active.current) setResult(receipt);
+  } catch {
+   if (active.current) setFailure('Le serveur n’a pas confirmé la décision. Réouvrez le lien pour vérifier le dossier.');
+  } finally {
+   pending.current = false;
+   if (active.current) setBusy(false);
+  }
+ }
 
-  // Try fetching dynamic dossier details from backend
-  useEffect(() => {
-    if (!token) return;
-    fetch(`/api/v1/validation/quick-sign/${token}`)
-      .then(res => res.json())
-      .then(data => {
-        if (data && data.dossier_id) {
-          setDossier(prev => ({
-            ...prev,
-            dossier_id: data.dossier_id,
-            title: data.title || prev.title,
-            applicant: data.applicant || prev.applicant,
-            preview_text: data.preview_text || prev.preview_text,
-            signatory: data.signatory || prev.signatory,
-            documents: data.documents || prev.documents
-          }));
-        }
-      })
-      .catch(() => {
-        // Fallback to local default data
-      });
-  }, [token]);
+ const isPendingInstruction = dossier?.is_ready_for_mayor === false;
 
-  const handleSign = async () => {
-    setIsSubmitting(true);
-    try {
-      const res = await fetch(`/api/v1/validation/quick-sign/${token}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          decision: 'signed',
-          observation,
-          signer_name: dossier.signatory
-        })
-      });
-      const data = await res.json();
-      const bordereau = data.teletransmission?.bordereau || `AR-ACTES-2026-${Math.random().toString(16).substring(2, 10).toUpperCase()}`;
-      const sha256 = 'e7b8c9d0123456789abcdef0123456789abcdef0123456789abcdef012345678';
-      const nowStr = new Date().toLocaleDateString('fr-FR') + ' à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+ return <main className="min-h-screen bg-[#F4F1EA] py-8 px-4 flex flex-col items-center justify-center font-sans">
+  <div className="w-full max-w-[440px] space-y-4">
+   <header className="flex items-center justify-between px-1">
+    <div className="flex items-center gap-2">
+     <MandatMonogram size={22}/>
+     <span className="font-serif text-base font-normal tracking-tight text-[#171614]">Mandat.</span>
+    </div>
+    <span className="text-[10px] font-mono text-[#706B62] border border-[#DDD7CB] px-2 py-0.5 rounded-[2px] bg-[#FCFBF8]">
+     Recette locale
+    </span>
+   </header>
 
-      setDecisionResult({
-        status: 'signed',
-        bordereau,
-        sha256,
-        date: nowStr
-      });
-      toast.success('Arrêté validé, signé et télétransmis en Préfecture (@CTES).');
-    } catch {
-      // Local fallback
-      setDecisionResult({
-        status: 'signed',
-        bordereau: `AR-ACTES-2026-F981C2`,
-        sha256: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
-        date: new Date().toLocaleDateString('fr-FR') + ' à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-      });
-      toast.success('Arrêté validé, signé et télétransmis en Préfecture.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+   <section className="space-y-4 rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] p-6 shadow-[0_1px_3px_rgba(23,22,20,0.04)] text-[#171614]">
+    <div className="border-b border-[#DDD7CB] pb-3">
+     <h1 className="font-serif text-lg font-normal text-[#171614]">Visa simulé</h1>
+     <p className="text-[11px] text-[#706B62] mt-0.5 font-mono">Commune fictive de Keravel-sur-Rive</p>
+    </div>
 
-  const handleReturn = async () => {
-    if (!observation.trim()) {
-      toast.error('Veuillez indiquer un motif ou une précision pour le renvoi.');
-      return;
-    }
-    setIsSubmitting(true);
-    try {
-      await fetch(`/api/v1/validation/quick-sign/${token}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          decision: 'returned',
-          observation,
-          signer_name: dossier.signatory
-        })
-      });
-    } catch {}
-    setDecisionResult({
-      status: 'returned',
-      date: new Date().toLocaleDateString('fr-FR') + ' à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-    });
-    toast.info('Dossier renvoyé aux services techniques pour ajustement.');
-    setIsSubmitting(false);
-  };
+    {failure && (
+     <div role="alert" className="p-3 bg-[#FAF0EE] border border-[#DDD7CB] rounded-[2px] text-xs text-[#A62A22]">
+      {failure}
+     </div>
+    )}
 
-  return (
-    <div className="w-full max-w-[420px] mx-auto min-h-screen bg-slate-50 text-slate-900 font-sans flex flex-col justify-between py-2 px-3 sm:px-4">
-      {/* Top Municipal Banner */}
-      <div className="space-y-2">
-        <header className="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-2xs text-center space-y-1 relative">
-          <div className="flex items-center justify-center gap-2">
-            <span className="w-6 h-6 rounded-lg bg-[#102A4C] text-white flex items-center justify-center font-bold text-xs shadow-2xs">
-              <Landmark className="w-3.5 h-3.5" />
-            </span>
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-800">
-              Ville de Plougastel-Daoulas
-            </span>
-          </div>
-          <div className="flex items-center justify-center gap-1.5">
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/70">
-              <Lock className="w-2.5 h-2.5" />
-              Visa Élu Sécurisé · Accès Rapide
-            </span>
-          </div>
-        </header>
+    {!dossier && !failure && (
+     <div role="status" className="py-8 text-center text-xs text-[#706B62]">
+      Ouverture sécurisée du dossier…
+     </div>
+    )}
 
-        {/* Success or Returned State */}
-        {decisionResult ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm text-center space-y-4 animate-in zoom-in-95 duration-200">
-            {decisionResult.status === 'signed' ? (
-              <>
-                <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center border-2 border-emerald-200">
-                  <CheckCircle2 className="w-8 h-8" />
-                </div>
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    Arrêté Signé & Scellé
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Télétransmission @CTES Préfecture effectuée avec succès.
-                  </p>
-                </div>
-
-                <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 text-left space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between text-emerald-900">
-                    <span className="font-semibold">Bordereau @CTES :</span>
-                    <span className="font-mono font-bold">{decisionResult.bordereau}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-emerald-800 text-[11px]">
-                    <span>Horodatage :</span>
-                    <span>{decisionResult.date}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-emerald-800 text-[11px]">
-                    <span>Signataire :</span>
-                    <span className="font-semibold">{dossier.signatory}</span>
-                  </div>
-                  <div className="pt-2 border-t border-emerald-200/60 font-mono text-[9px] text-emerald-950 break-all">
-                    Empreinte SHA-256 : {decisionResult.sha256}
-                  </div>
-                </div>
-
-                <p className="text-[11px] text-slate-500">
-                  L’acte est maintenant exécutoire et publié au recueil des actes administratifs.
-                </p>
-
-                <a
-                  href="#/workflows"
-                  className="block w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold text-center transition-colors"
-                >
-                  Retourner aux circuits
-                </a>
-              </>
-            ) : (
-              <>
-                <div className="w-14 h-14 rounded-full bg-amber-100 text-amber-800 mx-auto flex items-center justify-center border-2 border-amber-200">
-                  <RotateCcw className="w-8 h-8" />
-                </div>
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    Dossier Renvoyé pour Révision
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Vos remarques ont été notifiées au responsable technique.
-                  </p>
-                </div>
-
-                <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3 text-left space-y-1 text-xs text-amber-900">
-                  <span className="font-semibold block">Motif du renvoi :</span>
-                  <p className="text-[11px] leading-relaxed">{observation || 'Demande de compléments techniques'}</p>
-                </div>
-
-                <a
-                  href="#/workflows"
-                  className="block w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold text-center transition-colors"
-                >
-                  Fermer cette page
-                </a>
-              </>
-            )}
-          </div>
-        ) : (
-          /* Main Directive Signing Form */
-          <div className="space-y-3">
-            {/* Dossier Card */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-2xs space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-xs font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                  {dossier.dossier_id}
-                </span>
-                <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 flex items-center gap-1">
-                  <Clock className="w-3 h-3" />
-                  {dossier.deadline}
-                </span>
-              </div>
-
-              <h1 className="text-xs font-bold text-slate-900 leading-snug">
-                {dossier.title}
-              </h1>
-
-              <div className="text-[11px] text-slate-600 flex items-center justify-between pt-1 border-t border-slate-100">
-                <span>Pétitionnaire :</span>
-                <span className="font-semibold text-slate-900 truncate max-w-[210px]">{dossier.applicant}</span>
-              </div>
-            </div>
-
-            {/* Document Official Excerpt Card */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-2xs space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  Extrait officiel de l’acte
-                </span>
-                <span className="text-[10px] text-emerald-700 font-semibold flex items-center gap-1">
-                  <ShieldCheck className="w-3 h-3" />
-                  Visa CTM Validé
-                </span>
-              </div>
-
-              <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 text-[10px] text-slate-700 leading-relaxed font-sans max-h-24 overflow-y-auto whitespace-pre-line">
-                {dossier.preview_text}
-              </div>
-            </div>
-
-            {/* Attached PDFs */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-2xs space-y-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
-                Pièces justificatives & Annexes
-              </span>
-              <div className="space-y-1">
-                {dossier.documents.map((doc, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-center justify-between p-1.5 rounded-xl bg-slate-50 border border-slate-200/70 text-xs"
-                  >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <FileText className="w-3.5 h-3.5 text-[#102A4C] shrink-0" />
-                      <div className="min-w-0">
-                        <div className="font-semibold text-slate-900 truncate text-[10px]">{doc.name}</div>
-                        <div className="text-[9px] text-slate-500">{doc.size} · {doc.status}</div>
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => toast.info(`Aperçu de ${doc.name} prêt pour consultation.`)}
-                      className="p-1 rounded text-slate-400 hover:text-[#102A4C] cursor-pointer"
-                      title="Consulter"
-                    >
-                      <Download className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Observation field */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-2xs space-y-1">
-              <div className="flex items-center justify-between">
-                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                  Observation ou consigne
-                </label>
-                <span className="text-[9px] text-slate-400">Facultatif</span>
-              </div>
-              <textarea
-                rows={1}
-                value={observation}
-                onChange={(e) => setObservation(e.target.value)}
-                placeholder="Mention manuscrite ou consigne pour la publication..."
-                className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-xs text-slate-900 font-medium resize-none transition-colors"
-              />
-            </div>
-
-            {/* 2 Directive Buttons */}
-            <div className="space-y-1.5 pt-0.5">
-              <button
-                onClick={handleSign}
-                disabled={isSubmitting}
-                className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>{isSubmitting ? 'Scellement...' : 'Valider & Signer électroniquement'}</span>
-              </button>
-
-              <button
-                onClick={handleReturn}
-                disabled={isSubmitting}
-                className="w-full py-2 px-3 rounded-xl border border-slate-200 hover:border-amber-300 text-slate-600 hover:text-amber-800 hover:bg-amber-50/50 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Renvoyer pour modification</span>
-              </button>
-            </div>
-          </div>
-        )}
+    {result ? (
+     <div className="space-y-3 py-4 text-center" role="status">
+      <div className="w-10 h-10 mx-auto rounded-full bg-[#EEF5F1] text-[#1E5A3B] flex items-center justify-center border border-[#DDD7CB]">
+       <CheckCircle2 size={20} className="text-[#1E5A3B]" aria-hidden="true"/>
+      </div>
+      <div>
+       <h2 className="font-serif text-base text-[#171614]">
+        {result.decision === 'signed' ? 'Visa simulé confirmé par le serveur' : 'Renvoi simulé confirmé par le serveur'}
+       </h2>
+       <p className="text-xs text-[#706B62] mt-1 font-mono">
+        Dossier de recette {dossier?.dossier_id}
+       </p>
+       {result.timestamp && (
+        <p className="text-[11px] text-[#706B62] font-mono mt-1">
+         {new Intl.DateTimeFormat('fr-FR', {dateStyle: 'full', timeStyle: 'medium'}).format(new Date(result.timestamp))}
+        </p>
+       )}
+      </div>
+     </div>
+    ) : dossier && (
+     <>
+      <div className="space-y-1">
+       <div className="flex items-center justify-between text-xs">
+        <span className="font-mono font-medium text-[#16379E]">{dossier.dossier_id}</span>
+        {dossier.category && <span className="text-[10px] text-[#706B62] font-mono">{dossier.category}</span>}
+       </div>
+       <h2 className="font-serif text-sm font-normal text-[#171614] leading-snug">{dossier.title}</h2>
       </div>
 
-      {/* Footer */}
-      <footer className="mt-4 pt-3 border-t border-slate-200/70 text-center text-[10px] text-slate-500">
-        Dispositif souverain conforme eIDAS · Ville de Plougastel-Daoulas
-      </footer>
+      {isPendingInstruction && (
+       <div className="rounded-[4px] border border-[#DDD7CB] bg-[#FAF0EE] p-3 text-xs text-[#A62A22] space-y-1">
+        <p className="font-semibold flex items-center gap-1.5 text-xs">
+         <Clock size={13} />
+         <span>En cours d'instruction technique</span>
+        </p>
+        <p className="text-[#4D4942] text-[11px] leading-relaxed">
+         Le visa simulé devient disponible après les étapes d’instruction.
+        </p>
+       </div>
+      )}
+
+      {dossier.preview_text && (
+       <details className="rounded-[2px] border border-[#DDD7CB] bg-[#F4F1EA]/50 p-2.5 text-xs space-y-2">
+        <summary className="font-medium cursor-pointer text-[#171614] hover:text-[#16379E]">
+         Lire le texte du projet d’acte
+        </summary>
+        <p className="whitespace-pre-wrap font-serif text-[12px] leading-relaxed text-[#171614] pt-2 border-t border-[#DDD7CB]">
+         {dossier.preview_text}
+        </p>
+       </details>
+      )}
+
+      {!!dossier.documents?.length && (
+       <div className="space-y-1.5 text-xs">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-[#706B62]">
+         Pièces associées ({dossier.documents.length})
+        </span>
+        <ul className="divide-y divide-[#DDD7CB] border border-[#DDD7CB] rounded-[2px] bg-[#FCFBF8]">
+         {dossier.documents.map((doc, idx) => (
+          <li key={idx} className="p-2 flex items-center justify-between text-[11px]">
+           <span className="font-medium text-[#171614] truncate">{doc.name}</span>
+           {doc.size && <span className="font-mono text-[#706B62] text-[10px]">{doc.size}</span>}
+          </li>
+         ))}
+        </ul>
+       </div>
+      )}
+
+      <label className="block space-y-1 text-xs">
+       <span className="font-medium text-[#4D4942]">Observation ou motif de renvoi</span>
+       <textarea
+        value={observation}
+        onChange={event => setObservation(event.target.value)}
+        disabled={busy}
+        maxLength={2000}
+        rows={2}
+        placeholder="Précisions éventuelles ou motif de renvoi..."
+        className="w-full p-2.5 rounded-[2px] border border-[#DDD7CB] bg-[#FCFBF8] text-xs font-serif text-[#171614] focus:outline-none focus:border-[#16379E] resize-none"
+       />
+      </label>
+
+       <div className="flex flex-wrap gap-2 pt-1" aria-busy={busy}>
+        <Button
+         disabled={busy || isPendingInstruction}
+         onClick={() => void decide('signed')}
+         className="bg-[#171614] hover:bg-[#2B2925] text-[#FCFBF8] text-xs font-medium px-4 py-2 rounded-[4px] cursor-pointer"
+        >
+         {busy ? 'Vérification…' : 'Simuler le visa'}
+        </Button>
+        <Button
+         variant="outline"
+         disabled={busy}
+         onClick={() => void decide('returned')}
+         className="border-[#DDD7CB] text-[#4D4942] hover:bg-[#FAF0EE] hover:text-[#A62A22] text-xs font-medium px-4 py-2 rounded-[4px] cursor-pointer"
+        >
+         Simuler un renvoi
+        </Button>
+       </div>
+     </>
+    )}
+
+    <div className="pt-2 border-t border-[#DDD7CB]">
+     <a href="#/workflows" className="inline-flex items-center gap-1.5 text-xs text-[#706B62] hover:text-[#171614] transition-colors">
+      <ArrowLeft size={13}/>
+      <span>Revenir aux circuits de validation</span>
+     </a>
     </div>
-  );
+   </section>
+  </div>
+ </main>;
 }

@@ -13,7 +13,7 @@ export type ConnectionHub={providers:{id:string;available:boolean;label:string;r
 const steps=['Messagerie','Compte','Accès','Terminer'];
 const stateLabels:Record<string,string>={not_tested:'À vérifier',verified:'Dossiers à choisir',ready:'Prête à lire',read_only:'Lecture seule',disconnected:'Déconnectée',not_connected:'Non reliée'};
 const message=(error:unknown)=>error instanceof Error?error.message:'La connexion ne peut pas continuer. Réessayez.';
-const sample:MailConnection={id:'example-only',provider:'exchange',label:'Service travaux · exemple',mailbox:'travaux@example.invalid',username:'travaux@example.invalid',endpoint:'https://messagerie.example.invalid/EWS/Exchange.asmx',status:'verified',revision:0,has_secret:false,mail_folders:[{id:'example-inbox',name:'Boîte de réception'}],calendars:[],selected_calendar_ids:[],selected_folder_ids:[],last_sync_at:null,last_mail_sync_at:null};
+const sample:MailConnection={id:'example-only',provider:'exchange',label:'Service travaux · exemple',mailbox:'services.techniques@keravel-sur-rive.example.invalid',username:'services.techniques@keravel-sur-rive.example.invalid',endpoint:'https://messagerie.keravel-sur-rive.example.invalid/EWS/Exchange.asmx',status:'verified',revision:0,has_secret:false,mail_folders:[{id:'example-inbox',name:'Boîte de réception'}],calendars:[],selected_calendar_ids:[],selected_folder_ids:[],last_sync_at:null,last_mail_sync_at:null};
 
 function MailProviderHelp({hub,provider}:{hub:ConnectionHub;provider:string}){
  const [expanded,setExpanded]=useState(false);

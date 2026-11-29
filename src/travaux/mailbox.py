@@ -258,6 +258,7 @@ class MailboxRepository:
         *,
         folder="inbox",
         project_id=None,
+        commission_id=None,
         q="",
         read=None,
         starred=None,
@@ -288,6 +289,9 @@ class MailboxRepository:
             # EXISTS keeps totals and pagination correct even with multiple links.
             where += " AND EXISTS (SELECT 1 FROM source_links l WHERE l.tenant_id=s.tenant_id AND l.source_id=s.id AND l.project_id=?)"
             args.append(project_id)
+        if commission_id is not None:
+            where += " AND (EXISTS (SELECT 1 FROM source_links l JOIN projects p ON p.id=l.project_id AND p.tenant_id=l.tenant_id WHERE l.tenant_id=s.tenant_id AND l.source_id=s.id AND p.commission_id=?) OR (s.project_ref IS NOT NULL AND EXISTS (SELECT 1 FROM projects pr WHERE pr.tenant_id=s.tenant_id AND pr.reference=s.project_ref AND pr.commission_id=?)))"
+            args.extend([commission_id, commission_id])
         if fictitious_only:
             where += " AND json_type(s.metadata,'$.fictitious')='true'"
         if folder in {"inbox", "archive", "trash"}:
@@ -382,7 +386,7 @@ class MailboxRepository:
                 )
             return self.get_message(tenant, actor, source_id, fictitious_only=fictitious_only)
 
-    def folders(self, tenant, actor, *, include_drafts=True, fictitious_only=False):
+    def folders(self, tenant, actor, *, commission_id=None, include_drafts=True, fictitious_only=False):
         self._identity(tenant, actor)
         totals = {}
         for folder, name in [
@@ -394,10 +398,10 @@ class MailboxRepository:
             ("all", "Tous les courriels"),
         ]:
             total = self.list_messages(
-                tenant, actor, folder=folder, limit=1, fictitious_only=fictitious_only
+                tenant, actor, folder=folder, commission_id=commission_id, limit=1, fictitious_only=fictitious_only
             )["total"]
             unread = self.list_messages(
-                tenant, actor, folder=folder, read=False, limit=1, fictitious_only=fictitious_only
+                tenant, actor, folder=folder, commission_id=commission_id, read=False, limit=1, fictitious_only=fictitious_only
             )["total"]
             totals[folder] = {"id": folder, "name": name, "total": total, "unread": unread}
         drafts = self.list_drafts(tenant, actor)["total"] if include_drafts else 0
@@ -580,13 +584,16 @@ def register_mailbox_routes(app, repo, tenant, actor, settings):
         return capability(current)
 
     @app.get("/api/v1/mailbox/folders")
-    def folders(current=Depends(actor)):
+    def folders(
+        commission_id: str | None = Query(default=None, max_length=100),
+        current=Depends(actor),
+    ):
         owner = identity(current)
         hub = getattr(app.state, "connections", None)
         status = hub.mail_status(current) if hub is not None else {"status": "not_connected", "can_read": False, "connections": [], "last_successful_mail_sync_at": None}
         return {
             "items": mailbox.folders(
-                tenant, owner, include_drafts=settings.auth_required, fictitious_only=fixture_only()
+                tenant, owner, commission_id=commission_id, include_drafts=settings.auth_required, fictitious_only=fixture_only()
             ),
             "capabilities": capability(current),
             "account": {"name": "Messagerie institutionnelle" if status["can_read"] else "Courriels importés", "address": status["connections"][0]["mailbox"] if len(status["connections"]) == 1 else None, "status": status["status"], "last_sync_at": status.get("last_successful_mail_sync_at")},
@@ -596,6 +603,7 @@ def register_mailbox_routes(app, repo, tenant, actor, settings):
     def messages(
         folder: str = "inbox",
         project_id: str | None = Query(default=None, min_length=1, max_length=100),
+        commission_id: str | None = Query(default=None, min_length=1, max_length=100),
         q: str = Query(default="", max_length=200),
         read: bool | None = None,
         starred: bool | None = None,
@@ -608,6 +616,7 @@ def register_mailbox_routes(app, repo, tenant, actor, settings):
             identity(current),
             folder=folder,
             project_id=project_id,
+            commission_id=commission_id,
             q=q,
             read=read,
             starred=starred,

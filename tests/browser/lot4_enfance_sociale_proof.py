@@ -23,7 +23,6 @@ import ssl
 import subprocess
 import sys
 import time
-from urllib.request import HTTPSHandler, ProxyHandler, build_opener
 
 ROOT = Path(__file__).resolve().parents[2]
 PORT = 19824
