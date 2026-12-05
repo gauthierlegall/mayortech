@@ -100,4 +100,26 @@ function ConversationSessionBody({projectId,initialProjectId,suggestedProjectId,
 
 export function ProjectConversation({open,projectId,onClose,onSource}:{open:boolean;projectId:string;onClose:()=>void;onSource:(id:string)=>void}){return <Dialog open={open} onOpenChange={value=>{if(!value)void preservePanels().then(onClose).catch(()=>{});}}><DialogContent className="project-conversation-dialog"><DialogTitle>Assistant du chantier</DialogTitle><DialogDescription>Conversation personnelle, mémoire du chantier et sources vérifiables.</DialogDescription>{open&&<ConversationBody projectId={projectId} onSource={onSource} compact/>}</DialogContent></Dialog>;}
 
-export function ConversationPage(){const [notifications,setNotifications]=useState(()=>new URLSearchParams(location.hash.split('?')[1]||'').get('settings')==='notifications');useEffect(()=>{const changed=()=>setNotifications(new URLSearchParams(location.hash.split('?')[1]||'').get('settings')==='notifications');window.addEventListener('hashchange',changed);return()=>window.removeEventListener('hashchange',changed);},[]);return <main className="content assistant-page"><div className="page-heading"><div><h1>Assistant</h1></div></div><nav className="assistant-page-tabs" aria-label="Assistant"><Button variant={notifications?'ghost':'secondary'} onClick={()=>{setNotifications(false);history.replaceState(null,'','#/assistant');}}>Le chat</Button><Button variant={notifications?'secondary':'ghost'} onClick={()=>{void preservePanels().then(()=>{setNotifications(true);history.replaceState(null,'','#/assistant?settings=notifications');}).catch(()=>{});}}>Notifications et Telegram</Button></nav>{notifications?<NotificationSettings/>:<section className="assistant-access"><MessageSquare size={28}/><h2>Retrouvez votre conversation en bas à droite</h2><p>Posez une question ou retrouvez votre historique et les sources.</p><Button onClick={()=>openAssistant()}><MessageSquare size={17}/>Ouvrir le chat</Button></section>}</main>;}
+export function ConversationPage() {
+ const {session}=useWorkspace();
+ const isPublicDemo=session?.public_demo===true;
+ const [notifications,setNotifications]=useState(()=>new URLSearchParams(location.hash.split('?')[1]||'').get('settings')==='notifications');
+ useEffect(()=>{
+  const changed=()=>setNotifications(new URLSearchParams(location.hash.split('?')[1]||'').get('settings')==='notifications');
+  window.addEventListener('hashchange',changed);
+  return()=>window.removeEventListener('hashchange',changed);
+ },[]);
+ return <main className="content assistant-page">
+  <div className="page-heading"><div><h1>Assistant</h1></div></div>
+  <nav className="assistant-page-tabs" aria-label="Assistant">
+   <Button variant={notifications?'ghost':'secondary'} onClick={()=>{setNotifications(false);history.replaceState(null,'','#/assistant');}}>Le chat</Button>
+   <Button variant={notifications?'secondary':'ghost'} onClick={()=>{void preservePanels().then(()=>{setNotifications(true);history.replaceState(null,'','#/assistant?settings=notifications');}).catch(()=>{});}}>Notifications et Telegram</Button>
+  </nav>
+  {notifications?<NotificationSettings/>:<section className="assistant-access">
+   <MessageSquare size={28}/>
+   <h2>{isPublicDemo?'Consulter un dossier avec l’assistant':'Retrouvez votre conversation en bas à droite'}</h2>
+   <p>{isPublicDemo?'Choisissez une question sur le chantier et ouvrez le dossier source depuis la réponse.':'Posez une question ou retrouvez votre historique et les sources.'}</p>
+   <Button onClick={()=>openAssistant()}><MessageSquare size={17}/>Ouvrir le chat</Button>
+  </section>}
+ </main>;
+}

@@ -21,6 +21,7 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { useOrganizationModules } from './organization-modules-context';
+import { Button } from '@/components/ui/button';
 
 const ICON_MAP: Record<string, React.ElementType> = {
   Users,
@@ -40,25 +41,29 @@ const ICON_MAP: Record<string, React.ElementType> = {
 };
 
 export function OrganizationModulesSettings() {
-  const { catalog, presets, modules, hasModule, toggleModule, applyPreset } = useOrganizationModules();
+  const { catalog, modules, hasModule, toggleModule, canManageModules, modulesStatus, reloadModules } = useOrganizationModules();
+  const [saving,setSaving] = React.useState(false);
+  const inFlight = React.useRef(false);
+  async function changeModule(key: string) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSaving(true);
+    try { await toggleModule(key); }
+    finally { inFlight.current = false; setSaving(false); }
+  }
 
-  const activePresetId = React.useMemo(() => {
-    const sorted = [...modules].sort();
-    for (const [id, pr] of Object.entries(presets)) {
-      const sortedPr = [...pr.modules].sort();
-      if (sorted.length === sortedPr.length && sorted.every((k, i) => k === sortedPr[i])) {
-        return id;
-      }
-    }
-    return '';
-  }, [modules, presets]);
+  if(modulesStatus!=='ready')return <section className="space-y-3">
+    <h2>Périmètre des modules activés</h2>
+    {modulesStatus==='loading'?<p role="status">Chargement des modules…</p>:
+      <div role="alert"><p>Les modules de l’organisation n’ont pas pu être chargés.</p><Button variant="outline" type="button" onClick={reloadModules}>Réessayer</Button></div>}
+  </section>;
 
   return (
     <div className="space-y-6 text-slate-800">
       <div className="flex items-center justify-between pb-3 border-b border-stone-200">
         <div>
           <h2 className="font-serif text-base font-normal text-[#171614]">Périmètre des modules activés</h2>
-          <p className="text-xs text-[#706B62] mt-0.5">Activation ou masquage à chaud sans rupture d'archivage.</p>
+          <p className="text-xs text-[#706B62] mt-0.5">{canManageModules?'Les modifications s’appliquent à l’organisation.':'Consultez les modules disponibles dans cet espace.'}</p>
         </div>
         <span className="text-xs font-mono font-medium px-2.5 py-1 rounded-[2px] bg-[#ECE7DC] text-[#4D4942] border border-[#DDD7CB]">
           {modules.length} modules actifs
@@ -74,7 +79,7 @@ export function OrganizationModulesSettings() {
                 <th className="py-3 px-4">Module</th>
                 <th className="py-3 px-4">Périmètre</th>
                 <th className="py-3 px-4">État</th>
-                <th className="py-3 px-4 text-right">Action</th>
+                {canManageModules&&<th className="py-3 px-4 text-right">Action</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
@@ -120,13 +125,15 @@ export function OrganizationModulesSettings() {
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                      {isSocle ? (
+                    {canManageModules&&<td className="py-3 px-4 text-right whitespace-nowrap">
+                      {mod.locked ? (
                         <span className="text-[11px] text-stone-400 font-medium">Obligatoire</span>
                       ) : (
                         <button
                           type="button"
-                          onClick={() => toggleModule(mod.key)}
+                          aria-label={`${isChecked?'Désactiver':'Activer'} ${mod.name}`}
+                          disabled={saving}
+                          onClick={() => void changeModule(mod.key)}
                           className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer border ${
                             isChecked
                               ? 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
@@ -136,7 +143,7 @@ export function OrganizationModulesSettings() {
                           {isChecked ? 'Désactiver' : 'Activer'}
                         </button>
                       )}
-                    </td>
+                    </td>}
                   </tr>
                 );
               })}

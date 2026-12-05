@@ -10,12 +10,15 @@ import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/u
 import {useWorkspace} from './context';
 import {useOrganizationModules} from './organization-modules-context';
 import {OutlookLink} from './OutlookLink';
+import {dayFromGanttDate,validDay} from './planning-model.mjs';
+import {demoAgendaDate} from './agenda-period.mjs';
 import './agenda.css';
 
 interface Appointment {id:string;title:string;start:string;end:string;all_day:boolean;timezone:string;calendar_id:string;calendar_name:string;project_id:string|null;source_kind:string;description:string;status:string;revision:number}
 interface Collection {id:string;name:string;source_kind:string}
 const requestedEvent=()=>new URLSearchParams(location.hash.split('?')[1]||'').get('event')||'';
 const requestedProject=()=>new URLSearchParams(location.hash.split('?')[1]||'').get('project')||'';
+const requestedDate=()=>{const date=new URLSearchParams(location.hash.split('?')[1]||'').get('date');return validDay(date)?date:undefined;};
 const initialView=()=>matchMedia('(max-width:640px)').matches?'listMonth':'dayGridMonth';
 export function Agenda({ hideHeading = false }: { hideHeading?: boolean } = {}){
  const calendarView=useRef<FullCalendar>(null);const [requested,setRequested]=useState(requestedEvent);
@@ -23,11 +26,29 @@ export function Agenda({ hideHeading = false }: { hideHeading?: boolean } = {}){
  const {hasModule}=useOrganizationModules();
  const permittedProjects=useMemo(()=>new Set(state.projects.map(item=>item.id)),[state.projects]);
  const defaultAgenda=activeCommissionId==='all'||activeCommissionId==='elu-maire';
+ const hasDemoAppointments=session?.public_demo===true&&session?.actor?.tenant_id==='public-demo-mandat-ia';
  const showPlanning=hasModule('travaux_terrain')&&(defaultAgenda||activeCommissionId==='commission-3');
  const dossierLabel=activeCommissionId==='commission-3'?'chantier':'dossier';
  const projectById=useMemo(()=>new Map(state.projects.map(item=>[item.id,item.title])),[state.projects]);
  const inScope=(item:Appointment)=>item.project_id?permittedProjects.has(item.project_id):session?.public_demo!==true||defaultAgenda;
  const canWrite=bootstrap?.permissions?.workspace?.write===true&&session?.public_demo!==true,canImport=bootstrap?.permissions?.organization?.write===true&&!session?.public_demo;
+ const openingPeriod=useRef(new Set<string>());
+ useEffect(()=>{
+  const view=calendarView.current?.getApi();
+  if(!view||!hasDemoAppointments||openingPeriod.current.has(activeCommissionId)||requestedDate()||requestedEvent())return;
+  const initialDate=view.getDate().getTime();
+  let active=true;
+  void api.calendarEvents({examples:'true'}).then(({items}: {items?:Appointment[]})=>{
+   if(!active)return;
+   openingPeriod.current.add(activeCommissionId);
+   if(view.getDate().getTime()!==initialDate)return;
+   const filter=requestedProject();
+   const projectIds=filter?new Set([...permittedProjects].filter(id=>id===filter)):permittedProjects;
+   const target=demoAgendaDate(items??[],{today:dayFromGanttDate(new Date()),projectIds,includeUnassigned:defaultAgenda&&!filter});
+   if(target)view.gotoDate(target);
+  }).catch(()=>{/* The current period remains available if the example search fails. */});
+  return()=>{active=false;};
+ },[api,hasDemoAppointments,activeCommissionId,defaultAgenda,permittedProjects]);
  useEffect(()=>{let active=true;api.calendars().then((data:any)=>{if(active)setCollections(data.items||[]);}).catch((cause:unknown)=>{if(active)setError(cause instanceof Error?cause.message:'Les agendas ne peuvent pas être chargés.');});return()=>{active=false;};},[api,retry]);
  useEffect(()=>{if(!range)return;let active=true;setLoading(true);setError('');api.calendarEvents({...range,...(project?{project_id:project}:{})}).then((data:any)=>{if(active){setItems(data.items||[]);setWarnings(data.warnings||[]);}}).catch((cause:unknown)=>{if(active)setError(cause instanceof Error?cause.message:'Les rendez-vous ne peuvent pas être chargés.');}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[api,range?.start,range?.end,project,retry]);
  useEffect(()=>{
@@ -35,6 +56,8 @@ export function Agenda({ hideHeading = false }: { hideHeading?: boolean } = {}){
    setRequested(requestedEvent());
    const filter=requestedProject();
    if(filter&&permittedProjects.has(filter))setProject(filter);
+   const date=requestedDate();
+   if(date&&!requestedEvent())calendarView.current?.getApi().gotoDate(date);
   };
   changed();window.addEventListener('hashchange',changed);
   return()=>window.removeEventListener('hashchange',changed);
@@ -62,7 +85,7 @@ export function Agenda({ hideHeading = false }: { hideHeading?: boolean } = {}){
       <select
         value={calendar}
         onChange={event => setCalendar(event.target.value)}
-        className="h-7 text-xs bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] px-2 text-[#171614] focus:outline-none"
+        className="h-7 text-xs bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] px-2 text-[#171614] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
       >
         <option value="">Tous les agendas</option>
         {collections.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -73,7 +96,7 @@ export function Agenda({ hideHeading = false }: { hideHeading?: boolean } = {}){
       <select
         value={project}
         onChange={event => setProject(event.target.value)}
-        className="h-7 text-xs bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] px-2 text-[#171614] focus:outline-none"
+        className="h-7 text-xs bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] px-2 text-[#171614] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
       >
         <option value="">Tous les {dossierLabel==='chantier'?'chantiers':'dossiers'}</option>
         {state.projects.map(item => <option value={item.id} key={item.id}>{item.title}</option>)}
@@ -109,7 +132,7 @@ export function Agenda({ hideHeading = false }: { hideHeading?: boolean } = {}){
   </section>
  {error&&<p role="alert" className="form-error">{error} <Button variant="link" onClick={()=>setRetry(value=>value+1)}>Réessayer</Button></p>}{feedback&&<p role="status" className="settings-note">{feedback}</p>}{warnings.length>0&&<details className="agenda-warnings"><summary>Points à vérifier ({warnings.length})</summary>{warnings.map((warning,index)=><p key={index}>{warning}</p>)}</details>}
  {!loading&&!collections.length&&<div className="agenda-empty"><CalendarDays size={26}/><div><h2>Aucun agenda importé</h2><p>{session?.public_demo?'Le calendrier Outlook s’ouvre dans un nouvel onglet.':'Ouvrez Outlook pour vos rendez-vous usuels. Vous pouvez ajouter un calendrier .ics si vous disposez des droits requis.'}</p></div></div>}
- <div className="agenda-calendar" aria-label="Calendrier des rendez-vous" aria-busy={loading}><FullCalendar ref={calendarView} plugins={[dayGridPlugin,timeGridPlugin,listPlugin]} locale={frLocale} initialView={initialView()} initialDate={(()=>{const day=new URLSearchParams(location.hash.split('?')[1]||'').get('date');return day&&/^\d{4}-\d{2}-\d{2}$/.test(day)?day:undefined;})()} headerToolbar={{left:'prev,next today',center:'title',right:'dayGridMonth,timeGridWeek,listMonth'}} buttonIcons={false} buttonText={{prev:'Précédent',next:'Suivant',today:"Aujourd’hui",month:'Mois',week:'Semaine',list:'Liste'}} height="auto" fixedWeekCount={false} nowIndicator dayMaxEvents={3} editable={false} eventInteractive events={events} eventDidMount={({el,event})=>{
+ <div className="agenda-calendar" aria-label="Calendrier des rendez-vous" aria-busy={loading}><FullCalendar ref={calendarView} plugins={[dayGridPlugin,timeGridPlugin,listPlugin]} locale={frLocale} initialView={initialView()} initialDate={requestedDate()} headerToolbar={{left:'prev,next today',center:'title',right:'dayGridMonth,timeGridWeek,listMonth'}} buttonIcons={false} buttonText={{prev:'Précédent',next:'Suivant',today:"Aujourd’hui",month:'Mois',week:'Semaine',list:'Liste'}} height="auto" fixedWeekCount={false} nowIndicator dayMaxEvents={3} editable={false} eventInteractive events={events} eventDidMount={({el,event})=>{
     const appointment=event.extendedProps.appointment as Appointment;
     const dossier=projectById.get(appointment.project_id||'');
     const label=dossier?`${event.title} — ${dossier}`:event.title;

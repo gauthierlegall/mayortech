@@ -220,7 +220,9 @@ export function PlanningTimeline({groups,month,onMonth,onAction,onScheduleChange
   }else onMonth(shiftMonth(month,direction*(scale==='quarter'?3:1)));
  }
 
- const cells=()=>range.days.map(day=><span key={day} className={`gantt-cell${weekend(day)?' weekend':''}${day===today?' gantt-today':''}`} aria-hidden="true"/>);
+ const cells=()=>range.days.map((day,index)=><span key={day}
+  className={`gantt-cell${weekend(day)?' weekend':''}${day===today?' gantt-today':''}`}
+  style={{gridColumn:index+1}} aria-hidden="true"/>);
  const scaleLabel=scale==='week'?'Semaine':scale==='quarter'?'Trimestre':'Mois';
 
  return <>

@@ -5,17 +5,24 @@ export function dayFromGanttDate(value){
  if(!(value instanceof Date)||!Number.isFinite(value.getTime()))return '';
  return `${String(value.getFullYear()).padStart(4,'0')}-${String(value.getMonth()+1).padStart(2,'0')}-${String(value.getDate()).padStart(2,'0')}`;
 }
-export function initialPlanningMonth(hash,today=new Date(),groups=[]){
+export function initialPlanningMonth(hash,today=new Date(),groups=[],preferDemoSchedules=false){
  const day=new URLSearchParams(hash.split('?')[1]||'').get('date');
  if(validDay(day))return day.slice(0,7);
- const month=dayFromGanttDate(today).slice(0,7);
+ const todayDay=dayFromGanttDate(today),month=todayDay.slice(0,7);
  if(!groups.length)return month;
+ if(preferDemoSchedules){
+  const entries=timelineEntries(groups);
+  const upcoming=entries.filter(entry=>entry.end>=todayDay).map(entry=>entry.start).sort()[0];
+  if(upcoming)return upcoming<=todayDay?month:upcoming.slice(0,7);
+  const latestStart=entries.filter(entry=>entry.kind==='range').map(entry=>entry.start).sort().at(-1);
+  if(latestStart)return latestStart.slice(0,7);
+ }
  const overview=timelineOverview(groups,month);
  return overview.visibleCount===0&&overview.nearestMonth?overview.nearestMonth:month;
 }
 export function initialPlanningView(hash,narrow){
  const view=new URLSearchParams(hash.split('?')[1]||'').get('view');
- return narrow&&view!=='gantt'?'list':'timeline';
+ return view==='list'||(narrow&&view!=='gantt')?'list':'timeline';
 }
 export function scheduleOf(action){
  if(!validDay(action.start)||!validDay(action.due)||action.start>action.due)return null;
@@ -153,12 +160,17 @@ export function planningMilestones(project,deadline){
  }
  return dates.sort((a,b)=>a.date.localeCompare(b.date));
 }
-export function timelineOverview(groups,month,window=monthWindow(month)){
- const last=window.days.at(-1),entries=[];
+function timelineEntries(groups){
+ const entries=[];
  for(const group of groups){
   for(const action of group.actions){const entry=timelineAction(action);if(entry)entries.push(entry);}
   for(const point of planningMilestones(group.project,group.deadline))entries.push({kind:'milestone',start:point.date,end:point.date});
  }
+ return entries;
+}
+
+export function timelineOverview(groups,month,window=monthWindow(month)){
+ const last=window.days.at(-1),entries=timelineEntries(groups);
  const visibleCount=entries.filter(entry=>entry.start<=last&&entry.end>=window.start).length;
  const nearest=[...entries].sort((a,b)=>{
   const distance=entry=>entry.end<window.start?Date.parse(window.start)-Date.parse(entry.end):entry.start>last?Date.parse(entry.start)-Date.parse(last):0;

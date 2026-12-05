@@ -78,6 +78,7 @@ function AuthPortal(){
 
  const available=capabilities?.[mode]===true;
  const privateOrigin=privateHref?new URL(privateHref).origin:null;
+ const signupHref=capabilities?.signup?'/inscription.html':privateOrigin?new URL('/inscription.html',privateOrigin).href:null;
 
  return <div className="min-h-screen bg-[#F4F1EA] flex flex-col justify-between items-center py-10 px-4 font-sans text-[#171614]">
   <div className="w-full max-w-[420px] flex flex-col items-center my-auto">
@@ -92,7 +93,7 @@ function AuthPortal(){
 
    {/* Surface papier vergé contemporaine */}
    <div className="w-full bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-6 sm:p-8">
-    {mode==='recovery'&&<a href="/connexion.html" className="inline-flex items-center gap-1.5 text-xs text-[#16379E] hover:underline mb-4"><ArrowLeft size={14}/>Retour à la connexion</a>}
+    {mode!=='login'&&<a href="/connexion.html" className="inline-flex items-center gap-1.5 text-xs text-[#16379E] hover:underline mb-4"><ArrowLeft size={14}/>Retour à la connexion</a>}
     <h1 className="font-serif text-2xl font-normal tracking-tight text-[#171614] mb-1.5">{current.title}</h1>
     <p className="text-xs text-[#4D4942] mb-6 leading-relaxed">{privateOrigin&&mode==='login'?'La connexion continue sur '+new URL(privateOrigin).hostname+'.':current.description}</p>
 
@@ -110,7 +111,7 @@ function AuthPortal(){
       <button className="w-full py-2.5 px-4 rounded-[4px] bg-[#171614] hover:bg-[#2B2925] text-[#FCFBF8] text-xs font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer" style={{ color: "#FCFBF8" }} type="submit" disabled={busy}>
        {busy?current.pending:current.button}<ArrowRight size={15}/>
       </button>
-      {mode==='login'&&<div className="text-center pt-2"><a className="text-xs text-[#706B62] hover:text-[#171614] transition-colors" href="/mot-de-passe-oublie.html">Mot de passe oublié ?</a></div>}
+      {mode==='login'&&capabilities?.recovery&&<div className="text-center pt-2"><a className="text-xs text-[#706B62] hover:text-[#171614] transition-colors" href="/mot-de-passe-oublie.html">Mot de passe oublié ?</a></div>}
      </form>
     ) : privateHref ? (
      <div className="space-y-3">
@@ -145,6 +146,10 @@ function AuthPortal(){
        <RefreshCw size={13}/><span>Vérifier à nouveau</span>
       </button>
      </div>
+    )}
+
+    {!loading&&mode==='login'&&signupHref&&(
+     <p className="mt-4 text-center text-xs text-[#4D4942]"><a className="auth-text-link" href={signupHref}>Créer un compte</a></p>
     )}
 
     {(available||privateHref)&&mode==='login' && (

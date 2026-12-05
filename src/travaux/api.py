@@ -601,7 +601,7 @@ def create_app(settings: Settings | None = None):
     if mandat_demo:
         seed_mandat_demo_story(
             repo, settings, calendars=app.state.calendars, documents=app.state.documents,
-            field_reports=app.state.field_reports,
+            field_reports=app.state.field_reports, culture_finances=culture_finances,
         )
     from .conversations import register_conversation_routes
     app.state.conversations = register_conversation_routes(app, repo, tenant, actor, settings, calendars=app.state.calendars)

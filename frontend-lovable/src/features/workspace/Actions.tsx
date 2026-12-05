@@ -4,17 +4,19 @@ import {Button} from '@/components/ui/button';
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import {useWorkspace} from './context';
 import {statuses,formatDate} from './model';
-import {cachedNativeActions,loadNativeActions,changeNativeAction,createNativeAction,flushNativeActions,type NativeAction} from './native-actions';
+import {loadNativeActions,changeNativeAction,createNativeAction,flushNativeActions,type NativeAction} from './native-actions';
 import {preservePanels,registerPreserver} from './panel-lifecycle';
+import {isPlanningTrial,planningTrialEvent,readPlanningActions} from './planning-persistence';
 import {useActionParticipantNames} from './use-action-participant-names';
 import './project-tracking.css';
 
 const readActionId=()=>new URLSearchParams(location.hash.split('?')[1]||'').get('action');
 
 export function Actions({projectId,canEditProject=true,showPlanning=false}:{projectId?:string;canEditProject?:boolean;showPlanning?:boolean}){
- const {state,api,bootstrap,refresh,session}=useWorkspace();const canWrite=canEditProject&&session?.public_demo!==true&&bootstrap?.permissions?.workspace?.write===true;
+ const {state,api,bootstrap,refresh,session,activeCommissionId}=useWorkspace();const canWrite=canEditProject&&session?.public_demo!==true&&bootstrap?.permissions?.workspace?.write===true;
+ const trial=isPlanningTrial(session,activeCommissionId);
  const ids=useMemo(()=>projectId?[projectId]:state.projects.map(project=>project.id),[projectId,state.projects.map(project=>project.id).join('|')]);
- const [items,setItems]=useState<NativeAction[]>(()=>cachedNativeActions(ids)),[loading,setLoading]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [items,setItems]=useState<NativeAction[]>(()=>readPlanningActions(ids,trial)),[loading,setLoading]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [view,setView]=useState(()=>new URLSearchParams(location.hash.split('?')[1]||'').get('view')==='kanban'?'kanban':'table'),[search,setSearch]=useState(''),[status,setStatus]=useState('Tous les statuts'),[owner,setOwner]=useState('Tous les responsables'),[priority,setPriority]=useState('Toutes les priorités'),[projectFilter,setProjectFilter]=useState('');
  const [selected,setSelected]=useState<NativeAction|null>(null),[create,setCreate]=useState(false),[edit,setEdit]=useState<Record<string,string>>({});
  const [requestedAction,setRequestedAction]=useState(readActionId);
@@ -24,9 +26,23 @@ export function Actions({projectId,canEditProject=true,showPlanning=false}:{proj
  const [filtersOpen,setFiltersOpen]=useState(()=>!window.matchMedia('(max-width:640px)').matches);
  useEffect(()=>{const media=window.matchMedia('(max-width:640px)');const changed=()=>setFiltersOpen(!media.matches);media.addEventListener('change',changed);return()=>media.removeEventListener('change',changed);},[]);
  const alive=useRef(true),pending=useRef(false),opener=useRef<HTMLElement|null>(null);
- const load=async()=>{setLoading(true);setError('');try{await loadNativeActions(api,ids,canWrite);if(alive.current)setItems(cachedNativeActions(ids));}catch(failure){if(alive.current)setError(failure instanceof Error?failure.message:'Le suivi ne peut pas être chargé. Réessayez.');}finally{if(alive.current)setLoading(false);}};
- useEffect(()=>{alive.current=true;void load();const changed=()=>{if(alive.current)setItems(cachedNativeActions(ids));};window.addEventListener('travaux:native-actions',changed);const unregister=registerPreserver(flushNativeActions,()=>pending.current);return()=>{alive.current=false;window.removeEventListener('travaux:native-actions',changed);unregister();};},[api,ids.join('|'),canWrite]);
- useEffect(()=>{const changed=async(event:Event)=>{if(!(event instanceof CustomEvent)||event.detail?.operation!=='action'||!ids.includes(event.detail?.projectId))return;try{await preservePanels();await load();}catch(failure){if(alive.current)setError(failure instanceof Error?failure.message:'Les actions ont changé. Rechargez la liste.');}};window.addEventListener('travaux:assistant-change',changed);return()=>window.removeEventListener('travaux:assistant-change',changed);},[api,ids.join('|'),canWrite]);
+ const refreshRows=()=>{if(alive.current)setItems(readPlanningActions(ids,trial));};
+ const load=async()=>{setLoading(true);setError('');try{await loadNativeActions(api,ids,canWrite);refreshRows();}catch(failure){if(alive.current)setError(failure instanceof Error?failure.message:'Le suivi ne peut pas être chargé. Réessayez.');}finally{if(alive.current)setLoading(false);}};
+ useEffect(()=>{
+  alive.current=true;
+  refreshRows();
+  void load();
+  window.addEventListener('travaux:native-actions',refreshRows);
+  window.addEventListener(planningTrialEvent,refreshRows);
+  const unregister=registerPreserver(flushNativeActions,()=>pending.current);
+  return()=>{
+   alive.current=false;
+   window.removeEventListener('travaux:native-actions',refreshRows);
+   window.removeEventListener(planningTrialEvent,refreshRows);
+   unregister();
+  };
+ },[api,ids.join('|'),canWrite,trial]);
+ useEffect(()=>{const changed=async(event:Event)=>{if(!(event instanceof CustomEvent)||event.detail?.operation!=='action'||!ids.includes(event.detail?.projectId))return;try{await preservePanels();await load();}catch(failure){if(alive.current)setError(failure instanceof Error?failure.message:'Les actions ont changé. Rechargez la liste.');}};window.addEventListener('travaux:assistant-change',changed);return()=>window.removeEventListener('travaux:assistant-change',changed);},[api,ids.join('|'),canWrite,trial]);
  const visibleItems=items.filter(action=>ids.includes(action.projectId));
  const actions=visibleItems.filter(action=>(!projectFilter||action.projectId===projectFilter)&&`${action.title} ${action.description}`.toLocaleLowerCase('fr').includes(search.toLocaleLowerCase('fr'))&&(status==='Tous les statuts'||action.status===status)&&(owner==='Tous les responsables'||action.owner===owner)&&(priority==='Toutes les priorités'||action.priority===priority));
  const owners=[...new Set([...visibleItems.map(action=>action.owner),...state.projects.map(project=>project.owner)].filter(Boolean))];
@@ -34,7 +50,7 @@ export function Actions({projectId,canEditProject=true,showPlanning=false}:{proj
  const priorities=[...new Set(['Haute','Normale','Basse',...visibleItems.map(action=>action.priority).filter(Boolean)])];
  const states=[...new Set([...statuses,...visibleItems.map(action=>action.status).filter(Boolean)])];
  const chooseView=(value:string)=>{setView(value);const [path,query='']=location.hash.split('?');const params=new URLSearchParams(query);params.set('view',value);history.replaceState(null,'',`${path}?${params}`);};
- async function change(action:NativeAction,patch:Record<string,string>){if(!canWrite||pending.current||!ids.includes(action.projectId))return false;pending.current=true;setBusy(true);setError('');try{await changeNativeAction(api,action,patch);setItems(cachedNativeActions(ids));return true;}catch(failure){setError(failure instanceof Error?failure.message:'La modification n’a pas pu être enregistrée.');return false;}finally{pending.current=false;if(alive.current)setBusy(false);}}
+ async function change(action:NativeAction,patch:Record<string,string>){if(!canWrite||pending.current||!ids.includes(action.projectId))return false;pending.current=true;setBusy(true);setError('');try{await changeNativeAction(api,action,patch);refreshRows();return true;}catch(failure){setError(failure instanceof Error?failure.message:'La modification n’a pas pu être enregistrée.');return false;}finally{pending.current=false;if(alive.current)setBusy(false);}}
  const open=(action:NativeAction,trigger:HTMLElement|null=null)=>{opener.current=trigger;setSelected(action);setEdit({title:action.title,description:action.description,status:action.status||'À faire',owner:action.owner,startDate:action.start||'',dueDate:action.due,priority:action.priority||'Normale'});};
  useEffect(()=>{const update=()=>setRequestedAction(readActionId());window.addEventListener('hashchange',update);return()=>window.removeEventListener('hashchange',update);},[]);
  useEffect(()=>{
@@ -122,7 +138,7 @@ export function Actions({projectId,canEditProject=true,showPlanning=false}:{proj
    </>}
   </DialogContent>
  </Dialog>
- <Dialog open={create} onOpenChange={open=>{if(!busy)setCreate(open);}}><DialogContent><DialogTitle>Créer une action</DialogTitle><DialogDescription>Une même action dans toutes les vues.</DialogDescription><form className="form-stack" onSubmit={async event=>{event.preventDefault();if(!ids.includes(createProjectId)){setError('Choisissez un chantier autorisé.');return;}const data=new FormData(event.currentTarget);pending.current=true;setBusy(true);setError('');try{await createNativeAction(api,createProjectId,{title:String(data.get('title')),description:String(data.get('description')||''),owner:createOwner.trim(),dueDate:String(data.get('due')||''),priority:String(data.get('priority')||'Normale'),status:'À faire'});setItems(cachedNativeActions(ids));setCreate(false);void refresh();}catch(failure){setError(failure instanceof Error?failure.message:'L’action n’a pas pu être créée.');}finally{pending.current=false;setBusy(false);}}}><label>Titre<input name="title" required maxLength={500}/></label><label>Chantier<select name="project" required value={createProjectId} disabled={Boolean(projectId)} onChange={e=>{setCreateProjectId(e.target.value);setCreateOwner('');}}>{!projectId&&<option value="" disabled>Choisir un chantier…</option>}{state.projects.filter(project=>!projectId||project.id===projectId).map(project=><option key={project.id} value={project.id}>{project.title}</option>)}</select></label><label>Responsable de suivi<input name="owner" list="create-action-owners" value={createOwner} maxLength={200} placeholder="Participant, service ou contact externe" disabled={!createProjectId} onChange={e=>setCreateOwner(e.target.value)}/></label><label>Échéance<input type="date" name="due"/></label><label>Priorité<select name="priority"><option>Normale</option><option>Haute</option><option>Basse</option></select></label><label>Description<textarea name="description" maxLength={4000}/></label>{error&&<p className="form-error" role="alert">{error}</p>}<Button type="submit" disabled={busy}><Plus/>{busy?'Création…':'Créer l’action'}</Button></form></DialogContent></Dialog>
+ <Dialog open={create} onOpenChange={open=>{if(!busy)setCreate(open);}}><DialogContent><DialogTitle>Créer une action</DialogTitle><DialogDescription>Une même action dans toutes les vues.</DialogDescription><form className="form-stack" onSubmit={async event=>{event.preventDefault();if(!ids.includes(createProjectId)){setError('Choisissez un chantier autorisé.');return;}const data=new FormData(event.currentTarget);pending.current=true;setBusy(true);setError('');try{await createNativeAction(api,createProjectId,{title:String(data.get('title')),description:String(data.get('description')||''),owner:createOwner.trim(),dueDate:String(data.get('due')||''),priority:String(data.get('priority')||'Normale'),status:'À faire'});refreshRows();setCreate(false);void refresh();}catch(failure){setError(failure instanceof Error?failure.message:'L’action n’a pas pu être créée.');}finally{pending.current=false;setBusy(false);}}}><label>Titre<input name="title" required maxLength={500}/></label><label>Chantier<select name="project" required value={createProjectId} disabled={Boolean(projectId)} onChange={e=>{setCreateProjectId(e.target.value);setCreateOwner('');}}>{!projectId&&<option value="" disabled>Choisir un chantier…</option>}{state.projects.filter(project=>!projectId||project.id===projectId).map(project=><option key={project.id} value={project.id}>{project.title}</option>)}</select></label><label>Responsable de suivi<input name="owner" list="create-action-owners" value={createOwner} maxLength={200} placeholder="Participant, service ou contact externe" disabled={!createProjectId} onChange={e=>setCreateOwner(e.target.value)}/></label><label>Échéance<input type="date" name="due"/></label><label>Priorité<select name="priority"><option>Normale</option><option>Haute</option><option>Basse</option></select></label><label>Description<textarea name="description" maxLength={4000}/></label>{error&&<p className="form-error" role="alert">{error}</p>}<Button type="submit" disabled={busy}><Plus/>{busy?'Création…':'Créer l’action'}</Button></form></DialogContent></Dialog>
  <datalist id="create-action-owners">{createOwners.map(value=><option key={value} value={value}/>)}</datalist>
  <datalist id="edit-action-owners">{editOwners.map(value=><option key={value} value={value}/>)}</datalist>
  <datalist id="action-owners">{owners.map(value=><option key={value} value={value}/>)}</datalist>

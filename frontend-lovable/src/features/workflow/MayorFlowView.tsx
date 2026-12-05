@@ -95,11 +95,9 @@ function WorkflowExamples({canSimulate,canDraft}:{canSimulate:boolean;canDraft:b
       onUpdateDossier={updated=>updateDossier(updated.id,updated)}
       onViewBpmn={selected=>openSection('suivi',selected)}/>}
     {activeTab==='suivi'&&<PixelFlowCanvas
-      dossiers={visibleDossiers} selectedDossierId={dossierId||undefined} canSimulate={canSimulate}
+      dossiers={visibleDossiers} selectedDossierId={dossierId||undefined}
       onSelectDossierId={selected=>openSection('suivi',selected)}
-      onOpenDecision={()=>openSection('validation')}
-      onOpenValidation={selected=>openSection('validation',selected)}
-      onOpenStudio={()=>openSection('concepteur')}/>}
+      onOpenValidation={selected=>openSection('validation',selected)}/>}
     {activeTab==='concepteur'&&(canSimulate
       ?<main className="workflow-designer-page"><MayorWorkflowDesigner canEdit onLaunchSimulation={()=>openSection('suivi')}/></main>
       :<PublicDesigner canDraft={canDraft} open={params.get('draft')==='1'} caseId={dossierId}/>)}

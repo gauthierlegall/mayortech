@@ -7,7 +7,7 @@ import {useWorkspace} from './context';
 import {formatDate} from './model';
 import {cachedNativeActions,ensureFieldReportAction,type NativeAction} from './native-actions';
 import {registerPreserver} from './panel-lifecycle';
-import {readFieldReports,submitTerrainQueue} from './terrain-sync.mjs';
+import {fieldReportTitle,readFieldReports,submitTerrainQueue} from './terrain-sync.mjs';
 import {actionHref} from './action-links';
 import {SourcePreview} from './SourcePreview';
 import './terrain.css';
@@ -86,7 +86,7 @@ function TerrainSession({projectId,isCurrentContext}:{projectId?:string;isCurren
     rec.onresult=(ev:any)=>{
      if(!stillCurrent())return;
      const trans=Array.from(ev.results).slice(ev.resultIndex).filter((r:any)=>r.isFinal).map((r:any)=>r[0].transcript).join(' ').trim();
-     if(trans)setDraft(d=>d?{...d,title:d.title||trans.slice(0,50),detail:(d.detail?d.detail+' ':d.detail)+trans}:null);
+     if(trans)setDraft(d=>d?{...d,detail:(d.detail?d.detail+' ':'')+trans}:null);
     };
     rec.onend=()=>setIsListening(false);
     rec.onerror=()=>{
@@ -108,22 +108,28 @@ function TerrainSession({projectId,isCurrentContext}:{projectId?:string;isCurren
  const stillCurrent=(token?:number)=>alive.current&&isCurrentContext()&&(token===undefined||token===epoch.current);
  const canWrite=bootstrap?.permissions?.workspace?.write===true&&session?.public_demo!==true;
  const committedScope=new Set(state.projects.map(project=>project.id));
+ const requestedProject=projectId||(filter==='all'?undefined:filter);
+ const hasFilters=(!projectId&&filter!=='all')||status!=='all'||kindFilter!=='all';
+ const matchesFilters=(report:FieldReport)=>
+  (!requestedProject||report.project_id===requestedProject)&&
+  (status==='all'||report.status===status)&&
+  (kindFilter==='all'||report.kind===kindFilter);
  const scopedReports=reports.filter(report=>committedScope.has(report.project_id));
- const visibleReports=scopedReports.filter(report=>kindFilter==='all'||report.kind===kindFilter);
+ const visibleReports=scopedReports.filter(matchesFilters);
  const openCount=visibleReports.filter(report=>report.status==='À traiter').length;
  const memberNames=[...new Set(state.members.map(member=>member.name).filter(Boolean))];
  const authors=memberNames.length?memberNames:[String(session?.actor?.display_name||session?.actor?.actor_id||'Service travaux')];
  const projectName=(id:string)=>state.projects.find(project=>project.id===id)?.title||'Chantier';
- const upsert=(record:FieldReport)=>setReports(previous=>[record,...previous.filter(item=>item.id!==record.id)].filter(item=>(projectId?item.project_id===projectId:filter==='all'||item.project_id===filter)&&(status==='all'||item.status===status)).sort((a,b)=>b.date.localeCompare(a.date)));
+ const upsert=(record:FieldReport)=>setReports(previous=>[record,...previous.filter(item=>item.id!==record.id)].filter(matchesFilters).sort((a,b)=>b.date.localeCompare(a.date)));
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;epoch.current++;recognitionRef.current?.abort();};},[]);
  useEffect(()=>registerPreserver(()=>{if(pending.current)throw Error('Attendez l’enregistrement du constat avant de quitter cette page.');},()=>pending.current),[]);
  useEffect(()=>{
   const token=++epoch.current;setLoading(true);setError('');
-  api.fieldReports({project_id:projectId||(filter==='all'?undefined:filter),status:status==='all'?undefined:status})
+  api.fieldReports({project_id:requestedProject,status:status==='all'?undefined:status,kind:kindFilter==='all'?undefined:kindFilter})
    .then((value:{items:FieldReport[];total:number})=>{if(stillCurrent(token)){const {items,total}=readFieldReports(value);setReports(items);setTotal(total);}})
    .catch(()=>{if(stillCurrent(token)){setReports([]);setTotal(0);setError('La liste des constats n’a pas pu être chargée.');}})
    .finally(()=>{if(stillCurrent(token))setLoading(false);});
- },[api,projectId,filter,status,retry]);
+ },[api,requestedProject,status,kindFilter,retry]);
  useEffect(()=>{const changed=()=>{if(stillCurrent())setNativeRows(cachedNativeActions(state.projects.map(project=>project.id)));};changed();window.addEventListener('travaux:native-actions',changed);return()=>window.removeEventListener('travaux:native-actions',changed);},[state.projects]);
  function openCreate(){
   if(!draft){setDraft({project_id:projectId||(filter==='all'?state.projects[0]?.id||'':filter),kind:'Visite',date:new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),title:'',detail:'',author:authors[0]||'Service travaux'});clientId.current=crypto.randomUUID();}
@@ -205,7 +211,7 @@ function TerrainSession({projectId,isCurrentContext}:{projectId?:string;isCurren
   </div>
   {error&&<div className="terrain-error" role="alert"><p>{error}</p><Button variant="outline" size="sm" disabled={Boolean(busy)} onClick={()=>setRetry(value=>value+1)}><RefreshCw size={14}/>Actualiser les constats</Button></div>}
   {loading&&<p className="muted-label" role="status">Chargement des constats…</p>}
-  {!loading&&!visibleReports.length&&!error?<div className="terrain-empty"><ClipboardCheck size={32}/><h3>{status==='all'&&kindFilter==='all'?'Aucun constat enregistré':'Aucun constat pour ces filtres'}</h3>{canWrite&&<Button variant="outline" onClick={openCreate}><Plus/>Ajouter un constat</Button>}</div>:<div className="terrain-list">{visibleReports.map(report=>{
+  {!loading&&!visibleReports.length&&!error?<div className="terrain-empty"><ClipboardCheck size={32}/><h3>{hasFilters?'Aucun constat pour ces filtres':'Aucun constat enregistré'}</h3>{canWrite&&<Button variant="outline" onClick={openCreate}><Plus/>Ajouter un constat</Button>}</div>:<div className="terrain-list">{visibleReports.map(report=>{
    const linked=report.action_link?nativeRows.find(action=>action.id===report.action_link!.row_id&&action.projectId===report.project_id):null;
    const KindIcon=report.kind==='Réserve'?Flag:report.kind==='Anomalie'?TriangleAlert:MapPin;
    const open=expanded===report.id;
@@ -231,12 +237,12 @@ function TerrainSession({projectId,isCurrentContext}:{projectId?:string;isCurren
   <SourcePreview api={api} sourceId={source?.id||null} onClose={()=>setSource(null)} returnFocus={source?.focus||null}/>
   <Dialog open={create&&canWrite} onOpenChange={open=>{if(!pending.current)setCreate(open);}}><DialogContent className="terrain-dialog"><DialogTitle>Nouveau constat terrain</DialogTitle><DialogDescription>Compte rendu de visite, anomalie ou réserve du chantier.</DialogDescription>{effectiveOffline&&<div className="flex items-center gap-2 px-3 py-1.5 rounded text-xs font-medium bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A] mt-2 mb-1"><WifiOff className="w-3.5 h-3.5 text-[#B45309] shrink-0"/><span>Gardez cet écran ouvert pour synchroniser le brouillon au retour du réseau.</span></div>}{draft&&<form className="form-stack" onSubmit={async event=>{
    event.preventDefault();if(!canWrite||pending.current||!stillCurrent())return;const token=epoch.current;pending.current=true;setBusy('create');setCreateError('');
+   const reportDraft={...draft,title:fieldReportTitle(draft.detail,draft.title),client_id:clientId.current};
    if(effectiveOffline){
-     const queuedDraft={...draft,client_id:clientId.current};
-     setOfflineQueue(previous=>[...previous,queuedDraft]);
+     setOfflineQueue(previous=>[...previous,reportDraft]);
      setCreate(false);setDraft(null);pending.current=false;setBusy('');return;
    }
-   try{const record=await api.createFieldReport({...draft,client_id:clientId.current}) as FieldReport;if(!stillCurrent(token))return;upsert(record);setCreate(false);setDraft(null);clientId.current='';setRetry(value=>value+1);void refresh().catch(()=>{});}
+   try{const record=await api.createFieldReport(reportDraft) as FieldReport;if(!stillCurrent(token))return;upsert(record);setCreate(false);setDraft(null);clientId.current='';setRetry(value=>value+1);void refresh().catch(()=>{});}
    catch(failure){if(stillCurrent(token))setCreateError(errorText(failure));}
    finally{pending.current=false;if(stillCurrent())setBusy('');}
   }}><label>Chantier<select value={draft.project_id} required disabled={Boolean(busy)||Boolean(projectId)} onChange={event=>setDraft({...draft,project_id:event.target.value})}>{state.projects.map(project=><option key={project.id} value={project.id}>{project.title}</option>)}</select></label>
@@ -248,14 +254,10 @@ function TerrainSession({projectId,isCurrentContext}:{projectId?:string;isCurren
           {isListening?(<><Mic className="w-3.5 h-3.5 text-[#0F766E]"/><span className="text-[11px] font-semibold text-[#0F766E]">Écoute…</span></>):(<><Mic className="w-3.5 h-3.5 text-stone-500"/><span className="text-[11px]">Dictée</span></>)}
         </Button>
       </div>
-      <textarea required rows={4} maxLength={20000} placeholder="Observations relevées sur le terrain..." value={draft.detail} disabled={Boolean(busy)} onChange={event=>{
-        const val = event.target.value;
-        const autoTitle = draft.title && draft.title !== 'Constat terrain' ? draft.title : (val.split('\n')[0].slice(0, 50) || 'Constat terrain');
-        setDraft({...draft, detail: val, title: autoTitle});
-      }}/>
+      <textarea required rows={4} maxLength={20000} placeholder="Observations relevées sur le terrain..." value={draft.detail} disabled={Boolean(busy)} onChange={event=>setDraft({...draft,detail:event.target.value})}/>
     </div>
     <button type="button" onClick={()=>setShowMoreDetails(v=>!v)} className="text-xs text-[#171614] hover:underline flex items-center gap-1 font-medium pt-1 cursor-pointer">{showMoreDetails?'Masquer les détails':'Détails complémentaires (Date, Auteur)'}</button>{showMoreDetails&&<div className="space-y-2 pt-1 border-t border-stone-200">
-      <label>Titre personnalisé<input maxLength={160} placeholder="Titre bref du constat" value={draft.title} disabled={Boolean(busy)} onChange={event=>setDraft({...draft,title:event.target.value})}/></label>
+      <label>Titre personnalisé<input maxLength={160} placeholder={fieldReportTitle(draft.detail)} value={draft.title} disabled={Boolean(busy)} onChange={event=>setDraft({...draft,title:event.target.value})}/></label>
       <div className="form-pair"><label>Date<input type="date" required value={draft.date} disabled={Boolean(busy)} onChange={event=>setDraft({...draft,date:event.target.value})}/></label><label>Auteur<select value={draft.author} disabled={Boolean(busy)} onChange={event=>setDraft({...draft,author:event.target.value})}>{authors.map(author=><option key={author}>{author}</option>)}</select></label></div>
     </div>}{createError&&<p className="form-error" role="alert">{createError} Votre saisie reste disponible.</p>}<Button type="submit" disabled={Boolean(busy)}>{busy==='create'?'Enregistrement…':'Enregistrer le constat'}</Button></form>}</DialogContent></Dialog>
   <Dialog open={Boolean(selected)} onOpenChange={open=>{if(!pending.current&&!open)setSelected(null);}}><DialogContent className="terrain-dialog"><DialogTitle>Créer une action liée</DialogTitle><DialogDescription>{selected?.title}</DialogDescription><form className="form-stack" onSubmit={async event=>{

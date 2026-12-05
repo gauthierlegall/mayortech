@@ -64,6 +64,7 @@ export const api = {
   fieldReport:reportId=>request(`/field-reports/${id(reportId)}`),
   createFieldReport:payload=>send('/field-reports',payload),
   updateFieldReport:(reportId,payload)=>send(`/field-reports/${id(reportId)}`,payload,'PATCH'),
+  linkFieldReportAction:(reportId,payload)=>send(`/field-reports/${id(reportId)}/action-link`,payload),
   geoFeatures:(filters={})=>request(`/geo/features${filters&&typeof filters==='object'&&Object.keys(filters).length?`?${new URLSearchParams(Object.entries(filters).filter(([,v])=>v!==undefined&&v!==null&&v!==''))}`:''}`),
   projectGeo:projectId=>request(`/projects/${id(projectId)}/geo`),
   createProjectGeo:(projectId,payload)=>send(`/projects/${id(projectId)}/geo`,payload),

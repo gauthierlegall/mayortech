@@ -6,7 +6,8 @@
 .agenda-filters select { min-height: 34px; }
 .agenda-filters select:focus-visible { outline: 2px solid #315b97; outline-offset: 2px; }
 .agenda-filters .agenda-timezone { color: #50617a; font-size: .76rem; }
-.agenda-calendar .fc .fc-day-other .fc-daygrid-day-top { opacity: .62; }
+.agenda-calendar .fc .fc-day-other .fc-daygrid-day-top { opacity: 1; }
+.agenda-calendar .fc .fc-day-other .fc-daygrid-day-number { color: #536078; }
 .agenda-calendar .fc .fc-day-today .fc-daygrid-day-number { background: #172947; color: white; border-radius: 50%; min-width: 31px; margin: 4px; text-align: center; padding: 5px; }
 .agenda-calendar .agenda-event-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; white-space: normal; padding: 3px 5px; font-size: .76rem; line-height: 1.38; }
 .agenda-calendar .agenda-event-label time { font-size: .72rem; font-variant-numeric: tabular-nums; }

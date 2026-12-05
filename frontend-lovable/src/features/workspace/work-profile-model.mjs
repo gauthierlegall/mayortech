@@ -14,6 +14,22 @@ export function workProfilePreferenceKey(session){
  return 'travaux:work-profile:'+JSON.stringify([tenant,actor,typeof session?.account?.id==='string'?session.account.id:null]);
 }
 
+export function demoPeople(session,bootstrap){
+ if(session?.public_demo!==true||!Array.isArray(bootstrap?.demo_profiles))return [];
+ return bootstrap.demo_profiles.filter(person=>
+  [person?.id,person?.name,person?.title,person?.node_id].every(value=>typeof value==='string'&&value.trim()));
+}
+
+export function demoProfilePreferenceKey(session){
+ return session?.public_demo===true?'travaux:demo-person':null;
+}
+
+export function resolveDemoProfile(session,bootstrap,saved){
+ if(!demoProfilePreferenceKey(session))return null;
+ const people=demoPeople(session,bootstrap);
+ return people.some(person=>person.id===saved)?saved:'all';
+}
+
 export function resolveWorkProfile(session,bootstrap,saved,hasProjects=false){
  if(!workProfilePreferenceKey(session))return {status:'inactive',commissionId:'all',changed:false};
  const choices=authorizedCommissions(bootstrap);
@@ -30,7 +46,10 @@ export function commissionRequestFilter(bootstrap,commissionId){
  return commissionId!=='all'&&commissionId!=='elu-maire'&&authorizedCommissions(bootstrap).some(item=>item.id===commissionId)?{commission_id:commissionId}:{};
 }
 
-function canSelect(snapshot,id){return id==='all'||id==='elu-maire'?true:authorizedCommissions(snapshot.bootstrap).some(item=>item.id===id);}
+function canSelect(snapshot,id){
+ if(snapshot.session?.public_demo===true)return demoPeople(snapshot.session,snapshot.bootstrap).some(person=>person.id===id);
+ return id==='all'||id==='elu-maire'||authorizedCommissions(snapshot.bootstrap).some(item=>item.id===id);
+}
 
 export async function changeWorkProfile({commissionId,snapshot,preserve,commit}){
  const initial=snapshot();

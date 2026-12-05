@@ -1,4 +1,4 @@
-import {useEffect, useState, useCallback} from 'react';
+import {useEffect, useState, useCallback, useId} from 'react';
 import {
   CalendarDays,
   Building2,
@@ -6,14 +6,14 @@ import {
   Send,
   AlertTriangle,
   CheckCircle,
+  Circle,
   Download,
   Plus,
   Trash2,
   Clock,
   Landmark,
   Scale,
-  RefreshCw,
-  FileText
+  RefreshCw
 } from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogTitle, DialogDescription} from '@/components/ui/dialog';
@@ -79,6 +79,13 @@ export interface FinanceTransmission {
   created_at: string;
 }
 
+interface EventDetails {
+  association_name: string;
+  expected_attendance: number;
+  location_name: string;
+  checklist: { id?: string; label: string; done?: boolean }[];
+}
+
 function formatCents(cents: number): string {
   return (cents / 100).toLocaleString('fr-FR', {
     minimumFractionDigits: 2,
@@ -133,10 +140,11 @@ function toParisIso(dateStr: string, timeStr: string): string {
 export function CulturePanel({projectId}: {projectId: string}) {
   const {api, bootstrap, session} = useWorkspace();
   const canWrite = session?.public_demo !== true && bootstrap?.permissions?.workspace?.write === true;
+  const fieldId = useId();
 
   const [rooms, setRooms] = useState<Room[]>([]);
   const [reservations, setReservations] = useState<Reservation[]>([]);
-  const [eventDetails, setEventDetails] = useState<any>(null);
+  const [eventDetails, setEventDetails] = useState<EventDetails | null>(null);
   const [budgetSheet, setBudgetSheet] = useState<BudgetSheet | null>(null);
   const [transmission, setTransmission] = useState<FinanceTransmission | null>(null);
   const [loading, setLoading] = useState(true);
@@ -155,9 +163,7 @@ export function CulturePanel({projectId}: {projectId: string}) {
 
   // Transmission dialog
   const [transmitting, setTransmitting] = useState(false);
-  const [transMotive, setTransMotive] = useState(
-    "Demande d'arbitrage financier pour la Fête des associations 2027. Variante A privilégiée avec cofinancement départemental."
-  );
+  const [transMotive, setTransMotive] = useState('');
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -309,12 +315,12 @@ export function CulturePanel({projectId}: {projectId: string}) {
     try {
       setError('');
       await api.transmitForFinance(projectId, {
-        motive: transMotive,
-        attached_document_ids: ['devis-fete-v1.pdf'],
+        motive: transMotive.trim(),
         source_commission_id: 'commission-4',
         destination_commission_id: 'commission-1'
       });
       setTransmitting(false);
+      setTransMotive('');
       setSuccess('Dossier transmis avec succès pour arbitrage financier.');
       await loadData();
     } catch (err: any) {
@@ -331,6 +337,9 @@ export function CulturePanel({projectId}: {projectId: string}) {
   }
 
   const activeVariant = budgetSheet?.variants?.[activeVariantIndex] || budgetSheet?.variants?.[0];
+  const checklist = Array.isArray(eventDetails?.checklist)
+    ? eventDetails.checklist.filter(item => typeof item?.label === 'string' && item.label.trim() !== '')
+    : [];
 
   return (
     <div className="culture-panel">
@@ -549,10 +558,11 @@ export function CulturePanel({projectId}: {projectId: string}) {
 
           <div className="flex flex-col gap-3 text-sm">
             <div className="reservation-field">
-              <label>Association organisatrice</label>
+              <label htmlFor={`${fieldId}-association`}>Association organisatrice</label>
               <input
+                id={`${fieldId}-association`}
                 type="text"
-                value={eventDetails?.association_name || 'Amicale Laïque de Keravel-sur-Rive'}
+                value={eventDetails?.association_name?.trim() || 'Non renseigné'}
                 readOnly
                 className="bg-muted"
               />
@@ -560,20 +570,22 @@ export function CulturePanel({projectId}: {projectId: string}) {
 
             <div className="reservation-form-grid">
               <div className="reservation-field">
-                <label>Affluence attendue</label>
+                <label htmlFor={`${fieldId}-attendance`}>Affluence attendue</label>
                 <input
+                  id={`${fieldId}-attendance`}
                   type="text"
-                  value={eventDetails?.expected_attendance ? `${eventDetails.expected_attendance} personnes` : '450 personnes'}
+                  value={eventDetails?.expected_attendance ? `${eventDetails.expected_attendance} personnes` : 'Non renseigné'}
                   readOnly
                   className="bg-muted"
                 />
               </div>
 
               <div className="reservation-field">
-                <label>Lieu principal</label>
+                <label htmlFor={`${fieldId}-location`}>Lieu principal</label>
                 <input
+                  id={`${fieldId}-location`}
                   type="text"
-                  value={eventDetails?.location_name || 'Maison des Aulnes'}
+                  value={eventDetails?.location_name?.trim() || 'Non renseigné'}
                   readOnly
                   className="bg-muted"
                 />
@@ -582,22 +594,17 @@ export function CulturePanel({projectId}: {projectId: string}) {
 
             <div className="mt-2">
               <strong className="text-xs text-muted-foreground uppercase tracking-wider block mb-2">
-                Checklist technique & sécurité
+                Contrôles techniques et sécurité
               </strong>
-              <div className="flex flex-col gap-1.5 text-xs">
-                <div className="flex items-center gap-2">
-                  <CheckCircle size={14} className="text-green-600" />
-                  <span>Scène principale & régie lumière son</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <CheckCircle size={14} className="text-green-600" />
-                  <span>Débit de boissons temporaire déclaré</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <CheckCircle size={14} className="text-green-600" />
-                  <span>Présence agents SSIAP 1 confirmée</span>
-                </div>
-              </div>
+              {checklist.length ? <ul className="flex flex-col gap-1.5 text-xs">
+                {checklist.map((item, index) => <li key={item.id ?? index} className="flex flex-wrap items-center gap-2">
+                  {item.done === true
+                    ? <CheckCircle size={14} className="text-green-600" aria-hidden="true" />
+                    : <Circle size={14} className="text-muted-foreground" aria-hidden="true" />}
+                  <span>{item.label}</span>
+                  <span className="text-muted-foreground">{item.done === true ? 'Confirmé' : 'À vérifier'}</span>
+                </li>)}
+              </ul> : <p className="text-xs text-muted-foreground">Aucun contrôle enregistré.</p>}
             </div>
           </div>
         </div>
@@ -662,7 +669,7 @@ export function CulturePanel({projectId}: {projectId: string}) {
               {activeVariant && (
                 <div className="mt-3">
                   <p className="text-xs text-muted-foreground italic mb-2">
-                    Hypothèse retenue : {activeVariant.hypothesis || 'Non renseignée'}
+                    Hypothèse de la variante : {activeVariant.hypothesis || 'Non renseignée'}
                   </p>
 
                   <table className="budget-table">
@@ -743,45 +750,32 @@ export function CulturePanel({projectId}: {projectId: string}) {
         <DialogContent>
           <DialogTitle>Transmettre à la Commission Finances</DialogTitle>
           <DialogDescription>
-            Envoi formel du dossier et du scénario budgétaire sélectionné pour arbitrage de la Commission 1 (Fonctions supports et finances).
+            La commission Finances reçoit la fiche budgétaire complète, avec toutes ses variantes, et le motif de la demande.
           </DialogDescription>
-          <div className="flex flex-col gap-4 mt-3">
+          <form onSubmit={event => {event.preventDefault(); void handleTransmitToFinance();}} className="flex flex-col gap-4 mt-3">
             <div className="reservation-field">
-              <label>Variante budgétaire transmise</label>
-              <input
-                type="text"
-                readOnly
-                value={activeVariant ? `${activeVariant.label} (${formatCents(activeVariant.amount_cents)})` : 'Variante A'}
-                className="bg-muted"
-              />
-            </div>
-
-            <div className="reservation-field">
-              <label htmlFor="trans-motive">Note explicative d'arbitrage</label>
+              <label htmlFor={`${fieldId}-trans-motive`}>Note explicative d'arbitrage</label>
               <textarea
-                id="trans-motive"
+                id={`${fieldId}-trans-motive`}
                 rows={3}
                 value={transMotive}
                 onChange={(e) => setTransMotive(e.target.value)}
                 placeholder="Explication du besoin budgétaire..."
+                maxLength={5000}
+                required
               />
             </div>
 
-            <div className="info-banner text-xs flex items-center gap-2">
-              <FileText size={16} className="text-primary flex-shrink-0" />
-              <span>Pièce jointe scellée : <strong>devis-fete-v1.pdf</strong> (estimatif détaillé)</span>
-            </div>
-
             <div className="flex justify-end gap-2 mt-2">
-              <Button variant="outline" onClick={() => setTransmitting(false)}>
+              <Button type="button" variant="outline" onClick={() => setTransmitting(false)}>
                 Annuler
               </Button>
-              <Button onClick={handleTransmitToFinance}>
+              <Button type="submit">
                 <Send size={14} className="mr-1" />
                 Confirmer la transmission
               </Button>
             </div>
-          </div>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

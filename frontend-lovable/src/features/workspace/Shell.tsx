@@ -93,7 +93,7 @@ export function Shell({children}:{children:ReactNode}){
  if(path.startsWith('/quick-sign')||path.startsWith('/suivi-public')||path.startsWith('/registre-public')){return <div className="min-h-screen bg-[#F7F7F5] p-0">{children}</div>;}
  const dossierLabel=commissionCfg.hasChantiers?'Chantiers':'Dossiers';
  const showPlanning=hasModule('travaux_terrain')&&(commissionCfg.hasChantiers||activeCommissionId==='all'||activeCommissionId==='elu-maire');
- const personControl=publicDemo?<DemoPersonSelect people={people} value={activeCommissionId} busy={profilePending} onChange={changeProfile}/>:undefined;
+ const personControl=publicDemo?<DemoPersonSelect people={people} value={activeCommissionId} busy={profilePending} compact={isMobileViewport} onChange={changeProfile}/>:undefined;
 
  if(isExample&&activeCommissionId==='elu-maire'&&(path==='/'||path==='/today')){
   return <ElectedWorkspaceLayout

@@ -102,12 +102,14 @@ class FieldReportService:
         with self.repo._lock:
             return self._dto(self._row(tenant, ident))
 
-    def list(self, tenant, actor, *, project_id=None, status=None):
+    def list(self, tenant, actor, *, project_id=None, status=None, kind=None):
         self._actor(tenant, actor, "read")
         scope = access_scope(self.repo, actor)
         if project_id: scope.require_project(project_id)
         if status not in (None, "", "all", *STATUSES):
             raise DomainError("invalid_input", "Choisissez un statut de constat proposé.")
+        if kind not in (None, "", "all", *KINDS):
+            raise DomainError("invalid_input", "Choisissez un type de constat proposé.")
         with self.repo._lock:
             clause, scoped_args = scope.project_clause('project_id')
             conditions, args = ["tenant_id=?", clause], [tenant, *scoped_args]
@@ -119,6 +121,9 @@ class FieldReportService:
             if status and status != "all":
                 conditions.append("status=?")
                 args.append(status)
+            if kind and kind != "all":
+                conditions.append("kind=?")
+                args.append(kind)
             where = " AND ".join(conditions)
             total = self.repo._db.execute(
                 "SELECT count(*) FROM field_reports WHERE " + where, args
@@ -340,8 +345,8 @@ def register_field_report_routes(app, repo, tenant, actor, settings):
     service = FieldReportService(repo)
 
     @app.get("/api/v1/field-reports")
-    def reports(project_id: str | None = None, status: str | None = None, current=Depends(actor)):
-        return service.list(tenant, current, project_id=project_id, status=status)
+    def reports(project_id: str | None = None, status: str | None = None, kind: str | None = None, current=Depends(actor)):
+        return service.list(tenant, current, project_id=project_id, status=status, kind=kind)
 
     @app.post("/api/v1/field-reports", status_code=201)
     def create(body: Create, current=Depends(actor)):

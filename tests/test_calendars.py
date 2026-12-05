@@ -65,6 +65,13 @@ def test_event_link_resolves_outside_current_month_and_rechecks_visibility(tmp_p
     assert missing.value.code == "not_found"
 
 
+def test_calendar_example_window_is_not_available_in_a_private_workspace(tmp_path):
+    calendar, _ = service(tmp_path, mode="staging")
+    with pytest.raises(DomainError) as denied:
+        calendar.events(ACTOR, examples=True)
+    assert denied.value.code == "forbidden"
+
+
 @pytest.mark.parametrize(
     "uid,recurrence,is_date",
     [

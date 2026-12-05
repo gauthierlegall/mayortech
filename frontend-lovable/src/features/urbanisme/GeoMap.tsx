@@ -179,27 +179,31 @@ export function GeoMap({
         </div>
 
         <div className="geomap-controls">
-          <div className="geomap-filters" role="toolbar" aria-label="Filtres cartographiques">
+          <div className="geomap-filters" role="group" aria-label="Filtres cartographiques">
             <button
               className={`geomap-filter-btn ${filterType === 'all' ? 'active' : ''}`}
+              aria-pressed={filterType === 'all'}
               onClick={() => setFilterType('all')}
             >
               Tous ({features.length})
             </button>
             <button
               className={`geomap-filter-btn ${filterType === 'port_ouvrage' ? 'active' : ''}`}
+              aria-pressed={filterType === 'port_ouvrage'}
               onClick={() => setFilterType('port_ouvrage')}
             >
               Ports ({features.filter(f => f.properties.feature_type === 'port_ouvrage').length})
             </button>
             <button
               className={`geomap-filter-btn ${filterType === 'parcelle' ? 'active' : ''}`}
+              aria-pressed={filterType === 'parcelle'}
               onClick={() => setFilterType('parcelle')}
             >
               Urbanisme ({features.filter(f => f.properties.feature_type === 'parcelle').length})
             </button>
             <button
               className={`geomap-filter-btn ${filterType === 'chantier_travaux' ? 'active' : ''}`}
+              aria-pressed={filterType === 'chantier_travaux'}
               onClick={() => setFilterType('chantier_travaux')}
             >
               Chantiers ({features.filter(f => f.properties.feature_type === 'chantier_travaux').length})

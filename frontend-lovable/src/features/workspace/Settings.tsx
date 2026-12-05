@@ -73,7 +73,7 @@ export function Settings(){
    return <main className="content settings-page max-w-7xl mx-auto p-4 sm:p-6 font-sans">
    <div className="mb-5 pb-3 border-b border-stone-200">
      <h1 className="font-serif text-2xl sm:text-[28px] font-normal tracking-tight text-[#171614]">Paramètres de l'espace</h1>
-     <p className="text-xs text-stone-500 mt-0.5">Personnalisez votre environnement de travail, périmètre et contrôles de sécurité.</p>
+     <p className="text-xs text-stone-700 mt-0.5">Personnalisez votre environnement de travail, périmètre et contrôles de sécurité.</p>
    </div>
    
    <div className="flex flex-col md:flex-row gap-6 min-h-[600px] bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] overflow-hidden shadow-xs">
@@ -86,6 +86,7 @@ export function Settings(){
            <button
              key={item.id}
              type="button"
+             aria-current={isActive?'true':undefined}
              onClick={() => select(item.id)}
              className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-left transition-colors cursor-pointer ${
                isActive

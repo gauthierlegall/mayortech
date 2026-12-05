@@ -1,9 +1,12 @@
+from datetime import datetime, timezone
 import re
+import sqlite3
 
 from fastapi.testclient import TestClient
 
 from travaux.api import create_app
 from travaux.config import Settings
+from travaux.mandat_demo import COUNCIL_PEOPLE
 
 
 def test_public_mandat_builds_a_fictional_municipality_in_its_own_database(tmp_path):
@@ -41,7 +44,7 @@ def test_public_mandat_builds_a_fictional_municipality_in_its_own_database(tmp_p
         assert "Nora Delvaux" in data
         assert "Port des Roseaux" in data
         assert not re.search(
-            r"Plougastel|Dominique Cap|Laurence Bernard|Tinduff|29189|Ty.Ar.Braz|"
+            r"Plougastel|Dominique Cap|Laurence Bernard|Françoise Morvan|Tinduff|29189|Ty.Ar.Braz|"
             r"Auberlac|Brest Métropole|Armor Climatisation|Avel Vor",
             data,
             re.I,
@@ -72,6 +75,73 @@ def test_public_mandat_builds_a_fictional_municipality_in_its_own_database(tmp_p
         for suffix in ("dossier-elus.pdf", "deliberations-summary"):
             response = client.get(f"/api/v1/council-sessions/CS-2026-11-26/{suffix}")
             assert response.status_code == 403
+        for suffix in ("agenda-items", "attendances", "items/CS-ITM-01/vote"):
+            response = client.post(
+                f"/api/v1/council-sessions/CS-2026-11-26/{suffix}",
+                headers={"X-Requested-With": "Travaux"},
+                json={},
+            )
+            assert response.status_code == 403
+
+
+def test_mandat_council_corrects_existing_fixture_rapporteurs_after_restart(tmp_path):
+    origin = "https://mandat-ia.com"
+    settings = Settings(
+        mode="public_demo",
+        tenant_id="public-demo-mandat-ia",
+        db_path=tmp_path / "council-existing.sqlite3",
+        public_origin=origin,
+        allowed_hosts=("mandat-ia.com",),
+    )
+    existing_rapporteur = "Françoise MORVAN (2e Adjointe aux Finances & RH)"
+    create_app(settings)
+    with sqlite3.connect(settings.db_path) as db:
+        db.execute(
+            """UPDATE council_agenda_items SET rapporteur = ?
+               WHERE tenant_id = ? AND deliberation_ref IN ('DELIB-2026-031', 'DELIB-2026-035')""",
+            (existing_rapporteur, settings.tenant_id),
+        )
+        db.execute(
+            """INSERT INTO council_sessions
+               SELECT 'other-tenant', id, title, session_date, session_time, location, population,
+                      total_members, status, pv_hash, closed_at, closed_by, notes, created_at, updated_at
+               FROM council_sessions WHERE tenant_id = ?""",
+            (settings.tenant_id,),
+        )
+        db.execute(
+            """INSERT INTO council_agenda_items
+               SELECT 'other-tenant', id, session_id, item_order, deliberation_ref, title, rapporteur,
+                      summary_note, vote_result, votes_pour, votes_contre, votes_abstention, votes_nppv,
+                      transmission_megalis_status, created_at, updated_at
+               FROM council_agenda_items WHERE tenant_id = ? AND deliberation_ref = 'DELIB-2026-031'""",
+            (settings.tenant_id,),
+        )
+
+    with TestClient(create_app(settings), base_url=origin) as client:
+        response = client.get("/api/v1/council-sessions/CS-2026-11-26")
+        assert response.is_success
+        session = response.json()
+        rapporteurs = {
+            item["deliberation_ref"]: item["rapporteur"]
+            for item in session["agenda_items"]
+            if item["deliberation_ref"] in {"DELIB-2026-031", "DELIB-2026-035"}
+        }
+        assert rapporteurs == {
+            ref: "Louise Mireval (Adjointe aux finances et aux ressources humaines)"
+            for ref in ("DELIB-2026-031", "DELIB-2026-035")
+        }
+        assert {item["member_name"] for item in session["attendances"]} == set(COUNCIL_PEOPLE)
+        assert {item["proxy_to"] for item in session["attendances"] if item["proxy_to"]} <= set(COUNCIL_PEOPLE)
+
+    with sqlite3.connect(settings.db_path) as db:
+        assert db.execute(
+            "SELECT rapporteur FROM council_agenda_items WHERE tenant_id = 'other-tenant'"
+        ).fetchone() == (existing_rapporteur,)
+        assert db.execute(
+            """SELECT COUNT(*) FROM council_agenda_items
+               WHERE tenant_id = ? AND rapporteur = ?""",
+            (settings.tenant_id, existing_rapporteur),
+        ).fetchone() == (0,)
 
 
 def test_mandat_parvis_links_the_original_plan_schedule_visit_and_reserve_after_restart(tmp_path):
@@ -228,3 +298,46 @@ def test_mandat_department_views_have_their_own_sourced_project_and_action(tmp_p
             assert {item["commission_id"] for item in travaux.json()} == {"commission-3"}
             observed.append(snapshot)
     assert observed[0] == observed[1]
+
+
+def test_mandat_culture_dossier_has_real_demo_records_after_restart(tmp_path):
+    origin = "https://mandat-ia.com"
+    settings = Settings(
+        mode="public_demo", tenant_id="public-demo-mandat-ia", db_path=tmp_path / "culture.sqlite3",
+        public_origin=origin, allowed_hosts=("mandat-ia.com",),
+    )
+    snapshots = []
+    for _ in range(2):
+        with TestClient(create_app(settings), base_url=origin) as client:
+            project, = client.get("/api/v1/projects", params={"commission_id": "commission-4"}).json()
+            assert project["reference"] == "CUL-2026-009"
+            prefix = f"/api/v1/projects/{project['id']}"
+            reservation, = client.get(f"{prefix}/reservations").json()["items"]
+            assert reservation["resource_id"] == "salle-aulnes"
+            assert reservation["status"] == "confirmed"
+            event = client.get(f"{prefix}/event-details").json()
+            assert event["association_name"] == "Collectif des Aulnes"
+            assert {item["done"] for item in event["checklist"]} == {True, False}
+            sheet = client.get(f"{prefix}/budget").json()["sheet"]
+            assert sheet["status"] == "draft" and len(sheet["variants"]) == 2
+            snapshots.append((reservation["id"], event["updated_at"], sheet["id"]))
+    assert snapshots[0] == snapshots[1]
+
+
+def test_mandat_agenda_can_find_example_dates_outside_the_current_window(tmp_path, monkeypatch):
+    class FutureDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2027, 9, 15, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr("travaux.calendars.datetime", FutureDateTime)
+    origin = "https://mandat-ia.com"
+    settings = Settings(
+        mode="public_demo", tenant_id="public-demo-mandat-ia", db_path=tmp_path / "agenda.sqlite3",
+        public_origin=origin, allowed_hosts=("mandat-ia.com",),
+    )
+    with TestClient(create_app(settings), base_url=origin) as client:
+        assert client.get("/api/v1/calendars/events").json()["items"] == []
+        data = client.get("/api/v1/calendars/events", params={"examples": "true"}).json()
+        assert len(data["items"]) == 2
+        assert all(item["source_kind"] == "demo_calendar" for item in data["items"])

@@ -4,7 +4,7 @@ export interface CalendarEvent {id:string;title:string;start:string;end:string;a
 export interface GanttTask {id:string;name:string;start:string;end:string;progress:number;dependencies:string[];custom_class:string}
 export function validDay(value:unknown):value is string;
 export function dayFromGanttDate(value:unknown):string;
-export function initialPlanningMonth(hash:string,today?:Date,groups?:Parameters<typeof timelineOverview>[0]):string;
+export function initialPlanningMonth(hash:string,today?:Date,groups?:Parameters<typeof timelineOverview>[0],preferDemoSchedules?:boolean):string;
 export function initialPlanningView(hash:string,narrow:boolean):'list'|'timeline';
 export function scheduleOf(action:{start?:string;due?:string}):{start:string;end:string}|null;
 export type ScheduleDragMode='move'|'start'|'end';

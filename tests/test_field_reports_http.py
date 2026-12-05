@@ -87,3 +87,44 @@ def test_private_field_reports_require_authentication(tmp_path):
             == 200
         )
         assert client.get("/api/v1/field-reports").status_code == 200
+
+
+def test_field_report_type_filters_before_the_result_limit(tmp_path):
+    app = create_app(Settings(db_path=tmp_path / "field-types.sqlite3", tenant_id="town"))
+    project = app.state.repo.create_project("town", "TRV-QA-TYPES", "Constats fictifs")
+    path = "/api/v1/field-reports"
+    with TestClient(app) as client:
+        body = {
+            "client_id": "rare-visit-before-cutoff",
+            "project_id": project["id"],
+            "kind": "Visite",
+            "date": "2026-11-15",
+            "title": "Visite de reprise",
+            "detail": "Note de visite fictive.",
+            "author": "Service fictif",
+        }
+        response = client.post(path, headers={"X-Requested-With": "Travaux"}, json=body)
+        assert response.status_code == 201
+        visit = response.json()
+        with app.state.repo._lock, app.state.repo._db as db:
+            db.execute("""
+                WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 500)
+                INSERT INTO field_reports (
+                    id,tenant_id,project_id,client_id,payload_hash,kind,report_date,title,detail,author,
+                    status,source_id,last_source_id,created_by,created_at,updated_at
+                )
+                SELECT 'anomaly-' || n,tenant_id,project_id,'anomaly-' || n,payload_hash,'Anomalie',
+                       '2026-11-16',title,detail,author,status,source_id,last_source_id,created_by,
+                       created_at,updated_at
+                FROM field_reports CROSS JOIN seq WHERE id=?
+            """, (visit["id"],))
+        unfiltered = client.get(path).json()
+        assert unfiltered["total"] == 501
+        assert len(unfiltered["items"]) == 500
+        assert all(item["kind"] == "Anomalie" for item in unfiltered["items"])
+
+        result = client.get(path, params={"project_id": project["id"], "status": "À traiter", "kind": "Visite"})
+        assert result.status_code == 200
+        assert result.json()["total"] == 1
+        assert [item["id"] for item in result.json()["items"]] == [visit["id"]]
+        assert client.get(path, params={"kind": "Inconnu"}).status_code == 422

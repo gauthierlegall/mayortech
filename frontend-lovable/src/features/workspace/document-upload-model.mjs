@@ -21,7 +21,7 @@ export function uploadReceipt(raw,projectId){
  else if(['queued','running'].includes(raw.job_status))message+=' L’analyse est en attente ou en cours ; les informations restent à vérifier.';
  else if(raw.job_status!=='done')message+=' L’état de l’analyse est indisponible ; consultez l’original avant de conclure.';
  else if(!['extracted','partial'].includes(raw.extraction_status))message+=' Aucun texte exploitable : consultez l’original.';
- else if(raw.candidate_count>0)message+=` ${raw.candidate_count} proposition${raw.candidate_count>1?'s':''} à relire dans l’onglet « Page ».`;
+ else if(raw.candidate_count>0)message+=` ${raw.candidate_count} proposition${raw.candidate_count>1?'s':''} à relire dans l’onglet « Situation ».`;
  else message+=' Aucune nouvelle information proposée par l’analyse.';
  return {...raw,message,warnings:Array.isArray(raw.warnings)?raw.warnings.filter(value=>typeof value==='string'):[]};
 }

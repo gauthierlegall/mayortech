@@ -24,6 +24,7 @@ export interface BpmnDrawerDetails {
   articlesPlu: string[];
   sha256?: string;
   status: 'valid' | 'pending' | 'rejected' | 'warning';
+  source?: 'dossier';
 }
 
 interface BpmnDrawerProps {
@@ -42,7 +43,7 @@ export const BpmnDrawer: React.FC<BpmnDrawerProps> = ({ details, onClose, onOpen
         <div>
           <div className="flex items-center gap-1.5 mb-1">
             <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
-              Étape BPMN 2.0
+              {details.source === 'dossier' ? 'Étape du dossier' : 'Étape BPMN 2.0'}
             </span>
             <span className="text-[10px] font-mono font-bold text-slate-500">
               {details.sla}
@@ -71,7 +72,7 @@ export const BpmnDrawer: React.FC<BpmnDrawerProps> = ({ details, onClose, onOpen
         <div className="space-y-1.5">
           <h3 className="text-[11px] font-mono uppercase tracking-wider text-[#706B62] flex items-center gap-1">
             <FileText className="w-3.5 h-3.5 text-[#171614]" />
-            Description Métier & Légale
+            {details.source === 'dossier' ? 'Observation' : 'Description métier et légale'}
           </h3>
           <p className="text-slate-700 leading-relaxed bg-slate-50 p-2.5 rounded-lg border border-slate-200/80 text-[11px]">
             {details.description}
@@ -79,7 +80,7 @@ export const BpmnDrawer: React.FC<BpmnDrawerProps> = ({ details, onClose, onOpen
         </div>
 
         {/* Cerfa 13406*12 Documents */}
-        <div className="space-y-2">
+        {details.piecesCerfa.length > 0 && <div className="space-y-2">
           <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
             Pièces Cerfa 13406*12 Requises
@@ -95,10 +96,10 @@ export const BpmnDrawer: React.FC<BpmnDrawerProps> = ({ details, onClose, onOpen
               </div>
             ))}
           </div>
-        </div>
+        </div>}
 
         {/* PLU Articles & Urbanisme */}
-        <div className="space-y-2">
+        {details.articlesPlu.length > 0 && <div className="space-y-2">
           <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
             <Building2 className="w-3.5 h-3.5 text-amber-600" />
             Conformité PLU Keravel-sur-Rive & Législation
@@ -113,7 +114,7 @@ export const BpmnDrawer: React.FC<BpmnDrawerProps> = ({ details, onClose, onOpen
               </div>
             ))}
           </div>
-        </div>
+        </div>}
 
         {/* Cryptographic SHA-256 Seal (Full hash displayed) */}
         {details.sha256 && (

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { toast } from 'sonner';
 import {useWorkspace} from './context';
 import {DEMO_COMMUNE,DEMO_MAIL_DOMAIN,usesMunicipalExamples} from './workspace-presentation.mjs';
+import {workspaceIdentity} from './workspace-scope.mjs';
 
 export interface ModuleItem {
   key: string;
@@ -34,6 +35,9 @@ export interface OrganizationModulesContextValue {
   catalog: ModuleItem[];
   presets: Record<string, PresetItem>;
   hasModule: (key: string) => boolean;
+  canManageModules: boolean;
+  modulesStatus: 'loading' | 'ready' | 'error';
+  reloadModules: () => void;
   toggleModule: (key: string) => Promise<void>;
   applyPreset: (presetId: string) => Promise<void>;
   saveModules: (newModules: string[]) => Promise<void>;
@@ -232,10 +236,16 @@ const ALL_KEYS = DEFAULT_CATALOG.map((m) => m.key);
 const OrganizationModulesContext = createContext<OrganizationModulesContextValue | null>(null);
 
 export function OrganizationModulesProvider({ children }: { children: React.ReactNode }) {
-  const {session,state}=useWorkspace();
+  const {session,state,bootstrap}=useWorkspace();
   const tenant: string = typeof session?.actor?.tenant_id === 'string' ? session.actor.tenant_id : '';
   const demo = usesMunicipalExamples(session);
   const [modules, setModules] = useState<string[]>(ALL_KEYS);
+  const [attempt,setAttempt]=useState(0);
+  const [configuration,setConfiguration]=useState<{scope:string;status:'ready'|'error'}|null>(null);
+  const scope=JSON.stringify([workspaceIdentity(session),state.organization,attempt]);
+  const modulesStatus=configuration?.scope===scope?configuration.status:'loading';
+  const canManageModules=modulesStatus==='ready'&&session?.authenticated===true&&session?.public_demo!==true&&bootstrap?.permissions?.organization?.write===true;
+  const reloadModules=useCallback(()=>setAttempt(value=>value+1),[]);
   const [loadedOrganization, setOrganization] = useState<OrgMetadata|null>(null);
   const organization: OrgMetadata = loadedOrganization && loadedOrganization.tenant_id === tenant ? loadedOrganization : {
     tenant_id: tenant,
@@ -252,36 +262,37 @@ export function OrganizationModulesProvider({ children }: { children: React.Reac
 
   // Sync with backend on startup
   useEffect(() => {
+    if(session?.authenticated!==true||session?.organization_required===true)return;
     let active = true;
     async function fetchModules() {
       try {
         const res = await fetch('/api/v1/organizations/current/modules', {
           headers: { 'X-Requested-With': 'Travaux' },
         });
-        if (res.ok) {
-          const data = await res.json();
-          if (active) {
-            if (Array.isArray(data.enabled_modules)) setModules(data.enabled_modules);
-            if (data.catalog) setCatalog(data.catalog);
-            if (data.presets) setPresets(data.presets);
-            setOrganization({
-              tenant_id: data.tenant_id || tenant,
-              name: demo ? `Ville de ${DEMO_COMMUNE}` : data.name || state.organization || 'Votre collectivité',
-              insee_code: demo ? '' : data.insee_code || '',
-              stratum: data.stratum || '',
-              email_domain: demo ? DEMO_MAIL_DOMAIN : data.email_domain || '',
-            });
-          }
-        }
-      } catch (err) {
-        // Use the profile shown in the authorized workspace while the catalog is unavailable.
+        if(!res.ok)throw new Error('Configuration indisponible');
+        const data = await res.json();
+        if(!active)return;
+        if(!Array.isArray(data.enabled_modules)||!data.enabled_modules.every((key:unknown)=>typeof key==='string'))throw new Error('Configuration invalide');
+        setModules(data.enabled_modules);
+        if (data.catalog) setCatalog(data.catalog);
+        if (data.presets) setPresets(data.presets);
+        setOrganization({
+          tenant_id: data.tenant_id || tenant,
+          name: demo ? `Ville de ${DEMO_COMMUNE}` : data.name || state.organization || 'Votre collectivité',
+          insee_code: demo ? '' : data.insee_code || '',
+          stratum: data.stratum || '',
+          email_domain: demo ? DEMO_MAIL_DOMAIN : data.email_domain || '',
+        });
+        setConfiguration({scope,status:'ready'});
+      } catch {
+        if(active)setConfiguration({scope,status:'error'});
       }
     }
     fetchModules();
     return () => {
       active = false;
     };
-  }, [tenant,demo,state.organization]);
+  }, [tenant,demo,state.organization,scope,session?.authenticated,session?.organization_required]);
 
   const hasModule = useCallback(
     (key: string) => {
@@ -294,6 +305,7 @@ export function OrganizationModulesProvider({ children }: { children: React.Reac
 
   const saveModules = useCallback(
     async (newModules: string[]) => {
+      if (!canManageModules) throw new Error('Votre profil peut consulter les modules de l’organisation.');
       // Always include locked modules
       const locked = catalog.filter((m) => m.locked).map((m) => m.key);
       const unified = Array.from(new Set([...newModules, ...locked]));
@@ -309,7 +321,7 @@ export function OrganizationModulesProvider({ children }: { children: React.Reac
       if (!response.ok) throw new Error('Les modules n’ont pas pu être enregistrés.');
       setModules(unified);
     },
-    [catalog]
+    [catalog, canManageModules]
   );
 
   const toggleModule = useCallback(
@@ -402,6 +414,9 @@ export function OrganizationModulesProvider({ children }: { children: React.Reac
         catalog,
         presets,
         hasModule,
+        canManageModules,
+        modulesStatus,
+        reloadModules,
         toggleModule,
         applyPreset,
         saveModules,

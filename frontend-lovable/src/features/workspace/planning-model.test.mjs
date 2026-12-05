@@ -17,7 +17,30 @@ test('planning opens the nearest scheduled month unless a valid date was request
  assert.equal(planning.initialPlanningMonth('#/planning',new Date(2026,10,25),groups),'2026-11');
 });
 
-test('the explicit Gantt link also selects the timeline on narrow screens',()=>{
+test('a demo with only finished dates opens the last month an action starts',()=>{
+ const today=new Date(2026,11,5);
+ const groups=[{project:{},actions:[
+  {start:'2026-10-25',due:'2026-10-28'},
+  {start:'2026-11-24',due:'2026-11-27'},
+  {start:'2026-11-30',due:'2026-12-01'},
+ ],deadline:'2026-12-02'}];
+ assert.equal(initialPlanningMonth('#/planning',today,groups,true),'2026-11');
+ assert.equal(initialPlanningMonth('#/planning',today,groups),'2026-12');
+ assert.equal(initialPlanningMonth('#/planning?date=2026-12-05',today,groups,true),'2026-12');
+});
+
+test('the demo opening month keeps current or upcoming dates when they exist',()=>{
+ const today=new Date(2026,11,5);
+ const groups=[{project:{},actions:[{start:'2026-11-30',due:'2026-12-01'}]}];
+ assert.equal(initialPlanningMonth('#/planning',today,[...groups,{project:{},actions:[{start:'2026-12-01',due:'2026-12-08'}]}],true),'2026-12');
+ assert.equal(initialPlanningMonth('#/planning',today,[...groups,{project:{},actions:[{due:'2027-01-03'}]}],true),'2027-01');
+ assert.equal(initialPlanningMonth('#/planning',today,[{project:{},actions:[],deadline:'2026-12-02'}],true),'2026-12');
+});
+
+test('explicit list and Gantt links select the requested view at every width',()=>{
+ assert.equal(planning.initialPlanningView('#/planning?view=list',false),'list');
+ assert.equal(planning.initialPlanningView('#/planning?view=list',true),'list');
+ assert.equal(planning.initialPlanningView('#/planning?view=gantt',false),'timeline');
  assert.equal(planning.initialPlanningView('#/planning?view=gantt',true),'timeline');
  assert.equal(planning.initialPlanningView('#/chantiers/parvis?view=planning',true),'list');
  assert.equal(planning.initialPlanningView('#/planning',false),'timeline');

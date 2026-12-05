@@ -303,12 +303,15 @@ class CalendarService:
                 )
             return self._dto(dict(row))
 
-    def events(self, actor, *, project_id=None, start=None, end=None):
+    def events(self, actor, *, project_id=None, start=None, end=None, examples=False):
         self._actor(actor)
+        if examples and not is_mandat_demo(self.settings):
+            raise DomainError("forbidden", "Les rendez-vous d’exemple sont réservés à la démonstration.")
         scope = access_scope(self.repo, actor)
         if project_id: scope.require_project(project_id)
         clause, args = ('1=1', []) if scope.all_projects else scope.project_clause('project_id')
-        lower, upper = date_range(start, end)
+        bounded = not (examples and start is None and end is None)
+        lower, upper = date_range(start, end) if bounded else (None, None)
         with self.repo._lock:
             if project_id:
                 self.repo.get_project(self.settings.tenant_id, project_id)
@@ -319,10 +322,11 @@ class CalendarService:
             ).fetchall()
             items = []
             for row in rows:
-                if not self._visible_collection(self._collection(row["tenant_id"], row["calendar_id"])):
+                collection = self._collection(row["tenant_id"], row["calendar_id"])
+                if not self._visible_collection(collection) or (examples and collection["source_kind"] != "demo_calendar"):
                     continue
                 value = self._dto(dict(row))
-                if (
+                if not bounded or (
                     _instant(value["start"], value["timezone"]) < upper
                     and _instant(value["end"], value["timezone"]) > lower
                 ):
@@ -331,8 +335,8 @@ class CalendarService:
         return {
             "items": items,
             "total": len(items),
-            "start": lower.isoformat(),
-            "end": upper.isoformat(),
+            "start": lower.isoformat() if bounded else None,
+            "end": upper.isoformat() if bounded else None,
             "remote_write_enabled": False,
         }
 
@@ -696,9 +700,10 @@ def register_calendar_routes(app, repo, tenant, actor, settings, *, hub):
         project_id: str | None = None,
         start: str | None = None,
         end: str | None = None,
+        examples: bool = False,
         current=Depends(actor),
     ):
-        return service.events(current, project_id=project_id, start=start, end=end)
+        return service.events(current, project_id=project_id, start=start, end=end, examples=examples)
 
     @app.get("/api/v1/calendars/events/{ident}")
     def event(ident: str, current=Depends(actor)):

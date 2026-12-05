@@ -24,7 +24,7 @@ from fastapi import Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from .domain import DomainError, canonical_json, utc_now
-from .mandat_demo import COMMUNE, COUNCIL_PEOPLE, fictionalize_fixture
+from .mandat_demo import COMMUNE, COUNCIL_PEOPLE, TENANT as MANDAT_DEMO_TENANT, fictionalize_fixture
 from .project_access import access_scope
 from .repository import Repository
 
@@ -86,6 +86,10 @@ CREATE TABLE IF NOT EXISTS council_attendances (
 );
 CREATE INDEX IF NOT EXISTS idx_council_attendances_session ON council_attendances(tenant_id, session_id);
 """
+
+DEFAULT_COUNCIL_SESSION_ID = "CS-2026-11-26"
+_LEGACY_FINANCE_RAPPORTEUR = "Françoise MORVAN (2e Adjointe aux Finances & RH)"
+_DEMO_FINANCE_RAPPORTEUR = "Louise Mireval (Adjointe aux finances et aux ressources humaines)"
 
 # Default council members of Plougastel-Daoulas (33 councilors)
 DEFAULT_COUNCILORS = [
@@ -316,6 +320,8 @@ class CouncilSessionsRepository:
         self.mandat_demo = mandat_demo
         self.seed_examples = seed_examples
         self._ensure_schema()
+        if self.mandat_demo:
+            self._update_mandat_demo_fixture()
 
     def _ensure_schema(self) -> None:
         with self._repo._lock:
@@ -324,6 +330,18 @@ class CouncilSessionsRepository:
                 if stmt:
                     self._repo._db.execute(stmt)
             self._repo._db.commit()
+
+    def _update_mandat_demo_fixture(self) -> None:
+        # Exclude non-demo tenants and leave any non-matching agenda data intact.
+        with self._repo._transaction() as db:
+            db.execute(
+                """
+                UPDATE council_agenda_items SET rapporteur = ?
+                WHERE tenant_id = ? AND session_id = ?
+                  AND deliberation_ref IN ('DELIB-2026-031', 'DELIB-2026-035') AND rapporteur = ?
+                """,
+                (_DEMO_FINANCE_RAPPORTEUR, MANDAT_DEMO_TENANT, DEFAULT_COUNCIL_SESSION_ID, _LEGACY_FINANCE_RAPPORTEUR),
+            )
 
     def seed_default_council_session(self, tenant_id: str) -> None:
         """Seed initial realistic council session for Plougastel-Daoulas if not present."""
@@ -334,7 +352,8 @@ class CouncilSessionsRepository:
                 return
 
         now = utc_now()
-        session_id = "CS-2026-11-26"
+        session_id = DEFAULT_COUNCIL_SESSION_ID
+        finance_rapporteur = _DEMO_FINANCE_RAPPORTEUR if self.mandat_demo else _LEGACY_FINANCE_RAPPORTEUR
         with self._repo._transaction() as db:
             db.execute(
                 """
@@ -364,7 +383,7 @@ class CouncilSessionsRepository:
                 (
                     "DELIB-2026-031",
                     "Révision des tarifs des services périscolaires et cantine (Nomenclature M57)",
-                    "Françoise MORVAN (2e Adjointe aux Finances & RH)",
+                    finance_rapporteur,
                     "Révision des grilles tarifaires de la restauration scolaire et de l’accueil périscolaire pour l’année 2026-2027 conformément à l’instruction budgétaire et comptable M57. Indexation sur le quotient familial CAF.",
                     "en_attente",
                     0,
@@ -376,7 +395,7 @@ class CouncilSessionsRepository:
                 (
                     "DELIB-2026-035",
                     "Marché Public MP-2026-008 · Attribution du Lot 2 (CVC) - École des Alizés (Atelier Thermique des Rives - 142 500 € HT)",
-                    "Françoise MORVAN (2e Adjointe aux Finances & RH)",
+                    finance_rapporteur,
                     "Rénovation thermique du groupe scolaire des Alizés. Suite à l’avis favorable de la Commission d’Appel d’Offres, attribution du Lot 2 (Chauffage, Ventilation, Climatisation) à la société Atelier Thermique des Rives pour un montant de 142 500 € HT.",
                     "en_attente",
                     0,

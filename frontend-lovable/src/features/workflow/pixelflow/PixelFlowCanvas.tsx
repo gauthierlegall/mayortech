@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   ReactFlow,
   Background,
@@ -45,7 +45,8 @@ import { BpmnEndNode, BpmnEndNodeData } from './BpmnEndNode';
 import { BpmnLivingEdge, BpmnLivingEdgeData } from './BpmnLivingEdge';
 import { BpmnLaneNode, BpmnLaneNodeData } from './BpmnLaneNode';
 import { BpmnDrawer, BpmnDrawerDetails } from './BpmnDrawer';
-import { ValidationDossier, INITIAL_DOSSIERS } from '../validation/validationData';
+import { DossierFlow } from './DossierFlow';
+import type { ValidationDossier } from '../validation/validationData';
 
 // Scenario definitions for demo mode
 export type BPMNScenario = 'nominal' | 'missing_pieces' | 'rejection' | 'sla_escalation';
@@ -153,7 +154,7 @@ const NODE_DETAILS: Record<string, BpmnDrawerDetails> = {
     title: 'Scellement & Télétransmission @CTES',
     actor: 'Coffre-fort Électronique DGS · Nora Delvaux (DGS)',
     sla: 'SLA Immédiat',
-    description: 'Calcul de l’empreinte cryptographique SHA-256 du dossier complet et transmission légale en Préfecture via l’application @CTES conforme eIDAS/RGS**.',
+    description: 'Dans ce scénario, cette étape représente le calcul de l’empreinte du dossier et son envoi vers @CTES.',
     piecesCerfa: [
       'Arrêté signé électroniquement au format PAdES',
       'Bordereau de télétransmission Préfecture @CTES'
@@ -421,11 +422,11 @@ const initialNodes: Node[] = [
       connectorName: 'i-Parapheur / Pastell',
       connectorType: 'parapheur',
       sla: 'SLA Immédiat',
-      externalStatus: 'signed_acknowledged',
-      statusLabel: 'Signé & Acquitté @CTES',
+      externalStatus: 'ready',
+      statusLabel: 'À simuler',
       stepNumber: 6,
       isActive: false,
-      isCompleted: true
+      isCompleted: false
     }
   }
 ];
@@ -602,30 +603,24 @@ const initialEdges: Edge[] = [
     source: 'visa',
     sourceHandle: 'right',
     target: 'scellement',
-    targetHandle: 'left',
+    targetHandle: 'target-left',
     type: 'bpmnLiving',
-    data: { label: 'Arrêté signé', color: 'emerald', curveType: 'smoothstep' }
+    data: { label: 'Visa du permis', color: 'emerald', curveType: 'smoothstep' }
   }
 ];
 
 export interface PixelFlowCanvasProps {
-  onOpenDecision?: () => void;
-  onOpenValidation?: (dossierId?: string) => void;
-  onOpenStudio?: () => void;
+  onOpenValidation: (dossierId: string) => void;
   selectedDossierId?: string;
-  onSelectDossierId?: (id: string) => void;
-  dossiers?: ValidationDossier[];
-  canSimulate?: boolean;
+  onSelectDossierId: (id: string) => void;
+  dossiers: ValidationDossier[];
 }
 
 function InnerPixelFlowCanvas({
-  onOpenDecision,
   onOpenValidation,
-  onOpenStudio,
   selectedDossierId,
   onSelectDossierId,
-  dossiers = INITIAL_DOSSIERS,
-  canSimulate = false,
+  dossiers,
 }: PixelFlowCanvasProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
@@ -634,17 +629,6 @@ function InnerPixelFlowCanvas({
   // Mode Démo / Simulation (Default FALSE: sober real dossier view)
   const [isDemoMode, setIsDemoMode] = useState(false);
 
-  // Active dossier selected
-  const [currentDossierId, setCurrentDossierId] = useState<string>(
-    selectedDossierId || dossiers[0]?.id || 'PC-2026-042'
-  );
-
-  useEffect(() => {
-    if (selectedDossierId) {
-      setCurrentDossierId(selectedDossierId);
-    }
-  }, [selectedDossierId]);
-
   // Simulation states (when demo mode is enabled)
   const [selectedScenario, setSelectedScenario] = useState<BPMNScenario>('nominal');
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
@@ -652,87 +636,48 @@ function InnerPixelFlowCanvas({
   const [speedMultiplier, setSpeedMultiplier] = useState<1 | 2 | 4>(1);
   const [selectedDrawerNode, setSelectedDrawerNode] = useState<BpmnDrawerDetails | null>(null);
 
-  const activeDossier = dossiers.find((d) => d.id === currentDossierId) || dossiers[0];
+  const activeDossier = dossiers.find(dossier => dossier.id === selectedDossierId) ?? dossiers[0];
 
-  const activeSteps = useMemo(() => {
-    if (isDemoMode) {
-      return SCENARIO_STEPS[selectedScenario];
-    }
-    // Real dossier mode
-    if (activeDossier?.id === 'ARR-2026-019') {
-      return ['depot', 'fork_and', 'ctm', 'join_and', 'gw2', 'dgs', 'visa'];
-    }
-    if (activeDossier?.id === 'MP-2026-008') {
-      return ['depot', 'fork_and', 'ctm', 'abf', 'join_and', 'gw2', 'dgs', 'visa', 'scellement'];
-    }
-    return ['depot', 'completude', 'gw1', 'fork_and', 'ctm', 'abf', 'join_and', 'gw2', 'dgs', 'visa', 'scellement'];
-  }, [isDemoMode, selectedScenario, activeDossier]);
+  const activeSteps = SCENARIO_STEPS[selectedScenario];
+  const currentNodeId = activeSteps[currentStepIndex] ?? null;
+  const simulationFinished = currentStepIndex >= activeSteps.length;
+  const showSimulation = isDemoMode || activeDossier?.circuitType === 'permis';
 
-  const currentNodeId = useMemo(() => {
-    if (isDemoMode) {
-      return activeSteps[currentStepIndex] || null;
-    }
-    if (activeDossier?.id === 'ARR-2026-019') return 'ctm';
-    if (activeDossier?.id === 'MP-2026-008') return 'scellement';
-    return 'visa'; // PC-2026-042 at Visa Adjoint/Maire
-  }, [isDemoMode, activeSteps, currentStepIndex, activeDossier]);
+  function toggleSimulation() {
+    setIsDemoMode(!isDemoMode);
+    setIsPlaying(false);
+    setCurrentStepIndex(selectedScenario === 'sla_escalation' ? 2 : 0);
+    setSelectedDrawerNode(null);
+  }
 
-  // Fit view automatically on mount or scenario change
+  function openDossier() {
+    if (activeDossier) onOpenValidation(activeDossier.id);
+  }
+
+  // Wait for the simulation canvas to mount before fitting it.
   useEffect(() => {
+    if (!isDemoMode) return;
     const timer = setTimeout(() => {
       fitView({ padding: 0.1, duration: 400 });
     }, 200);
     return () => clearTimeout(timer);
-  }, [fitView, selectedScenario, currentDossierId, isDemoMode]);
+  }, [fitView, selectedScenario, isDemoMode]);
 
   // Handle Play/Pause simulation timer
   useEffect(() => {
-    if (!isPlaying || !isDemoMode) return;
-
-    const intervalTime = 2000 / speedMultiplier;
-    const timer = setInterval(() => {
-      setCurrentStepIndex((prev) => {
-        if (prev >= activeSteps.length - 1) {
-          setIsPlaying(false);
-          return prev;
-        }
-        return prev + 1;
-      });
-    }, intervalTime);
-
-    return () => clearInterval(timer);
-  }, [isPlaying, speedMultiplier, activeSteps, isDemoMode]);
+    if (!isPlaying || !isDemoMode || simulationFinished) return;
+    const timer = setTimeout(() => {
+      const next = currentStepIndex + 1;
+      setCurrentStepIndex(next);
+      if (next === activeSteps.length) setIsPlaying(false);
+    }, 2000 / speedMultiplier);
+    return () => clearTimeout(timer);
+  }, [isPlaying, speedMultiplier, activeSteps, isDemoMode, currentStepIndex, simulationFinished]);
 
   // Sync active node, traversed completed nodes, overdue badges & edges highlight
   useEffect(() => {
-    const completedNodeIds = new Set<string>();
-
-    if (isDemoMode) {
-      activeSteps.slice(0, currentStepIndex).forEach((id) => completedNodeIds.add(id));
-    } else {
-      // In real dossier mode:
-      if (activeDossier?.id === 'PC-2026-042') {
-        completedNodeIds.add('depot');
-        completedNodeIds.add('completude');
-        completedNodeIds.add('gw1');
-        completedNodeIds.add('fork_and');
-        completedNodeIds.add('ctm');
-        completedNodeIds.add('abf');
-        completedNodeIds.add('join_and');
-        completedNodeIds.add('gw2');
-      } else if (activeDossier?.id === 'ARR-2026-019') {
-        completedNodeIds.add('depot');
-      } else if (activeDossier?.id === 'MP-2026-008') {
-        completedNodeIds.add('depot');
-        completedNodeIds.add('fork_and');
-        completedNodeIds.add('ctm');
-        completedNodeIds.add('abf');
-        completedNodeIds.add('join_and');
-        completedNodeIds.add('gw2');
-        completedNodeIds.add('dgs');
-        completedNodeIds.add('visa');
-      }
-    }
+    if (!isDemoMode) return;
+    const completedNodeIds = new Set(activeSteps.slice(0, currentStepIndex));
 
     // Update nodes
     setNodes((prevNodes) =>
@@ -742,9 +687,22 @@ function InnerPixelFlowCanvas({
         const isCurrent = n.id === currentNodeId;
         const isCompleted = completedNodeIds.has(n.id);
 
+        if (n.type === 'connectorTask') {
+          return {
+            ...n,
+            data: {
+              ...n.data,
+              isActive: isCurrent,
+              isCompleted,
+              externalStatus: isCompleted ? 'signed_acknowledged' : isCurrent ? 'syncing' : 'ready',
+              statusLabel: isCompleted ? 'Scellement simulé' : isCurrent ? 'Simulation en cours' : 'À simuler',
+            },
+          };
+        }
+
         if (n.type === 'bpmnTask') {
           // Special handling for missing_pieces scenario
-          if (isDemoMode && selectedScenario === 'missing_pieces' && n.id === 'completude') {
+          if (selectedScenario === 'missing_pieces' && n.id === 'completude') {
             return {
               ...n,
               data: {
@@ -761,7 +719,7 @@ function InnerPixelFlowCanvas({
           }
 
           // Special handling for sla_escalation scenario
-          if (isDemoMode && selectedScenario === 'sla_escalation') {
+          if (selectedScenario === 'sla_escalation') {
             if (n.id === 'dgs') {
               return {
                 ...n,
@@ -803,10 +761,7 @@ function InnerPixelFlowCanvas({
             }
           }
 
-          const isOverdue =
-            (isDemoMode && selectedScenario === 'sla_escalation' && n.id === 'dgs');
-
-          const isMissingLoopDepot = isDemoMode && selectedScenario === 'missing_pieces' && n.id === 'depot' && isCurrent;
+          const isMissingLoopDepot = selectedScenario === 'missing_pieces' && n.id === 'depot' && isCurrent;
 
           return {
             ...n,
@@ -814,12 +769,12 @@ function InnerPixelFlowCanvas({
               ...n.data,
               isActive: isCurrent,
               isCompleted: isCompleted && !isCurrent,
-              isOverdue,
-              overdueLabel: isOverdue ? 'Alerte 24h' : undefined,
-              customBadgeText: (!isDemoMode && activeDossier?.id === 'PC-2026-042' && n.id === 'visa') ? 'En cours · Reste 18h' : undefined,
-              customBadgeColor: (!isDemoMode && activeDossier?.id === 'PC-2026-042' && n.id === 'visa') ? 'blue' : undefined,
+              isOverdue: false,
+              overdueLabel: undefined,
+              customBadgeText: undefined,
+              customBadgeColor: undefined,
               subBadge: undefined,
-              tokenColor: isOverdue ? 'rose' : isMissingLoopDepot ? 'amber' : isCurrent ? 'blue' : 'blue',
+              tokenColor: isMissingLoopDepot ? 'amber' : 'blue',
             },
           };
         }
@@ -854,39 +809,20 @@ function InnerPixelFlowCanvas({
         let isEdgeActive = false;
         let isEdgeCompleted = false;
 
-        if (isDemoMode) {
-          if (selectedScenario === 'sla_escalation') {
-            if (e.source === 'depot' && e.target === 'completude') {
-              isEdgeCompleted = true;
-            }
-            if (e.id === 'e-completude-dgs' || (e.source === 'completude' && e.target === 'dgs')) {
+        if (selectedScenario === 'sla_escalation') {
+          if (e.source === 'depot' && e.target === 'completude') {
+            isEdgeCompleted = true;
+          }
+          if (e.id === 'e-completude-dgs' || (e.source === 'completude' && e.target === 'dgs')) {
+            isEdgeActive = true;
+          }
+          if (currentStepIndex > 2) {
+            const fromStep = activeSteps[currentStepIndex - 1];
+            const toStep = activeSteps[currentStepIndex];
+            if (e.source === fromStep && e.target === toStep) {
               isEdgeActive = true;
             }
-            if (currentStepIndex > 2) {
-              const fromStep = activeSteps[currentStepIndex - 1];
-              const toStep = activeSteps[currentStepIndex];
-              if (e.source === fromStep && e.target === toStep) {
-                isEdgeActive = true;
-              }
-              for (let i = 2; i < currentStepIndex; i++) {
-                const u = activeSteps[i];
-                const v = activeSteps[i + 1];
-                if (e.source === u && e.target === v) {
-                  isEdgeCompleted = true;
-                }
-              }
-            }
-          } else {
-            if (currentStepIndex > 0) {
-              const fromStep = activeSteps[currentStepIndex - 1];
-              const toStep = activeSteps[currentStepIndex];
-              if (e.source === fromStep && e.target === toStep) {
-                isEdgeActive = true;
-              }
-            }
-
-            // Mark completed edges
-            for (let i = 0; i < currentStepIndex; i++) {
+            for (let i = 2; i < currentStepIndex; i++) {
               const u = activeSteps[i];
               const v = activeSteps[i + 1];
               if (e.source === u && e.target === v) {
@@ -895,27 +831,23 @@ function InnerPixelFlowCanvas({
             }
           }
         } else {
-          // Real dossier PC-2026-042 path:
-          if (activeDossier?.id === 'PC-2026-042') {
-            const traversedPairs = [
-              ['depot', 'completude'],
-              ['completude', 'gw1'],
-              ['gw1', 'fork_and'],
-              ['fork_and', 'ctm'],
-              ['fork_and', 'abf'],
-              ['ctm', 'join_and'],
-              ['abf', 'join_and'],
-              ['join_and', 'gw2'],
-            ];
-            if (traversedPairs.some(([s, t]) => e.source === s && e.target === t)) {
-              isEdgeCompleted = true;
-            }
-            if (e.source === 'gw2' && e.target === 'visa') {
+          if (currentStepIndex > 0) {
+            const fromStep = activeSteps[currentStepIndex - 1];
+            const toStep = activeSteps[currentStepIndex];
+            if (e.source === fromStep && e.target === toStep) {
               isEdgeActive = true;
             }
           }
-        }
 
+          // Mark completed edges
+          for (let i = 0; i < currentStepIndex; i++) {
+            const u = activeSteps[i];
+            const v = activeSteps[i + 1];
+            if (e.source === u && e.target === v) {
+              isEdgeCompleted = true;
+            }
+          }
+        }
         return {
           ...e,
           data: {
@@ -932,7 +864,6 @@ function InnerPixelFlowCanvas({
     currentStepIndex,
     activeSteps,
     currentNodeId,
-    activeDossier,
     setNodes,
     setEdges,
   ]);
@@ -962,23 +893,21 @@ function InnerPixelFlowCanvas({
   }, []);
 
   return (
-    <div className="relative w-full h-[calc(100vh-210px)] min-h-[620px] bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] overflow-hidden shadow-xs flex flex-col font-sans">
+    <div className={`relative flex w-full flex-col overflow-hidden rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] font-sans shadow-xs ${isDemoMode ? 'h-[calc(100vh-210px)] min-h-[620px]' : ''}`}>
       {/* Top Dossier Switcher Bar */}
       <div className="p-2.5 sm:p-3 bg-[#FCFBF8] border-b border-[#DDD7CB] flex items-center justify-between gap-2 z-20">
         {/* Desktop View: Pills */}
-        <div className="hidden md:flex items-center gap-2 flex-wrap text-xs">
+        {!isDemoMode && <div className="hidden md:flex items-center gap-2 flex-wrap text-xs">
           <span className="font-mono text-[#706B62] uppercase tracking-wider text-[10px] mr-1">
-            Dossier municipal en cours :
+            Dossier
           </span>
           {dossiers.map((d) => {
-            const isSel = d.id === currentDossierId;
+            const isSel = d.id === activeDossier?.id;
             return (
               <button
                 key={d.id}
-                onClick={() => {
-                  setCurrentDossierId(d.id);
-                  onSelectDossierId?.(d.id);
-                }}
+                aria-pressed={isSel}
+                onClick={() => onSelectDossierId(d.id)}
                 className={`px-2.5 py-1 rounded-[2px] font-mono text-xs transition-colors cursor-pointer border ${
                   isSel
                     ? 'bg-[#171614] text-[#FCFBF8] border-[#171614] font-medium'
@@ -990,17 +919,16 @@ function InnerPixelFlowCanvas({
               </button>
             );
           })}
-        </div>
+        </div>}
+        {isDemoMode && <span className="hidden text-sm font-medium md:inline">Simulation du permis de construire</span>}
 
         {/* Mobile View: 1-line Compact <select> + Small Demo Button */}
         <div className="flex md:hidden items-center justify-between gap-2 w-full">
-          <div className="flex-1 min-w-0">
+          {isDemoMode ? <span className="text-xs font-medium">Simulation du permis de construire</span> : <div className="flex-1 min-w-0">
             <select
-              value={currentDossierId}
-              onChange={(e) => {
-                setCurrentDossierId(e.target.value);
-                onSelectDossierId?.(e.target.value);
-              }}
+              aria-label="Dossier"
+              value={activeDossier?.id ?? ''}
+              onChange={(e) => onSelectDossierId(e.target.value)}
               className="w-full text-xs font-medium text-[#171614] bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-[#16379E] truncate"
             >
               {dossiers.map((d) => (
@@ -1009,10 +937,10 @@ function InnerPixelFlowCanvas({
                 </option>
               ))}
             </select>
-          </div>
+          </div>}
 
-          <button
-            onClick={() => setIsDemoMode(!isDemoMode)}
+          {showSimulation && <button
+            onClick={toggleSimulation}
             className={`px-2.5 py-1.5 rounded-[2px] border text-[10px] font-medium transition-colors flex items-center gap-1 shrink-0 ${
               isDemoMode
                 ? 'bg-[#171614] text-[#FCFBF8] border-[#171614]'
@@ -1020,40 +948,42 @@ function InnerPixelFlowCanvas({
             }`}
           >
             <SlidersHorizontal className="w-3 h-3 text-[#706B62]" />
-            <span>Démo</span>
-          </button>
+            <span>{isDemoMode ? 'Quitter' : 'Simuler le permis'}</span>
+          </button>}
         </div>
 
         {/* Desktop Action & Demo Buttons */}
         <div className="hidden md:flex items-center gap-2">
-          {onOpenDecision && (
+          {!isDemoMode && activeDossier && (
             <button
-              onClick={onOpenDecision}
+              onClick={openDossier}
               className="px-3 py-1.5 rounded-[2px] bg-[#171614] hover:bg-[#2D2A26] text-[#FCFBF8] font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
               <CheckCircle2 className="w-3.5 h-3.5 text-[#1E5A3B]" />
-              <span>{canSimulate ? 'Reprendre la simulation' : 'Consulter l’exemple'}</span>
+              <span>Consulter le dossier</span>
             </button>
           )}
 
           {/* Toggle Mode Démo / Simulation Desktop */}
-          <button
-            onClick={() => setIsDemoMode(!isDemoMode)}
+          {showSimulation && <button
+            onClick={toggleSimulation}
             className={`px-2.5 py-1.5 rounded-[2px] border text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
               isDemoMode
                 ? 'bg-[#ECE7DC] text-[#171614] border-[#BFB7A8]'
                 : 'bg-[#FCFBF8] text-[#706B62] border-[#DDD7CB] hover:bg-[#ECE7DC]'
             }`}
-            title="Activer/désactiver les commandes de transport pour démonstration"
           >
             <SlidersHorizontal className="w-3 h-3 text-[#706B62]" />
-            <span>Mode démo / simulation</span>
-          </button>
+            <span>{isDemoMode ? 'Quitter la simulation' : 'Simuler le permis'}</span>
+          </button>}
         </div>
       </div>
 
-      {/* Demo Controls Bar (Only visible when isDemoMode is TRUE) */}
-      {isDemoMode && (
+      {!isDemoMode && (activeDossier
+        ? <DossierFlow key={activeDossier.id} dossier={activeDossier} onOpenDossier={openDossier} />
+        : <p className="p-6 text-sm text-[#706B62]">Aucun circuit disponible.</p>)}
+
+      {isDemoMode && <>
         <div className="px-4 py-2 bg-[#ECE7DC] border-b border-[#DDD7CB] flex flex-wrap items-center justify-between gap-3 text-xs z-20">
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="font-mono text-[#4D4942] text-[11px] mr-1">Scénario de test :</span>
@@ -1078,17 +1008,20 @@ function InnerPixelFlowCanvas({
 
           <div className="flex items-center gap-2">
             <button
+              disabled={simulationFinished}
               onClick={() => setIsPlaying(!isPlaying)}
-              className="p-1.5 rounded-[2px] bg-[#171614] text-[#FCFBF8] hover:bg-[#2D2A26] flex items-center gap-1 font-medium text-[11px] px-2.5"
+              className="p-1.5 rounded-[2px] bg-[#171614] text-[#FCFBF8] hover:bg-[#2D2A26] flex items-center gap-1 font-medium text-[11px] px-2.5 disabled:opacity-50"
             >
               {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
               <span>{isPlaying ? 'Pause' : 'Lecture'}</span>
             </button>
             <button
+              disabled={simulationFinished}
               onClick={() => {
-                setCurrentStepIndex((prev) => Math.min(activeSteps.length - 1, prev + 1));
+                setIsPlaying(false);
+                setCurrentStepIndex((prev) => Math.min(activeSteps.length, prev + 1));
               }}
-              className="p-1.5 rounded-[2px] bg-[#FCFBF8] border border-[#DDD7CB] text-[#171614] hover:bg-[#ECE7DC] text-[11px] flex items-center gap-1"
+              className="p-1.5 rounded-[2px] bg-[#FCFBF8] border border-[#DDD7CB] text-[#171614] hover:bg-[#ECE7DC] text-[11px] flex items-center gap-1 disabled:opacity-50"
             >
               <StepForward className="w-3 h-3" />
               <span>Pas à pas</span>
@@ -1116,9 +1049,9 @@ function InnerPixelFlowCanvas({
                 </button>
               ))}
             </div>
+            {simulationFinished && <span role="status">Simulation terminée</span>}
           </div>
         </div>
-      )}
 
       {/* Desktop View: Full React Flow Canvas */}
       <div className="hidden md:block relative z-10 w-full h-full flex-1">
@@ -1145,25 +1078,6 @@ function InnerPixelFlowCanvas({
 
       {/* Mobile View (< 768px): Continuous Vertical Timeline */}
       <div className="block md:hidden w-full h-full overflow-y-auto px-4 py-3 pb-36 flex-1">
-        {/* Compact Header */}
-        <div className="mb-3 bg-[#FCFBF8] p-3 rounded-[4px] border border-[#DDD7CB]">
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <span className="text-[10px] font-mono font-medium uppercase tracking-wider text-[#16379E] bg-[#F5F7FD] border border-[#16379E]/20 px-2 py-0.5 rounded-[2px]">
-              {activeDossier?.id || 'PC-2026-042'}
-            </span>
-            <span className="text-[10px] font-mono font-medium text-[#945A14] bg-[#FAF6EE] border border-[#945A14]/20 px-2 py-0.5 rounded-[2px] flex items-center gap-1">
-              <Clock className="w-2.5 h-2.5" />
-              <span>{activeDossier?.slaDeadline || 'Reste 18h'}</span>
-            </span>
-          </div>
-          <h2 className="text-sm font-medium text-[#171614] leading-snug">
-            {activeDossier?.title}
-          </h2>
-          <p className="text-[11px] text-[#706B62] mt-0.5">
-            Demandeur : <strong className="text-[#171614] font-medium">{activeDossier?.applicant}</strong>
-          </p>
-        </div>
-
         {/* Vertical Timeline with Continuous Guide Line */}
         <div className="relative max-w-md mx-auto">
           {/* Continuous Vertical Guide Line */}
@@ -1174,7 +1088,7 @@ function InnerPixelFlowCanvas({
               const isGateway = stepId === 'gw1' || stepId === 'gw2' || stepId === 'fork_and' || stepId === 'join_and';
               const isEnd = stepId === 'rejet' || stepId === 'rejet_tacite';
               const isCurrent = stepId === currentNodeId;
-              const isCompleted = isDemoMode ? idx < currentStepIndex : (activeDossier?.currentStepIndex || 0) > idx;
+              const isCompleted = idx < currentStepIndex;
               const details = NODE_DETAILS[stepId];
 
               if (isGateway) {
@@ -1234,7 +1148,7 @@ function InnerPixelFlowCanvas({
                       {isCompleted ? (
                         <span className="bg-[#F4F9F5] text-[#1E5A3B] border border-[#1E5A3B]/30 text-[9px] font-medium px-1.5 py-0.5 rounded-[2px] flex items-center gap-0.5 shrink-0">
                           <CheckCircle2 className="w-2.5 h-2.5 text-[#1E5A3B]" />
-                          <span>Validé</span>
+                          <span>{stepId === 'scellement' ? 'Scellement simulé' : 'Validé'}</span>
                         </span>
                       ) : isCurrent ? (
                         <span className="bg-[#F5F7FD] text-[#16379E] border border-[#16379E]/30 text-[9px] font-medium px-1.5 py-0.5 rounded-[2px] flex items-center gap-0.5 shrink-0 ">
@@ -1256,27 +1170,15 @@ function InnerPixelFlowCanvas({
           </div>
         </div>
 
-        {/* Clean Fixed Action Bar on Mobile Above Navigation */}
-        <div className="fixed bottom-[56px] inset-x-0 bg-[#FCFBF8]/95 backdrop-blur-md border-t border-[#DDD7CB] p-2.5 flex items-center justify-between gap-2 z-30 shadow-sm max-w-md mx-auto">
-          <button
-            onClick={() => {
-              if (onOpenDecision) onOpenDecision();
-              else onOpenValidation?.(currentDossierId);
-            }}
-            className="flex-1 py-2 px-3 rounded-[2px] bg-[#171614] hover:bg-[#2D2A26] text-[#FCFBF8] font-medium text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <CheckCircle2 className="w-3.5 h-3.5 text-[#1E5A3B]" />
-            <span>{canSimulate ? 'Reprendre la simulation' : 'Consulter l’exemple'}</span>
-          </button>
-        </div>
       </div>
 
       {/* Lateral Drawer for Node Inspection (Never cuts header) */}
       <BpmnDrawer
         details={selectedDrawerNode}
         onClose={() => setSelectedDrawerNode(null)}
-        onOpenDecision={onOpenDecision || (() => onOpenValidation?.(currentDossierId))}
+        onOpenDecision={openDossier}
       />
+      </>}
     </div>
   );
 }

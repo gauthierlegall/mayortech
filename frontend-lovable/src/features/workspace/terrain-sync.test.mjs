@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readFieldReports, submitTerrainQueue} from './terrain-sync.mjs';
+import {fieldReportTitle, readFieldReports, submitTerrainQueue} from './terrain-sync.mjs';
 
 test('a valid empty server reply stays empty and invalid replies surface an error', () => {
  assert.deepEqual(readFieldReports({items:[],total:0}),{items:[],total:0});
  assert.throws(()=>readFieldReports({}),/constats/);
+});
+
+test('a report title comes from the final first line unless a user names the report', () => {
+ assert.equal(fieldReportTitle('Contrôle du cheminement provisoire\nLe passage reste accessible.'),
+              'Contrôle du cheminement provisoire');
+ assert.equal(fieldReportTitle('\r\n  Visite de constats \r\nÀ reprendre.','  Visite du 5 décembre  '),
+              'Visite du 5 décembre');
+ assert.equal(fieldReportTitle('X'.repeat(70)), 'X'.repeat(50));
+ assert.equal(fieldReportTitle('\n  \r\n'), 'Constat terrain');
 });
 
 test('preserves a stable id, removes confirmed drafts and keeps the failed item for retry', async () => {

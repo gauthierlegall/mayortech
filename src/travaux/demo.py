@@ -127,6 +127,7 @@ def _record_story_fact(repo, tenant, project, source, field, value, quote, kind,
 
 
 def _seed_mandat_commission_cases(repo, tenant, projects):
+    seeded = {}
     for case in MANDAT_COMMISSION_CASES:
         commission, _, _ = DEMO_PERSONA_POSTS[case["matricule"]]
         surname, given_name = DIRECTORY_PEOPLE[case["matricule"]]
@@ -160,9 +161,41 @@ def _seed_mandat_commission_cases(repo, tenant, projects):
         )
         for field, value, quote, kind in facts:
             _record_story_fact(repo, tenant, project, source, field, value, quote, kind)
+        seeded[reference] = project
+    return seeded
 
 
-def seed_mandat_demo_story(repo, settings, *, calendars, documents, field_reports):
+def _seed_mandat_culture(culture, tenant, project):
+    if not project:
+        return
+    ident = project["id"]
+    room = next(item for item in culture.list_rooms() if item["id"] == "salle-aulnes")
+    actor = "demo-initialisation"
+    culture.create_reservation(
+        tenant, ident, resource_id=room["id"], resource_name=room["name"],
+        start_time="2026-12-12T08:30:00+01:00", end_time="2026-12-12T19:00:00+01:00",
+        created_by=actor, operation_id="demo-fete-associations-aulnes",
+    )
+    if "checklist_json" not in culture.get_event_details(tenant, ident):
+        culture.update_event_details(
+            tenant, ident, association_name="Collectif des Aulnes", association_ref="ASSOC-DEMO-009",
+            expected_attendance=180, location_name="Maison des Aulnes",
+            checklist=[
+                {"id": "salle", "label": "Créneau de la salle confirmé", "done": True},
+                {"id": "schema", "label": "Implantation des stands à relire", "done": False},
+            ],
+        )
+    if not culture.get_budget_sheet(tenant, ident):
+        culture.save_budget_sheet(
+            tenant, ident, title="Fête des associations", exercise=2026, created_by=actor,
+            variants=[
+                {"label": "Stands associatifs", "amount_cents": 240000, "subsidies_cents": 80000},
+                {"label": "Stands et scène", "amount_cents": 365000, "subsidies_cents": 80000},
+            ],
+        )
+
+
+def seed_mandat_demo_story(repo, settings, *, calendars, documents, field_reports, culture_finances):
     """Build the public sample from real records with one source, trace and date per step."""
     if not is_mandat_demo(settings):
         return
@@ -177,7 +210,8 @@ def seed_mandat_demo_story(repo, settings, *, calendars, documents, field_report
         "permissions": {"workspace": {"read": True, "write": True}},
     }
     with repo._transaction():
-        _seed_mandat_commission_cases(repo, tenant, projects)
+        commission_projects = _seed_mandat_commission_cases(repo, tenant, projects)
+        _seed_mandat_culture(culture_finances, tenant, commission_projects.get("CUL-2026-009"))
         balisage = {
             "title": "Poser le balisage du parvis", "assignee": "Mila Nérac",
             "start_date": "2026-11-27", "due_date": "2026-12-01",

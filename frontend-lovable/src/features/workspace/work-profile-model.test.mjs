@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {authorizedCommissions,workProfilePreferenceKey,resolveWorkProfile,commissionRequestFilter,changeWorkProfile} from './work-profile-model.mjs';
+import {authorizedCommissions,workProfilePreferenceKey,resolveWorkProfile,commissionRequestFilter,changeWorkProfile,resolveDemoProfile,demoProfilePreferenceKey} from './work-profile-model.mjs';
 
 const session={authenticated:true,auth_required:true,account:{id:'account-a'},actor:{tenant_id:'tenant-a',actor_id:'actor-a'}};
 const commission=(id,can_read=true)=>({id,name:id,can_read,can_edit:false,capabilities:{can_read,can_edit:false}});
 const bootstrap={commissions:[commission('commission-1'),commission('commission-3')]};
 const snapshot=()=>({identity:'identity-a',session,bootstrap,hasProjects:true});
+const demo={...session,public_demo:true};
+const person=id=>({id,name:'Personne fictive',title:'Élu',node_id:id});
+const demoBootstrap={...bootstrap,demo_profiles:[person('all'),person('elu-maire'),person('commission-3'),{id:'commission-1'}]};
 
 test('only explicit readable active commissions are offered, regardless of global role',()=>{
  const raw={role:'admin',commissions:[commission('allowed'),commission('denied',false),{id:'missing',role:'admin'},{...commission('conflict'),capabilities:{can_read:false}},{...commission('inactive'),active:false},commission('allowed')]};
@@ -44,6 +47,23 @@ test('direct dossier grants remain reachable without granting commission members
 test('organization onboarding and the public demonstration do not gain an extra gate',()=>{
  assert.equal(resolveWorkProfile({...session,organization_required:true},bootstrap,null).status,'inactive');
  assert.equal(resolveWorkProfile({...session,public_demo:true},bootstrap,null).status,'inactive');
+});
+
+test('only a configured demo person can be restored in the public workspace',()=>{
+ assert.notEqual(demoProfilePreferenceKey(demo),workProfilePreferenceKey(session));
+ assert.equal(demoProfilePreferenceKey(session),null);
+ assert.equal(resolveDemoProfile(demo,demoBootstrap,'commission-3'),'commission-3');
+ assert.equal(resolveDemoProfile(demo,demoBootstrap,'elu-maire'),'elu-maire');
+ assert.equal(resolveDemoProfile(demo,demoBootstrap,'commission-1'),'all');
+ assert.equal(resolveDemoProfile(session,demoBootstrap,'commission-3'),null);
+});
+
+test('changing demo persona follows the displayable directory and remains available to the mayor',async()=>{
+ const demoSnapshot=()=>({...snapshot(),session:demo,bootstrap:demoBootstrap});
+ const calls=[];
+ await changeWorkProfile({commissionId:'elu-maire',snapshot:demoSnapshot,preserve:async()=>{},commit:id=>calls.push(id)});
+ await assert.rejects(changeWorkProfile({commissionId:'commission-1',snapshot:demoSnapshot,preserve:async()=>{},commit:id=>calls.push(id)}),/plus accessible/);
+ assert.deepEqual(calls,['elu-maire']);
 });
 
 test('changing profile waits for pending panel saves and a conflict leaves selection unchanged',async()=>{

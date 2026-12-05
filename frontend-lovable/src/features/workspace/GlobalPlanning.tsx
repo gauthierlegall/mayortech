@@ -23,9 +23,16 @@ export function GlobalPlanning(){
  const [projects,setProjects]=useState<ProjectRecord[]>([]),[items,setItems]=useState<NativeAction[]>(()=>readPlanningActions(ids,trial)),[loading,setLoading]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [saveStatus,setSaveStatus]=useState<{message:string;error?:boolean}|null>(null);
  const route=useLocation().href;
- const narrow=()=>typeof matchMedia!=='undefined'&&matchMedia('(max-width:640px)').matches;
- const [chosenMonth,setMonth]=useState<string>(),[filter,setFilter]=useState(''),[view,setView]=useState(()=>initialPlanningView(route,narrow()));
- useEffect(()=>{setView(initialPlanningView(route,narrow()));setMonth(undefined);},[route]);
+ const requestedDay=new URLSearchParams(route.split('?')[1]||'').get('date');
+ const view=initialPlanningView(route,typeof matchMedia!=='undefined'&&matchMedia('(max-width:640px)').matches);
+ const [chosenMonth,setMonth]=useState<string>(),[filter,setFilter]=useState('');
+ useEffect(()=>setMonth(undefined),[requestedDay]);
+ const chooseView=(next:'gantt'|'list')=>{
+  const [path,query='']=location.hash.split('?');
+  const params=new URLSearchParams(query);
+  params.set('view',next);
+  history.replaceState(history.state,'',`${path}?${params}`);
+ };
  const [selected,setSelected]=useState<NativeAction|null>(null),[start,setStart]=useState(''),[end,setEnd]=useState(''),[progress,setProgress]=useState(''),[owner,setOwner]=useState(''),[status,setStatus]=useState(''),[formError,setFormError]=useState(''),[source,setSource]=useState<{id:string;focus:HTMLElement|null}|null>(null);
  const [dialogOpen,setDialogOpen]=useState(false);
  const alive=useRef(true),pending=useRef(false),loadEpoch=useRef(0);
@@ -58,7 +65,7 @@ export function GlobalPlanning(){
  },[ids,load,trial]);
  const actions=items.filter(action=>ids.includes(action.projectId)&&(!filter||action.projectId===filter)),planned=actions.filter(action=>scheduleOf(action)),unplanned=actions.filter(action=>!scheduleOf(action));
  const groups=state.projects.filter(project=>!filter||project.id===filter).map(base=>({project:projects.find(project=>project.id===base.id)||{id:base.id,name:base.title,reference:base.ref,facts:[],pending:[]},actions:actions.filter(action=>action.projectId===base.id),deadline:base.deadline}));
- const month=chosenMonth??initialPlanningMonth(route,new Date(),loading?[]:groups);
+ const month=chosenMonth??initialPlanningMonth(route,new Date(),loading?[]:groups,session?.public_demo===true);
  const dossierMilestones=groups.flatMap(group=>planningMilestones(group.project,group.deadline).map(item=>({project:group.project,item})));
  const proposals=groups.flatMap(({project})=>project.pending.filter(item=>item.kind==='date'&&validDay(item.value)&&['delivery_date','deadline','acceptance_date'].includes(item.field)).map(item=>({project,item})));
  const projectFilter=<label className="planning-project-filter"><span className="sr-only">Chantier</span><select aria-label="Chantier du planning" value={filter} onChange={event=>setFilter(event.target.value)}><option value="">Tous les chantiers</option>{state.projects.map(project=><option key={project.id} value={project.id}>{project.title}</option>)}</select></label>;
@@ -102,8 +109,8 @@ export function GlobalPlanning(){
   <header className="page-heading global-planning-title"><h1>{activeCommissionId==='commission-3'?'Planning Travaux':'Planning'}</h1>{editableActions.length>0&&<Button size="sm" disabled={busy} onClick={()=>{setSelected(null);setFormError('');setDialogOpen(true);}}><CalendarDays size={15}/>Planifier une action</Button>}</header>
   <div className="global-planning-controls">
    <div className="planning-view-switch" aria-label="Présentation du planning">
-    <Button size="sm" variant={view==='timeline'?'secondary':'ghost'} aria-pressed={view==='timeline'} onClick={()=>setView('timeline')}><ChartGantt size={15}/>Gantt</Button>
-    <Button size="sm" variant={view==='list'?'secondary':'ghost'} aria-pressed={view==='list'} onClick={()=>setView('list')}><List size={15}/>Liste</Button>
+    <Button size="sm" variant={view==='timeline'?'secondary':'ghost'} aria-pressed={view==='timeline'} onClick={()=>chooseView('gantt')}><ChartGantt size={15}/>Gantt</Button>
+    <Button size="sm" variant={view==='list'?'secondary':'ghost'} aria-pressed={view==='list'} onClick={()=>chooseView('list')}><List size={15}/>Liste</Button>
    </div>
    {projectFilter}
    <Button variant="outline" size="icon" aria-label="Actualiser le planning" disabled={loading||busy} onClick={()=>void load()}><RefreshCw size={16}/></Button>

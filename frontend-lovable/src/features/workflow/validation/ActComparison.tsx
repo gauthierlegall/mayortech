@@ -8,13 +8,33 @@ interface ActComparisonProps {
   version?: string;
 }
 
+type ComparisonLayout = 'inline' | 'split';
+const layoutPreferenceKey = 'mandat.act-comparison-layout';
+
+function readLayoutPreference(): ComparisonLayout {
+  try {
+    return sessionStorage.getItem(layoutPreferenceKey) === 'split' ? 'split' : 'inline';
+  } catch {
+    return 'inline';
+  }
+}
+
 export function ActComparison({before, after, version}: ActComparisonProps) {
   const instanceId = useId();
-  const [layout, setLayout] = useState<'inline' | 'split'>('inline');
+  const [layout, setLayout] = useState(readLayoutPreference);
   const [selected, setSelected] = useState<string>();
   const sections = useMemo(() => before ? compareActSections(before, after) : [], [before, after]);
   const changes = sections.filter(section => section.changed);
   const activeIndex = Math.max(0, changes.findIndex(section => section.id === selected));
+
+  function changeLayout(next: ComparisonLayout) {
+    setLayout(next);
+    try {
+      sessionStorage.setItem(layoutPreferenceKey, next);
+    } catch {
+      // The current view remains usable when browser storage is disabled.
+    }
+  }
 
   function goToChange(index: number, focusHeading = false) {
     const section = changes[index];
@@ -38,8 +58,8 @@ export function ActComparison({before, after, version}: ActComparisonProps) {
       {before && changes.length > 0 && <>
         <div className="act-comparison-controls">
           <div role="group" aria-label="Disposition du comparatif" className="validation-segmented">
-            <button type="button" aria-pressed={layout === 'inline'} onClick={() => setLayout('inline')}>Intercalé</button>
-            <button type="button" aria-pressed={layout === 'split'} onClick={() => setLayout('split')}>Avant et après</button>
+            <button type="button" aria-pressed={layout === 'inline'} onClick={() => changeLayout('inline')}>Intercalé</button>
+            <button type="button" aria-pressed={layout === 'split'} onClick={() => changeLayout('split')}>Avant et après</button>
           </div>
           <div className="act-comparison-navigation">
             <button type="button" className="validation-secondary-button" aria-label="Modification précédente" title="Modification précédente" disabled={activeIndex === 0} onClick={() => goToChange(activeIndex - 1)}>

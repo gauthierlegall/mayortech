@@ -31,7 +31,7 @@ test('receipt must match the selected dossier and reports failed analysis honest
 });
 test('receipt distinguishes queued analysis, extracted candidates and empty text',()=>{
  const raw={status:'needs_review',project_id:'p',source_id:'s',document_id:'d',job_id:'j',job_status:'done',extraction_status:'extracted',candidate_count:2,document:{id:'d'},warnings:[]};
- assert.match(uploadReceipt(raw,'p').message,/2 propositions.*relire/);
+ assert.match(uploadReceipt(raw,'p').message,/2 propositions.*relire.*Situation/);
  assert.match(uploadReceipt({...raw,job_status:'queued'},'p').message,/attente/);
  assert.match(uploadReceipt({...raw,extraction_status:'failed',candidate_count:0},'p').message,/texte exploitable/);
  assert.match(uploadReceipt({...raw,job_status:'unavailable',candidate_count:0},'p').message,/état de l’analyse.*indisponible/);

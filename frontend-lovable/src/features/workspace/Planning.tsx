@@ -98,7 +98,7 @@ export function Planning({project,onSource,onChanged}:{project:ProjectRecord;onS
  const params=new URLSearchParams(location.hash.split('?')[1]||'');
  const requestedDay=params.get('date');
  const actionFocus=params.get('action')||undefined;
- const month=chosenMonth??initialPlanningMonth(location.hash,new Date(),loading?[]:groups);
+ const month=chosenMonth??initialPlanningMonth(location.hash,new Date(),loading?[]:groups,session?.public_demo===true);
  const milestones=useMemo(()=>[...planningMilestones(project,deadline).map(item=>({...item,pending:false})),...project.pending.filter(item=>item.kind==='date'&&validDay(item.value)&&['delivery_date','deadline','acceptance_date'].includes(item.field)).map(item=>({id:item.id,label:item.label,date:String(item.value),sourceId:item.source_id,confirmed:false,pending:true}))].sort((a,b)=>a.date.localeCompare(b.date)),[project,deadline]);
  const points:TimelinePoint[]=[
   ...milestones.filter(item=>item.pending).map(item=>({id:item.id,date:item.date,label:`${item.label} proposée · ${formatDate(item.date,'',true)}`,kind:'proposal' as const,onOpen:onSource&&item.sourceId?()=>onSource(item.sourceId!):undefined})),

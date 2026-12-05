@@ -99,7 +99,8 @@ interface CouncilSessionDetail {
 
 export function CouncilSessionView() {
   const {api,bootstrap,session:workspaceSession,state}=useWorkspace();
-  const canWrite=workspaceSession?.public_demo!==true&&bootstrap?.permissions?.workspace?.write===true;
+  const isPublicDemo = workspaceSession?.public_demo === true;
+  const canWrite = !isPublicDemo && bootstrap?.permissions?.workspace?.write === true;
 
   const [activeTab, setActiveTab] = useState<'convocation' | 'tenue' | 'publication'>('convocation');
   const [session, setSession] = useState<CouncilSessionDetail | null>(null);
@@ -329,17 +330,17 @@ export function CouncilSessionView() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          {!isPublicDemo && (
             <a
-              href={`/api/v1/council-sessions/${session.id}/dossier-elus.pdf`}
+              href={`/api/v1/council-sessions/${encodeURIComponent(session.id)}/dossier-elus.pdf`}
               download
               data-testid="btn-generate-dossier-pdf"
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-[#171614] font-medium text-xs transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-[#171614] font-medium text-xs transition-colors cursor-pointer shrink-0"
             >
               <Download size={14} className="text-[#706B62]" />
               <span>Dossier des élus (PDF)</span>
             </a>
-          </div>
+          )}
         </div>
 
         {/* 3 Clean Civic Craft Tabs */}
@@ -435,17 +436,19 @@ export function CouncilSessionView() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setIsAddAgendaModalOpen(true)}
-                  className="text-xs rounded-[4px] border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-[#171614] font-medium"
-                >
-                  <Plus size={13} className="mr-1 text-[#706B62]" />
-                  <span>+ Ajouter un point à l'ordre du jour</span>
-                </Button>
+                {canWrite && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setIsAddAgendaModalOpen(true)}
+                    className="text-xs rounded-[4px] border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-[#171614] font-medium"
+                  >
+                    <Plus size={13} className="mr-1 text-[#706B62]" />
+                    Ajouter un point à l'ordre du jour
+                  </Button>
+                )}
                 <span className="text-xs font-mono text-[#706B62] hidden md:inline">
-                  Séance du 26 novembre 2026
+                  {formatDate(session.session_date, 'Date à préciser', true)}
                 </span>
               </div>
             </div>
@@ -492,8 +495,7 @@ export function CouncilSessionView() {
 
                     <div className="flex items-center gap-2 text-xs text-[#706B62] pt-0.5 flex-wrap">
                       <span>Rapporteur : <strong className="text-[#171614] font-medium">{item.rapporteur}</strong></span>
-                      <span>·</span>
-                      <span>Visa juridique DGS : Conforme CGCT</span>
+                      {!isPublicDemo && <><span>·</span><span>Visa juridique DGS : Conforme CGCT</span></>}
                       <span>·</span>
                       <button
                         type="button"
@@ -509,7 +511,7 @@ export function CouncilSessionView() {
                     </div>
                   </div>
 
-                  <div className="shrink-0 flex items-center pt-2 md:pt-0">
+                  {canWrite && <div className="shrink-0 flex items-center pt-2 md:pt-0">
                     <Button
                       size="sm"
                       onClick={(e) => {
@@ -526,7 +528,7 @@ export function CouncilSessionView() {
                       <Vote size={13} className="mr-1.5" />
                       {item.vote_result === 'adopte' ? 'Scrutin' : 'Voter'}
                     </Button>
-                  </div>
+                  </div>}
                 </div>
               ))}
             </div>
@@ -552,7 +554,7 @@ export function CouncilSessionView() {
                     {session.quorum_stats.gauge_label}
                   </h3>
                   <span className="text-xs font-semibold px-2 py-0.5 rounded-[2px] bg-[#E8F2EC] text-[#1E5A3B] border border-[#1E5A3B]/30">
-                    Majorité absolue : 17 requis
+                    Majorité absolue : {session.quorum_stats.quorum_required} requis
                   </span>
                 </div>
                 <p className="text-xs text-[#706B62] mt-1">
@@ -592,7 +594,7 @@ export function CouncilSessionView() {
           </div>
 
           {/* Grille 2 colonnes : Liste des élus & Scrutin rapide */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className={canWrite ? 'grid grid-cols-1 lg:grid-cols-12 gap-4' : ''}>
             {/* Colonne Gauche : Table des conseillers et gestion des pouvoirs (7 cols) */}
             <div className="lg:col-span-7 bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4 sm:p-5 space-y-3">
               <div className="flex items-center justify-between pb-2 border-b border-[#DDD7CB]">
@@ -601,12 +603,17 @@ export function CouncilSessionView() {
                     Table du Conseil ({session.attendances.length} membres)
                   </h3>
                   <p className="text-[11px] text-[#706B62]">
-                    Gestion des présences et verrou légal : <strong>1 mandat max</strong> par élu présent (art. L. 2121-20).
+                    {canWrite ? <>Gestion des présences et des pouvoirs (art. L. 2121-20).</> : 'Présences et procurations enregistrées.'}
                   </p>
                 </div>
               </div>
 
-              <div className="max-h-[520px] overflow-y-auto space-y-1.5 pr-1 divide-y divide-[#DDD7CB]">
+              <div
+                role="region"
+                aria-label="Présences et procurations du conseil"
+                tabIndex={0}
+                className="max-h-[520px] overflow-y-auto space-y-1.5 pr-1 divide-y divide-[#DDD7CB] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16379E]"
+              >
                 {session.attendances.map(att => (
                   <div
                     key={att.id}
@@ -635,7 +642,7 @@ export function CouncilSessionView() {
                         </div>
                       )}
 
-                      {/* 1-Click Status buttons */}
+                      {canWrite ? <>
                       <button
                         type="button"
                         onClick={() => void handleAttendanceChange(att.member_name, 'present')}
@@ -680,6 +687,11 @@ export function CouncilSessionView() {
                       >
                         Absent
                       </button>
+                      </> : att.status !== 'pouvoir' && (
+                        <span className="px-2 py-1 text-[11px] font-medium text-[#171614]">
+                          {att.status === 'present' ? 'Présent' : 'Absent'}
+                        </span>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -687,7 +699,7 @@ export function CouncilSessionView() {
             </div>
 
             {/* Colonne Droite : Enregistrement rapide des votes (5 cols) */}
-            <div className="lg:col-span-5 bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4 sm:p-5 space-y-4">
+            {canWrite && <div className="lg:col-span-5 bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4 sm:p-5 space-y-4">
               <div>
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#171614]">
                   Enregistrement des scrutins
@@ -844,7 +856,7 @@ export function CouncilSessionView() {
                   Enregistrer le vote au Procès-Verbal
                 </Button>
               </div>
-            </div>
+            </div>}
           </div>
         </div>
       )}
@@ -866,11 +878,6 @@ export function CouncilSessionView() {
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-medium px-2 py-0.5 rounded-[2px] bg-[#E8F2EC] text-[#1E5A3B] border border-[#1E5A3B]/30">
-                  État de la séance
-                </span>
-              </div>
             </div>
 
             <div className="overflow-x-auto">
@@ -881,8 +888,7 @@ export function CouncilSessionView() {
                     <th className="py-2.5 px-3 font-semibold">Objet de la délibération</th>
                     <th className="py-2.5 px-3 font-semibold">Rapporteur</th>
                     <th className="py-2.5 px-3 font-semibold text-center">Décision</th>
-                    <th className="py-2.5 px-3 font-semibold text-center">Télétransmission @CTES</th>
-                    <th className="py-2.5 px-3 font-semibold text-right">Action</th>
+                    {!isPublicDemo && <th className="py-2.5 px-3 font-semibold text-center">Télétransmission @CTES</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#DDD7CB]">
@@ -893,9 +899,9 @@ export function CouncilSessionView() {
                       </td>
                       <td className="py-3 px-3 font-medium text-[#171614] max-w-md">
                         {it.title}
-                        <div className="text-[11px] text-[#706B62] mt-0.5">
+                        {it.vote_result !== 'en_attente' && <div className="text-[11px] text-[#706B62] mt-0.5">
                           Scrutin : {it.votes_pour} Pour, {it.votes_contre} Contre, {it.votes_abstention} Abs, {it.votes_nppv} NPPV
-                        </div>
+                        </div>}
                       </td>
                       <td className="py-3 px-3 text-[#706B62]">
                         {it.rapporteur}
@@ -911,14 +917,13 @@ export function CouncilSessionView() {
                           </span>
                         ) : (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-[2px] text-[11px] font-medium bg-[#F4F1EA] text-[#706B62]">
-                            EN COURS
+                            {it.vote_result === 'ajourne' ? 'AJOURNÉE' : 'EN ATTENTE DE VOTE'}
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-center">
+                      {!isPublicDemo && <td className="py-3 px-3 text-center">
                         Télétransmission indisponible
-                      </td>
-                      <td className="py-3 px-3 text-right" />
+                      </td>}
                     </tr>
                   ))}
                 </tbody>
@@ -927,7 +932,7 @@ export function CouncilSessionView() {
           </div>
 
           {/* Sceau d'intégrité SHA-256 eIDAS */}
-          <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4 sm:p-5 space-y-3">
+          {!isPublicDemo && <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Lock size={15} className="text-[#171614]" />
@@ -947,7 +952,7 @@ export function CouncilSessionView() {
             <p className="text-xs text-[#706B62] leading-relaxed">
               L’empreinte permet de comparer l’état du procès-verbal à la version archivée.
             </p>
-          </div>
+          </div>}
         </div>
       )}
 
@@ -1034,7 +1039,7 @@ export function CouncilSessionView() {
       )}
 
       {/* Modal d'ajout de point à l'ordre du jour */}
-      {isAddAgendaModalOpen && (
+      {canWrite && isAddAgendaModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171614]/40 animate-in fade-in duration-150">
           <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[6px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-150 text-[#171614]">
             <div className="px-6 py-4 border-b border-[#DDD7CB] flex items-center justify-between bg-[#FCFBF8]">
