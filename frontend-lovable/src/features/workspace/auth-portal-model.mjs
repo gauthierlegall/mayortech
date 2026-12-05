@@ -18,6 +18,40 @@ export function privateEntry(value,mode='login'){
 export function portalDestination(session){
  return session?.authenticated===true&&session?.auth_required===true&&session?.public_demo!==true?'/espace.html#/':null;
 }
+
+const reviewReturnKey='mandat:review-return-v1';
+const reviewReturnLifetime=30*60*1000;
+
+export function reviewReturnHash(hash){
+ if(typeof hash!=='string')return null;
+ const match=/^#\/chantiers\/([a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,199})\?view=documents&document=([a-zA-Z0-9_-]{1,200})$/.exec(hash);
+ return match?.[0]===hash?hash:null;
+}
+
+export function rememberReviewReturn(hash,storage=undefined,now=Date.now()){
+ const target=reviewReturnHash(hash);
+ if(!target)return;
+ try{(storage??globalThis.sessionStorage).setItem(reviewReturnKey,JSON.stringify({hash:target,savedAt:now}));}
+ catch{/* The user can open the original link after signing in. */}
+}
+
+export function pendingReviewReturn(storage=undefined,now=Date.now()){
+ try{
+  const pending=JSON.parse((storage??globalThis.sessionStorage).getItem(reviewReturnKey)??'null');
+  if(!Number.isFinite(pending?.savedAt)||pending.savedAt>now||now-pending.savedAt>=reviewReturnLifetime)return null;
+  return reviewReturnHash(pending.hash);
+ }catch{return null;}
+}
+
+export function consumeReviewReturn(storage=undefined,now=Date.now()){
+ try{
+  const browserStorage=storage??globalThis.sessionStorage;
+  const target=pendingReviewReturn(browserStorage,now);
+  browserStorage.removeItem(reviewReturnKey);
+  return target;
+ }catch{return null;}
+}
+
 export function legacyDemoDestination(pathname,hash){
  // Only old local hash routes are carried forward. No query-supplied return URL.
  return pathname==='/'&&typeof hash==='string'&&/^#\/(?!\/)[a-zA-Z0-9/?=&%_.-]*$/.test(hash)&&!/^#\/connexion(?:\?|$)/.test(hash)?'/demo.html'+hash:null;

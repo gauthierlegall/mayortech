@@ -6,13 +6,19 @@ import {requiresOrganization} from './organization-join-model.mjs';
 import {OrganizationJoin} from './OrganizationJoin';
 import {workspaceIdentity} from './workspace-scope.mjs';
 import {WorkProfileChoice} from './WorkProfileChoice';
+import {rememberReviewReturn} from './auth-portal-model.mjs';
 
 function AuthenticatedGate({children, hash}: {children: ReactNode; hash: string}) {
   const {session,api,refresh,workProfileLoading}=useWorkspace();
   const [password,setPassword]=useState(''),[pending,setPending]=useState(false),[intent,setIntent]=useState<'login'|'signup'>('login'),[error,setError]=useState(()=>authFailureMessage(typeof window==='undefined'?'':window.location.hash));
   const inFlight=useRef(false);
   const auth=authPresentation(session);
-  useEffect(()=>{if(session?.authenticated!==true&&auth.method==='oidc')window.location.replace('/connexion.html');},[session?.authenticated,auth.method]);
+  useEffect(()=>{
+    if(session?.authenticated!==true&&auth.method==='oidc'){
+      if(session?.auth_required===true)rememberReviewReturn(window.location.hash);
+      window.location.replace('/connexion.html');
+    }
+  },[session?.authenticated,session?.auth_required,auth.method]);
   if(requiresOrganization(session))return <OrganizationJoin/>;
   const isExplicitProfilesRoute = hash === '#/profils' || hash.startsWith('#/profils?');
   if(session?.authenticated===true && isExplicitProfilesRoute) return <WorkProfileChoice key={workspaceIdentity(session)}/>;

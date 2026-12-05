@@ -13,11 +13,19 @@ import './project-tracking.css';
 const documentTypes:Record<string,string>={'application/pdf':'PDF','text/plain':'TXT','text/markdown':'Markdown','text/csv':'CSV','application/vnd.openxmlformats-officedocument.wordprocessingml.document':'DOCX'};
 
 /** The original Lovable document surface, backed by verified originals and decisions. */
-export function DocumentsPanel({project,documents,onSource,onMail}:{project:ProjectRecord;documents:DocumentRecord[];onSource:(id:string)=>void;onMail:(id:string)=>void}){
+export function DocumentsPanel({project,documents,reviewDocumentId,onDismissReview,onSource,onMail}:{
+ project:ProjectRecord;
+ documents:DocumentRecord[];
+ reviewDocumentId:string|null;
+ onDismissReview:()=>void;
+ onSource:(id:string)=>void;
+ onMail:(id:string)=>void;
+}){
  const {api,refresh,session,bootstrap}=useWorkspace();
+ const signatureEnabled=session?.authenticated===true&&session?.auth_required===true&&session?.public_demo!==true&&bootstrap?.access?.signature_workflow===true;
  const [currentProject,setCurrentProject]=useState(project),[files,setFiles]=useState(documents),[reviews,setReviews]=useState<unknown[]>([]),[reviewRevision,setReviewRevision]=useState<number|null>(null);
  const [selected,setSelected]=useState<string|null>(null),[loading,setLoading]=useState(false),[busy,setBusy]=useState<string|null>(null),[error,setError]=useState(''),[feedback,setFeedback]=useState(''),[retry,setRetry]=useState(0),[previewError,setPreviewError]=useState(false);
- const alive=useRef(true),epoch=useRef(0),opener=useRef<HTMLElement|null>(null);
+ const alive=useRef(true),epoch=useRef(0),opener=useRef<HTMLElement|null>(null),heading=useRef<HTMLHeadingElement>(null);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;epoch.current++;};},[]);
  async function load(force=false){
   const token=++epoch.current;setLoading(true);setError('');
@@ -35,7 +43,11 @@ export function DocumentsPanel({project,documents,onSource,onMail}:{project:Proj
  useEffect(()=>{setCurrentProject(project);setFiles(documents);setFeedback('');void load().catch(()=>{});},[project.id,project.revision,documents,api,retry]);
  const catalogue=useMemo(()=>resolveDocumentCatalog(currentProject,files),[currentProject,files]);
  const states=new Map(catalogue.items.map(item=>{const raw=reviews.find((row:any)=>row?.document_id===item.document.id);return [item.document.id,raw?verifiedDocumentReview(raw,currentProject,item.document):null] as const;}));
- const selectedDocument=catalogue.items.find(item=>(item.document.id||item.document.source_id)===selected)??null;
+ const linkedDocument=signatureEnabled&&reviewDocumentId
+  ? catalogue.items.find(({document})=>document.id===reviewDocumentId&&document.available&&document.media_type==='application/pdf')
+  : undefined;
+ const selectedDocument=catalogue.items.find(item=>(item.document.id||item.document.source_id)===selected)??linkedDocument??null;
+ const closeDocument=()=>{setSelected(null);setPreviewError(false);if(linkedDocument)onDismissReview();};
  const findContent=(item:CatalogueDocument)=>currentProject.sources.find(source=>source.project_ids.includes(project.id)&&(source.id===item.document.preview_source_id||source.id===item.document.source_id));
  const title=(item:CatalogueDocument)=>findContent(item)?.subject||item.document.filename;
  const selectedText=selectedDocument?.document.text_available===true?findContent(selectedDocument)?.body||'':'';
@@ -56,10 +68,11 @@ export function DocumentsPanel({project,documents,onSource,onMail}:{project:Proj
   finally{if(recorded)window.dispatchEvent(new CustomEvent('travaux:document-decision',{detail:{projectId:project.id}}));if(alive.current)setBusy(null);}
  }
  return <section className="project-documents">
-  <div className="section-heading"><h2>{files.length} {files.length===1?'document':'documents'}</h2></div>
+  <div className="section-heading"><h2 ref={heading} tabIndex={-1}>{files.length} {files.length===1?'document':'documents'}</h2></div>
   <DocumentUpload key={project.id} projectId={project.id} onUploaded={async()=>{await load(true);await refresh();}}/>
   {error&&<div className="source-callout" role="alert"><p>{error}</p><Button variant="link" onClick={()=>setRetry(value=>value+1)} disabled={loading||Boolean(busy)}><RefreshCw/>Recharger les décisions</Button></div>}
   {catalogue.warnings.length>0&&<p className="settings-note" role="status">Certaines métadonnées n’ont pas pu être vérifiées. Aucun montant ni numéro de version n’est déduit du nom des fichiers.</p>}
+  {signatureEnabled&&reviewDocumentId&&!linkedDocument&&!loading&&<p className="source-callout" role="status">Ce document n’est pas disponible dans ce dossier.</p>}
   {feedback&&<p className="settings-feedback" role="status">{feedback}</p>}
   {catalogue.items.length>0&&<ul className="project-document-list">{catalogue.items.map((item,index)=>{const doc=item.document,state=states.get(doc.id),label=status(item),name=title(item);return <li key={doc.id||`${doc.source_id}:${index}`} className="project-document-card">
    <span className="project-document-icon" aria-hidden="true"><FileText/></span>
@@ -72,8 +85,13 @@ export function DocumentsPanel({project,documents,onSource,onMail}:{project:Proj
    </div>
   </li>;})}</ul>}
   {!files.length&&<p className="empty">Aucun document reçu pour ce chantier.</p>}
-  <Dialog open={Boolean(selectedDocument)} onOpenChange={value=>{if(!value)setSelected(null);}}>
-   <DialogContent className="document-modal" onCloseAutoFocus={event=>{event.preventDefault();if(opener.current?.isConnected)opener.current.focus({preventScroll:true});}}>
+  <Dialog open={Boolean(selectedDocument)} onOpenChange={value=>{if(!value)closeDocument();}}>
+   <DialogContent className="document-modal" onCloseAutoFocus={event=>{
+    event.preventDefault();
+    const target=opener.current?.isConnected?opener.current:heading.current;
+    target?.focus({preventScroll:true});
+    opener.current=null;
+   }}>
     <DialogTitle>{selectedDocument?title(selectedDocument):''}{selectedDocument?.version?` · v${selectedDocument.version}`:''}</DialogTitle>
     <DialogDescription>{selectedDocument&&[status(selectedDocument),selectedDocument.document.available?'Original disponible':'Original indisponible'].filter(Boolean).join(' · ')}</DialogDescription>
     {selectedDocument&&<>
@@ -83,10 +101,10 @@ export function DocumentsPanel({project,documents,onSource,onMail}:{project:Proj
        {selectedDocument.document.media_type==='application/pdf'&&<Button asChild><a href={`/api/v1/documents/${encodeURIComponent(selectedDocument.document.id)}/preview`} target="_blank" rel="noreferrer"><ExternalLink/>Ouvrir le PDF</a></Button>}
        <Button variant="outline" asChild><a href={`/api/v1/documents/${encodeURIComponent(selectedDocument.document.id)}/download`} download><Download/>Télécharger</a></Button>
       </>}
-      <Button variant="ghost" onClick={()=>{setSelected(null);sourceMail(selectedDocument);}}>{selectedDocument.mailSourceId?<Mail/>:<FileText/>}{selectedDocument.mailSourceId?'Message source':'Source du document'}</Button>
-      {!selectedText&&selectedDocument.mailSourceId&&selectedDocument.document.text_available&&<Button variant="ghost" onClick={()=>{setSelected(null);onSource(selectedDocument.document.preview_source_id||selectedDocument.document.source_id);}}>Lire l’extrait</Button>}
+      <Button variant="ghost" onClick={()=>{closeDocument();sourceMail(selectedDocument);}}>{selectedDocument.mailSourceId?<Mail/>:<FileText/>}{selectedDocument.mailSourceId?'Message source':'Source du document'}</Button>
+      {!selectedText&&selectedDocument.mailSourceId&&selectedDocument.document.text_available&&<Button variant="ghost" onClick={()=>{closeDocument();onSource(selectedDocument.document.preview_source_id||selectedDocument.document.source_id);}}>Lire l’extrait</Button>}
      </div>
-     {bootstrap?.access?.signature_workflow===true&&selectedDocument.document.available&&selectedDocument.document.media_type==='application/pdf'&&selectedDocument.document.id&&
+     {signatureEnabled&&selectedDocument.document.available&&selectedDocument.document.media_type==='application/pdf'&&selectedDocument.document.id&&
       <DocumentSignatureCircuit key={selectedDocument.document.id} projectId={project.id} documentId={selectedDocument.document.id} sha256={selectedDocument.document.sha256}/>}
     </>}
    </DialogContent>

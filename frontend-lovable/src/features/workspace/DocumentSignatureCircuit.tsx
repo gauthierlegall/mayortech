@@ -24,6 +24,8 @@ export function DocumentSignatureCircuit({projectId, documentId, sha256}: {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const [manualLink, setManualLink] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -51,6 +53,21 @@ export function DocumentSignatureCircuit({projectId, documentId, sha256}: {
     }
   }
 
+  async function copyReviewLink() {
+    const url = new URL(window.location.href);
+    const query = new URLSearchParams({view: 'documents', document: documentId});
+    url.search = '';
+    url.hash = `/chantiers/${encodeURIComponent(projectId)}?${query}`;
+    try {
+      await navigator.clipboard.writeText(url.href);
+      setCopied(true);
+      setManualLink('');
+    } catch {
+      setCopied(false);
+      setManualLink(url.href);
+    }
+  }
+
   return <section className="source-callout" aria-label="Circuit de signature">
     <h3>Circuit de signature</h3>
     <p role="status">{circuit ? labels[circuit.status] : error ? '' : 'Chargement du circuit…'}</p>
@@ -64,6 +81,16 @@ export function DocumentSignatureCircuit({projectId, documentId, sha256}: {
         <Button disabled={busy} onClick={() => void update('approve')}>Valider pour signature</Button>
         <Button variant="outline" disabled={busy} onClick={() => void update('reject')}>Refuser la validation</Button>
       </>}
+      {circuit?.status === 'review' && <Button variant="outline" type="button" disabled={busy} onClick={() => void copyReviewLink()}>
+        Copier le lien de relecture
+      </Button>}
     </div>
+    {circuit?.status === 'review' && <>
+      <p className="settings-note">Partagez le lien avec un membre qui a accès à ce dossier.</p>
+      <span role="status">{copied?'Lien de relecture copié.':''}</span>
+      {manualLink&&<label className="form-stack">Lien de relecture à copier
+        <input readOnly value={manualLink} onFocus={event=>event.currentTarget.select()}/>
+      </label>}
+    </>}
   </section>;
 }

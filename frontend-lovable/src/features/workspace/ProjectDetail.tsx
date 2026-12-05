@@ -59,7 +59,8 @@ function readView(){
          (view==='exchanges'||view==='mail')?'mail':
          'notes') as Tab,
     actionView:(view==='kanban'?'kanban':'table') as 'table'|'kanban',
-    mail:params.get('mail')
+    mail:params.get('mail'),
+    reviewDocument:view==='documents'?params.get('document'):null
   };
 }
 
@@ -117,7 +118,14 @@ export function ProjectDetail({id}:{id:string}){
   async function changeTab(tab:Tab,actionView=view.actionView,mail:string|null=null){
     if(!tabs.includes(tab))return false;
     setNavigationError('');
-    try{await preservePanels();setView({tab,actionView,mail});const query=new URLSearchParams({view:tab==='social'?'social':tab==='culture'?'culture':tab==='urbanisme'?'urbanisme':tab==='planning'?'planning':tab==='terrain'?'terrain':tab==='notes'?'page':tab==='actions'?actionView:tab==='mail'?'exchanges':'documents'});if(mail)query.set('mail',mail);history.replaceState(null,'',`#/chantiers/${encodeURIComponent(id)}?${query}`);return true;}catch(failure){setNavigationError(failure instanceof Error?failure.message:'Les dernières modifications doivent être enregistrées avant de changer de vue.');return false;}
+    try{await preservePanels();setView({tab,actionView,mail,reviewDocument:null});const query=new URLSearchParams({view:tab==='social'?'social':tab==='culture'?'culture':tab==='urbanisme'?'urbanisme':tab==='planning'?'planning':tab==='terrain'?'terrain':tab==='notes'?'page':tab==='actions'?actionView:tab==='mail'?'exchanges':'documents'});if(mail)query.set('mail',mail);history.replaceState(null,'',`#/chantiers/${encodeURIComponent(id)}?${query}`);return true;}catch(failure){setNavigationError(failure instanceof Error?failure.message:'Les dernières modifications doivent être enregistrées avant de changer de vue.');return false;}
+  }
+  function dismissReviewDocument(){
+    const [path,query]=location.hash.split('?');
+    const params=new URLSearchParams(query);
+    params.delete('document');
+    history.replaceState(history.state,'',params.size?`${path}?${params}`:path);
+    setView(current=>({...current,reviewDocument:null}));
   }
   async function toggleProperties(){try{await preservePanels();setPropertiesOpen(!propertiesOpen);if(!propertiesOpen)requestAnimationFrame(()=>document.getElementById('project-properties-form')?.focus());setNavigationError('');}catch(failure){setNavigationError(failure instanceof Error?failure.message:'Enregistrez les propriétés avant de fermer ce panneau.');}}
   const openSource=(sourceId:string)=>setSource({id:sourceId,focus:document.activeElement instanceof HTMLElement?document.activeElement:null});
@@ -181,7 +189,8 @@ export function ProjectDetail({id}:{id:string}){
       {currentTab==='culture'&&<Suspense fallback={<p role="status">Chargement du module Culture & Finances…</p>}><CulturePanel projectId={projectId}/></Suspense>}
       {currentTab==='planning'&&<Planning project={project} onSource={openSource} onChanged={onChanged}/>}
       {currentTab==='terrain'&&<Suspense fallback={<p role="status">Chargement du suivi terrain…</p>}><Terrain projectId={projectId}/></Suspense>}
-      {currentTab==='documents'&&<DocumentsPanel project={project} documents={documents} onSource={openSource} onMail={openMail}/>}
+      {currentTab==='documents'&&<DocumentsPanel key={project.id} project={project} documents={documents}
+        reviewDocumentId={view.reviewDocument} onDismissReview={dismissReviewDocument} onSource={openSource} onMail={openMail}/>}
       {currentTab==='mail'&&<Mail key={`${projectId}:${view.mail||''}`} projectId={projectId} {...(view.mail?{initialId:view.mail}:{})}/>}
       {currentTab==='actions'&&<Actions key={projectId} projectId={projectId} canEditProject={canWrite} showPlanning={tabs.includes('planning')}/>}
       {currentTab==='notes'&&<div className="detail-columns"><div className="detail-body">
