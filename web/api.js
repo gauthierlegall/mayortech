@@ -18,6 +18,7 @@ async function request(path, options={}) {
   }
   return payload;
 }
+export { request as workspaceRequest };
 const send = (path,body,method='POST')=>request(path,{method,body:JSON.stringify(body)});
 const id = value=>encodeURIComponent(value);
 export const api = {

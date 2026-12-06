@@ -140,6 +140,11 @@
     content: '';
   }
   .municipal-chart-poles > li > .municipal-chart-position { min-height: 9.3rem; }
+  .municipal-organigram-page--published .municipal-chart-poles {
+    width: min(100%, calc(var(--chart-child-count, 1) * 17rem));
+    margin-inline: auto;
+  }
+  .municipal-organigram-page--published .municipal-chart-poles > li > .municipal-chart-position { min-height: 0; }
   .municipal-chart-node--commission > .municipal-chart-position { display: grid; grid-template-rows: minmax(2.08rem, auto) 1fr auto; }
   .municipal-chart-node--commission > .municipal-chart-position > .municipal-chart-identity { align-self: start; }
 }

@@ -238,7 +238,7 @@ export function Shell({children}:{children:ReactNode}){
     <a href={OUTLOOK_MAIL_URL} target="_blank" rel="noopener noreferrer" title="Ouvrir Outlook dans un nouvel onglet">
      <Mail size={18}/><span>Outlook</span>
     </a>
-    {publicDemo&&<Link to="/organigramme" className={path==='/organigramme'?'active':''} aria-current={path==='/organigramme'?'page':undefined} title="Organigramme">
+    {(publicDemo||bootstrap?.access?.published_organigramme===true)&&<Link to="/organigramme" className={path==='/organigramme'?'active':''} aria-current={path==='/organigramme'?'page':undefined} title="Organigramme">
      <Network size={18} aria-hidden="true"/><span>Organigramme</span>
     </Link>}
    </nav>

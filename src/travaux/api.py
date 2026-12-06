@@ -170,6 +170,13 @@ def request_permission(method: str, path: str):
         return "workspace", "read"
     if area == "assistant-changes" and ((count == 2 and read) or (count == 3 and tail[2] in {"confirm", "reject"} and method == "POST")):
         return "workspace", "read" if read else "write"
+    if area == "municipal-enrollment":
+        if count == 2 and tail[1] == "organigramme" and read:
+            return "organization", "read"
+        if (count == 1 and read or
+            count == 2 and method == "POST" and tail[1] in {"messages", "documents", "research", "draft", "publish"} or
+            count == 3 and method == "PATCH" and tail[1] == "items"):
+            return "organization", "write"
     if area == "projects" and count >= 3 and tail[2] == "action-collaboration":
         if read and (count == 3 or (count == 4 and tail[3] in {"participants", "comments", "occurrences"})):
             return "workspace", "read"
@@ -521,6 +528,17 @@ def create_app(settings: Settings | None = None):
     app.state.organization_modules_repo = register_organization_modules_routes(
         app, repo, tenant, actor, mandat_demo=mandat_demo
     )
+    from .municipal_enrollment import has_enrollment_organigram, published_enrollment, register_municipal_enrollment_routes
+    from .organigram_engine import enrollment_topology
+    register_municipal_enrollment_routes(app, repo, settings, actor)
+
+    @app.get("/api/v1/municipal-enrollment/organigramme")
+    def enrollment_organigram(current=Depends(actor)):
+        snapshot = None if settings.mode == "public_demo" else published_enrollment(repo, current["tenant_id"])
+        if snapshot is None:
+            raise DomainError("not_found", "Aucun organigramme n’a été publié dans cet espace.")
+        return enrollment_topology(snapshot)
+
     from .connector_routes import register_connector_and_ux_routes
     app.state.connectors = register_connector_and_ux_routes(app, settings.db_path, tenant, actor, settings=settings)
 
@@ -810,6 +828,8 @@ def create_app(settings: Settings | None = None):
                 "sovereign_export": settings.mode == "demo",
                 "workbook_import": settings.auth_required and settings.auth_mode == "oidc"
                 and not settings.test_organization_self_join and current["role"] == "admin",
+                **({"published_organigramme": True} if settings.mode != "public_demo"
+                   and has_enrollment_organigram(repo, tenant) else {}),
                 **({"signature_simulation": True} if settings.mode == "demo" else {}),
                 **({"project_create": scope.all_projects} if scope.restricted else {}),
                 **({"project_create": False} if mandat_demo else {}),

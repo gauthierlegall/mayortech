@@ -11,6 +11,30 @@ from .mandat_demo import COMMUNE, DEMO_PERSONA_POSTS, fictionalize_fixture
 from .municipal_directory import MunicipalDirectoryRepository
 
 
+def enrollment_topology(snapshot: dict) -> dict:
+    """Project reviewed positions for members, without interview or access details."""
+    positions = {
+        item["id"]: item for item in snapshot["items"]
+        if item["group"] == "structure" and item["decision"] == "confirmed"
+    }
+    nodes, links = [], []
+    for ident, position in positions.items():
+        parent = position.get("parent_id")
+        has_parent = parent in positions and parent != ident
+        nodes.append({
+            "id": ident, "title": position["label"], "holder": "",
+            "type": "service" if has_parent else "administration",
+        })
+        if has_parent:
+            links.append({"source": parent, "target": ident, "type": "hierarchical"})
+    return {
+        "city": snapshot["commune"]["name"],
+        "published_at": snapshot["published_at"],
+        "nodes": nodes,
+        "links": links,
+    }
+
+
 class OrganigramExportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     format: str = Field(pattern="^(svg|json|html)$")

@@ -1,0 +1,360 @@
+.muni-enroll {
+  --enroll-ink: var(--mandat-navy, #172947);
+  --enroll-muted: #526179;
+  --enroll-line: #d6deea;
+  --enroll-tint: #eef3fb;
+  --enroll-paper: #fff;
+  container: enrollment / inline-size;
+  color: var(--enroll-ink);
+  min-width: 0;
+}
+
+.muni-enroll__heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.muni-enroll__heading h2 {
+  margin: 0 0 6px;
+  color: var(--enroll-ink);
+  font-size: clamp(1.3rem, 3cqi, 1.8rem);
+  font-weight: 680;
+  letter-spacing: -.025em;
+  line-height: 1.2;
+}
+.muni-enroll__heading p {
+  margin: 0;
+  color: var(--enroll-muted);
+  font-size: .85rem;
+  line-height: 1.55;
+}
+.muni-enroll__heading > a { flex-shrink: 0; }
+.muni-enroll__layout {
+  display: grid;
+  grid-template-columns: minmax(0, .94fr) minmax(0, 1.06fr);
+  gap: 16px;
+  align-items: stretch;
+}
+.muni-enroll__panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--enroll-line);
+  border-top: 2px solid var(--enroll-ink);
+  border-radius: 6px;
+  background: var(--enroll-paper);
+  overflow: clip;
+}
+.muni-enroll__panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--enroll-line);
+}
+.muni-enroll__panel-head h3 {
+  margin: 0;
+  color: var(--enroll-ink);
+  font-size: 1rem;
+  font-weight: 660;
+  line-height: 1.35;
+}
+.muni-enroll__panel-head p {
+  margin: 0;
+  color: var(--enroll-muted);
+  font-size: .76rem;
+  overflow-wrap: anywhere;
+}
+.muni-enroll__research, .muni-enroll__working {
+  color: var(--enroll-muted);
+  font-size: .76rem;
+  line-height: 1.4;
+}
+.muni-enroll__research {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--enroll-line);
+  background: var(--enroll-tint);
+}
+.muni-enroll__research > svg { flex: 0 0 auto; margin-top: 1px; }
+.muni-enroll__research button {
+  margin-left: auto;
+  color: var(--enroll-ink);
+  font-weight: 620;
+  text-decoration: underline;
+}
+.muni-enroll__spinner { animation: muni-enroll-spin 1.15s linear infinite; }
+@keyframes muni-enroll-spin { to { transform: rotate(360deg); } }
+.muni-enroll__messages {
+  flex: 1 1 260px;
+  min-height: 190px;
+  max-height: 370px;
+  padding: 18px 16px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.muni-enroll__message { display: flex; align-items: start; gap: 8px; margin-bottom: 14px; }
+.muni-enroll__message:last-child { margin-bottom: 0; }
+.muni-enroll__avatar {
+  display: grid;
+  flex: 0 0 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 5px;
+  color: var(--enroll-ink);
+  background: var(--enroll-tint);
+}
+.muni-enroll__message > div {
+  max-width: min(45ch, calc(100% - 38px));
+  min-width: 0;
+  padding: 7px 10px 8px;
+  border-radius: 2px 6px 6px 6px;
+  background: #f5f7fb;
+}
+.muni-enroll__message[data-role='user'] { justify-content: flex-end; }
+.muni-enroll__message[data-role='user'] > div {
+  border-radius: 6px 2px 6px 6px;
+  background: var(--enroll-ink);
+  color: #fff;
+}
+.muni-enroll__message p {
+  margin: 0;
+  color: inherit;
+  font-size: .86rem;
+  line-height: 1.58;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.muni-enroll__choices { display: flex; flex-wrap: wrap; gap: 7px; padding: 2px 0 0 38px; }
+.muni-enroll__choices button { white-space: normal; text-align: left; height: auto; min-height: 30px; }
+.muni-enroll__composer {
+  display: grid;
+  gap: 7px;
+  margin: 0 14px 14px;
+  padding: 9px;
+  border: 1px solid var(--enroll-line);
+  border-radius: 6px;
+}
+.muni-enroll__composer:focus-within { border-color: #7084a7; }
+.muni-enroll__composer textarea {
+  width: 100%;
+  min-height: 60px;
+  padding: 3px 4px;
+  resize: vertical;
+  border: 0;
+  border-radius: 4px;
+  box-shadow: none;
+  outline: 0;
+  background: var(--enroll-paper);
+  color: var(--enroll-ink);
+  font: inherit;
+  font-size: .86rem;
+  line-height: 1.55;
+}
+.muni-enroll__composer textarea::placeholder { color: var(--enroll-muted); }
+.muni-enroll__composer-actions, .muni-enroll__review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 7px;
+}
+.muni-enroll__composer-actions { justify-content: space-between; }
+.muni-enroll__file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  border-radius: 4px;
+  padding: 3px 5px;
+  color: var(--enroll-ink);
+  cursor: pointer;
+  font-size: .76rem;
+  font-weight: 630;
+}
+.muni-enroll__file:hover, .muni-enroll__file:focus-within { background: var(--enroll-tint); }
+.muni-enroll__file:focus-within { outline: 2px solid #7084a7; outline-offset: 1px; }
+.muni-enroll__file.is-disabled { cursor: default; opacity: .6; }
+.muni-enroll__documents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0 14px 8px;
+  list-style: none;
+  padding: 0;
+}
+.muni-enroll__documents li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  max-width: 100%;
+  border: 1px solid var(--enroll-line);
+  border-radius: 4px;
+  color: var(--enroll-muted);
+  font-size: .73rem;
+  overflow-wrap: anywhere;
+}
+.muni-enroll__documents svg { flex: 0 0 auto; }
+.muni-enroll__working { margin: -4px 14px 10px; }
+.muni-enroll__prepare, .muni-enroll__publish {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--enroll-line);
+  background: #f8fafd;
+}
+.muni-enroll__publish p {
+  flex: 1 1 115px;
+  margin: 0;
+  color: var(--enroll-muted);
+  font-size: .75rem;
+  line-height: 1.45;
+}
+.muni-enroll__groups {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--enroll-line);
+}
+.muni-enroll__groups button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-height: 49px;
+  padding: 8px 3px 6px;
+  border-bottom: 2px solid transparent;
+  color: var(--enroll-muted);
+  font-size: .72rem;
+  line-height: 1.2;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.muni-enroll__groups button:hover, .muni-enroll__groups button[aria-pressed='true'] { background: var(--enroll-tint); }
+.muni-enroll__groups button[aria-pressed='true'] {
+  border-color: var(--enroll-ink);
+  color: var(--enroll-ink);
+  font-weight: 680;
+}
+.muni-enroll__groups button:focus-visible { outline: 2px solid var(--enroll-ink); outline-offset: -3px; }
+.muni-enroll__review-body { flex: 1; min-height: 190px; max-height: 545px; overflow: auto; padding: 10px 14px; }
+.muni-enroll__empty {
+  display: grid;
+  justify-items: start;
+  gap: 7px;
+  min-height: 170px;
+  align-content: center;
+  padding: 16px 8px;
+  color: var(--enroll-muted);
+}
+.muni-enroll__empty p { margin: 0; font-size: .83rem; line-height: 1.6; max-width: 34ch; }
+.muni-enroll__review-row {
+  margin: 0 0 8px calc(var(--enrollment-depth, 0) * 11px);
+  padding: 10px 10px 8px;
+  border: 1px solid var(--enroll-line);
+  border-left: 2px solid #9aacc8;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+.muni-enroll__review-row header {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.muni-enroll__review-row h4 { margin: 0; color: var(--enroll-ink); font-size: .9rem; font-weight: 680; }
+.muni-enroll__review-row > p { margin: 5px 0; color: var(--enroll-muted); font-size: .78rem; line-height: 1.55; }
+.muni-enroll__parent {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--enroll-muted);
+  font-size: .72rem;
+  margin-top: 2px;
+}
+.muni-enroll__parent svg { flex: 0 0 auto; }
+.muni-enroll__decision {
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: #edf2fb;
+  color: #274c82;
+  font-size: .68rem;
+  white-space: nowrap;
+}
+.muni-enroll__decision[data-decision='confirmed'] { color: #1e5a3b; background: #edf5f0; }
+.muni-enroll__decision[data-decision='deferred'] { color: #78501b; background: #faf2e5; }
+.muni-enroll__decision[data-decision='excluded'] { color: #565c68; background: #f1f3f6; }
+.muni-enroll__review-actions { margin-top: 5px; }
+.muni-enroll__review-actions button { min-height: 32px; }
+.muni-enroll__correction { display: grid; gap: 7px; margin-top: 7px; }
+.muni-enroll__correction label { display: grid; gap: 3px; font-size: .75rem; font-weight: 650; }
+.muni-enroll__correction :is(input,textarea,select) {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid #aebbd0;
+  border-radius: 4px;
+  background: var(--enroll-paper);
+  font: inherit;
+  font-weight: 450;
+}
+.muni-enroll__correction textarea { resize: vertical; }
+.muni-enroll__source-toggle button, .muni-enroll__all-sources summary {
+  color: #234976;
+  font-size: .76rem;
+  cursor: pointer;
+}
+.muni-enroll__source-toggle button { display: flex; gap: 4px; align-items: center; min-height: 28px; }
+.muni-enroll__all-sources { margin: 7px 0 0; border-top: 1px solid var(--enroll-line); padding-top: 8px; }
+.muni-enroll__evidence { display: grid; gap: 5px; list-style: none; margin: 5px 0 2px; padding: 0; }
+.muni-enroll__evidence li {
+  display: flex;
+  align-items: start;
+  gap: 7px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--enroll-line);
+  background: #f5f7fa;
+  font-size: .75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.muni-enroll__evidence li > svg { flex: 0 0 auto; color: var(--enroll-muted); }
+.muni-enroll__evidence a { color: #234976; text-decoration: underline; }
+.muni-enroll__evidence blockquote {
+  margin: 4px 0 0;
+  color: var(--enroll-muted);
+  max-height: 155px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.muni-enroll__source-meta { color: var(--enroll-muted); font-size: .69rem; }
+.muni-enroll__error {
+  margin: 0 0 10px;
+  padding: 9px 11px;
+  border-left: 3px solid #a62a22;
+  color: #79251f;
+  background: #fcf0ef;
+  font-size: .82rem;
+  line-height: 1.5;
+}
+.muni-enroll__loading { padding: 12px 0; font-size: .85rem; }
+
+@container enrollment (max-width: 715px) {
+  .muni-enroll__layout { grid-template-columns: minmax(0, 1fr); }
+  .muni-enroll__messages { flex-basis: auto; min-height: 120px; max-height: 300px; }
+  .muni-enroll__review-body { max-height: none; }
+}
+@container enrollment (max-width: 425px) {
+  .muni-enroll__heading { flex-wrap: wrap; gap: 8px; }
+  .muni-enroll__panel-head, .muni-enroll__messages, .muni-enroll__review-body { padding-inline: 10px; }
+  .muni-enroll__composer { margin-inline: 8px; }
+  .muni-enroll__groups button { font-size: .68rem; }
+}
+@media (prefers-reduced-motion: reduce) { .muni-enroll__spinner { animation: none; } }
