@@ -3,9 +3,9 @@ import {mkdir, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {chromium, expect} from 'playwright/test';
 
-const [origin, output] = process.argv.slice(2);
-if (!origin || !output || new URL(origin).hostname !== '127.0.0.1') {
-  throw new Error('Usage: node tests/browser/mandat_planning_recovery.mjs LOCAL_ORIGIN CAPTURES');
+const [origin, output, scope = 'global'] = process.argv.slice(2);
+if (!origin || !output || new URL(origin).hostname !== '127.0.0.1' || !['global', 'chantier'].includes(scope)) {
+  throw new Error('Usage: node tests/browser/mandat_planning_recovery.mjs LOCAL_ORIGIN CAPTURES [global|chantier]');
 }
 await mkdir(output, {recursive: true});
 
@@ -15,7 +15,7 @@ async function checkRecovery(browser, width, height) {
     locale: 'fr-FR', serviceWorkers: 'block'});
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
-  const result = {width, height, blockedWrites: [], pageErrors: [], captures: []};
+  const result = {scope, width, height, blockedWrites: [], pageErrors: [], captures: []};
   results.push(result);
   const capture = async name => {
     const file = `${name}-${width}.png`;
@@ -45,8 +45,18 @@ async function checkRecovery(browser, width, height) {
     });
 
     await page.goto(`${origin}/demo.html#/`, {waitUntil: 'domcontentloaded'});
-    await page.getByRole('combobox', {name: 'Personne', exact: true}).selectOption('commission-3');
-    await page.getByRole('link', {name: 'Ouvrir le Gantt', exact: true}).click();
+    const person = page.getByRole('combobox', {name: 'Personne', exact: true});
+    await person.selectOption('commission-3');
+    await expect(person).toHaveValue('commission-3');
+    await expect(person).toBeEnabled();
+    await expect(page.getByRole('heading', {name: 'Accueil Travaux', exact: true})).toBeVisible();
+    if (scope === 'global') {
+      await page.getByRole('link', {name: 'Ouvrir le Gantt', exact: true}).click();
+    } else {
+      const project = page.locator('a[href^="#/chantiers/"]').filter({hasText: "Parvis de l'école des Alizés"}).first();
+      const path = (await project.getAttribute('href')).split('?')[0];
+      await page.goto(`${origin}/demo.html${path}?view=gantt`, {waitUntil: 'domcontentloaded'});
+    }
     const bar = page.getByRole('button', {name: /^Modifier Valider le cheminement piéton · du /});
     const refresh = page.getByRole('button', {name: 'Actualiser le planning', exact: true});
     await expect(bar).toBeVisible({timeout: 20000});
@@ -70,7 +80,8 @@ async function checkRecovery(browser, width, height) {
     await capture('01-delai-depasse');
 
     stallPages = false;
-    await alert.getByRole('button', {name: 'Réessayer', exact: true}).click();
+    const retry = scope === 'global' ? 'Réessayer' : 'Actualiser les actions';
+    await alert.getByRole('button', {name: retry, exact: true}).click();
     release();
     await expect(refresh).toBeEnabled({timeout: 15000});
     await expect(alert).toHaveCount(0);

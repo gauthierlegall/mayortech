@@ -3,6 +3,22 @@ import {applyTrialDates,clearTrialDates,loadTrialDates,saveTrialDates} from './p
 
 export {canTrialPlanProject,isPlanningTrial} from './planning-trial.mjs';
 export const planningTrialEvent='mandat:planning-trial';
+export const planningReadTimeoutMessage='Le serveur met trop de temps à répondre. Les dates disponibles restent affichées.';
+
+type PlanningReadApi={project:(id:string,signal?:AbortSignal)=>Promise<unknown>;pages:(signal?:AbortSignal)=>Promise<unknown>};
+
+export function startPlanningRead<T extends PlanningReadApi>(api:T){
+ const controller=new AbortController();
+ const signal=controller.signal;
+ const timeout=window.setTimeout(()=>controller.abort(),10_000);
+ const finish=()=>window.clearTimeout(timeout);
+ return {
+  api:{...api,project:(id:string)=>api.project(id,signal),pages:()=>api.pages(signal)},
+  signal,
+  cancel:()=>{finish();controller.abort();},
+  finish,
+ };
+}
 
 function trialDates(){
  try{return loadTrialDates(window.sessionStorage);}catch{return [];}

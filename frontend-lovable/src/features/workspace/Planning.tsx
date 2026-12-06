@@ -4,7 +4,7 @@ import {Button} from '@/components/ui/button';
 import {useWorkspace} from './context';
 import {formatDate} from './model';
 import {changeNativeAction,flushNativeActions,loadNativeActions,type NativeAction} from './native-actions';
-import {canTrialPlanProject,hasPlanningTrialChanges,isPlanningTrial,planningTrialEvent,readPlanningActions,resetPlanningTrial,savePlanningAction} from './planning-persistence';
+import {canTrialPlanProject,hasPlanningTrialChanges,isPlanningTrial,planningReadTimeoutMessage,planningTrialEvent,readPlanningActions,resetPlanningTrial,savePlanningAction,startPlanningRead} from './planning-persistence';
 import {registerPreserver} from './panel-lifecycle';
 import {calendarEventsOf,dayFromGanttDate,ganttTasks,initialPlanningMonth,initialPlanningView,planningMilestones,safeCalendarUrl,scheduleOf,scheduleFormPatch,timelineAction,validDay,type CalendarEvent,type GanttTask,type ScheduleDates} from './planning-model.mjs';
 import type {ProjectRecord} from './ProjectPanels.types';
@@ -49,6 +49,7 @@ export function Planning({project,onSource,onChanged}:{project:ProjectRecord;onS
  const [selected,setSelected]=useState<NativeAction|null>(null),[start,setStart]=useState(''),[end,setEnd]=useState(''),[progress,setProgress]=useState(''),[owner,setOwner]=useState(''),[status,setStatus]=useState(''),[formError,setFormError]=useState('');
  const [dialogOpen,setDialogOpen]=useState(false);
  const alive=useRef(true),busyRef=useRef(false),itemsRef=useRef(items),host=useRef<HTMLDivElement>(null),queued=useRef(new Map<string,QueuedEdit>()),saving=useRef<Promise<void>|null>(null),flushRef=useRef<()=>Promise<void>>(async()=>{}),contextChanged=useRef(onChanged);
+ const planningRead=useRef<ReturnType<typeof startPlanningRead>|null>(null);
  contextChanged.current=onChanged;
  itemsRef.current=items;
  const commitRows=useCallback((rows:NativeAction[])=>setItems(previous=>previous.length===rows.length&&previous.every((item,index)=>item.id===rows[index].id&&item.fingerprint===rows[index].fingerprint&&item.source===rows[index].source&&item.start===rows[index].start&&item.due===rows[index].due)?previous:rows),[]);
@@ -58,10 +59,21 @@ export function Planning({project,onSource,onChanged}:{project:ProjectRecord;onS
   catch(failure){if(alive.current)setCalendarError(failure instanceof Error?failure.message:'Les rendez-vous ne peuvent pas être chargés.');}
  },[api,project.id]);
  const load=useCallback(async()=>{
+  planningRead.current?.cancel();
+  const read=startPlanningRead(api);planningRead.current=read;
   setLoading(true);setError('');
-  try{await loadNativeActions(api,[project.id],canWrite,hasConfirmedActions?[project.id]:[]);if(alive.current)commitRows(readPlanningActions([project.id],trial));}
-  catch(failure){if(alive.current)setError(failure instanceof Error?failure.message:'Le planning ne peut pas être chargé. Réessayez.');}
-  finally{if(alive.current)setLoading(false);}
+  try{
+   await loadNativeActions(read.api,[project.id],canWrite,hasConfirmedActions?[project.id]:[]);
+   if(alive.current&&planningRead.current===read)commitRows(readPlanningActions([project.id],trial));
+  }catch(failure){
+   if(alive.current&&planningRead.current===read)setError(failure instanceof Error?failure.message:'Le planning ne peut pas être chargé. Réessayez.');
+  }finally{
+   read.finish();
+   if(planningRead.current===read){
+    planningRead.current=null;
+    if(alive.current){if(read.signal.aborted)setError(planningReadTimeoutMessage);setLoading(false);}
+   }
+  }
  },[api,project.id,canWrite,trial,commitRows,hasConfirmedActions]);
 
  const flushQueued=useCallback(()=>{
@@ -89,7 +101,7 @@ export function Planning({project,onSource,onChanged}:{project:ProjectRecord;onS
   window.addEventListener('travaux:native-actions',changed);
   window.addEventListener(planningTrialEvent,changed);
   const unregister=registerPreserver(async()=>{await flushRef.current();await flushNativeActions();},()=>Boolean(queued.current.size||busyRef.current));
-  return()=>{alive.current=false;window.removeEventListener('travaux:native-actions',changed);window.removeEventListener(planningTrialEvent,changed);unregister();};
+  return()=>{alive.current=false;planningRead.current?.cancel();window.removeEventListener('travaux:native-actions',changed);window.removeEventListener(planningTrialEvent,changed);unregister();};
  },[project.id,trial,load,loadCalendar,commitRows]);
 
  const planned=useMemo(()=>items.filter(action=>scheduleOf(action)),[items]);
