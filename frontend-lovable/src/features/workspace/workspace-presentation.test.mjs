@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {workspaceOrganizationName,workspaceDisplayName} from './workspace-presentation.mjs';
+import * as presentation from './workspace-presentation.mjs';
+import {initialPlanningMonth} from './planning-model.mjs';
+import {demoAgendaDate} from './agenda-period.mjs';
+
+const {workspaceOrganizationName,workspaceDisplayName}=presentation;
 
 const fixture = {demo:true,auth_required:false,actor:{tenant_id:'demo'}};
 const protectedSession = {demo:true,auth_required:true,actor:{tenant_id:'private',actor_id:'agent'},account:{display_name:'Agent habilité'}};
@@ -16,6 +20,25 @@ test('the private workspace keeps the authorized organization and active member'
  assert.equal(workspaceOrganizationName(protectedSession,'',{tenant_id:'public',name:'Organisation périmée'}),'Votre collectivité');
  assert.equal(workspaceDisplayName(protectedSession,'Laurence Bernard',[]),'Agent habilité');
  assert.equal(workspaceDisplayName({auth_required:true,actor:{actor_id:'agent'}},'Laurence Bernard',[{id:'agent',name:'Agent habilité'}]),'Agent habilité');
+});
+
+test('the public Mandat scenario has a shared date within its planning period', () => {
+ const demoSession={...fixture,public_demo:true,actor:{tenant_id:'public-demo-mandat-ia'}};
+ const scenarioDay=presentation.municipalScenarioDay?.(demoSession);
+ assert.equal(scenarioDay,'2026-11-23');
+ assert.equal(initialPlanningMonth('#/planning',new Date(scenarioDay+'T12:00:00')), '2026-11');
+ const examples=[{source_kind:'demo_calendar',project_id:'parvis',start:'2026-11-25T10:00:00+01:00'}];
+ assert.equal(demoAgendaDate(examples,{today:scenarioDay,projectIds:new Set(['parvis']),includeUnassigned:false}),undefined);
+ assert.ok('2026-11-27'>=scenarioDay,'The planned action remains eligible for upcoming deadlines.');
+});
+
+test('private and other workspaces keep their real calendar', () => {
+ const scenarioDay=presentation.municipalScenarioDay;
+ assert.equal(typeof scenarioDay,'function');
+ assert.equal(scenarioDay({...protectedSession,public_demo:true,actor:{tenant_id:'public-demo-mandat-ia'}}),undefined);
+ assert.equal(scenarioDay({...fixture,public_demo:true}),undefined);
+ assert.equal(scenarioDay({...fixture,actor:{tenant_id:'public-demo-mandat-ia'}}),undefined);
+ assert.equal(scenarioDay(null),undefined);
 });
 
 test('built-in presentation fixture uses illustrative places and people', () => {

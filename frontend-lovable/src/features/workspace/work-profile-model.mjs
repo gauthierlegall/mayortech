@@ -51,12 +51,19 @@ function canSelect(snapshot,id){
  return id==='all'||id==='elu-maire'||authorizedCommissions(snapshot.bootstrap).some(item=>item.id===id);
 }
 
-export async function changeWorkProfile({commissionId,snapshot,preserve,commit}){
+export async function changeWorkProfile({commissionId,snapshot,preserve,prepare,commit}){
  const initial=snapshot();
  if(!canSelect(initial,commissionId))throw Error('Ce profil de travail n’est plus accessible. Actualisez vos accès.');
+ function verifyCurrent(){
+  const current=snapshot();
+  if(initial.identity!==current.identity)throw Error('Le compte actif a changé. Choisissez un profil dans son espace.');
+  if(!canSelect(current,commissionId))throw Error('Ce profil de travail n’est plus accessible. Actualisez vos accès.');
+ }
  await preserve();
- const current=snapshot();
- if(initial.identity!==current.identity)throw Error('Le compte actif a changé. Choisissez un profil dans son espace.');
- if(!canSelect(current,commissionId))throw Error('Ce profil de travail n’est plus accessible. Actualisez vos accès.');
+ verifyCurrent();
+ if(prepare){
+  await prepare(commissionId);
+  verifyCurrent();
+ }
  commit(commissionId);
 }

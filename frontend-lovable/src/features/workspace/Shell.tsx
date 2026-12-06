@@ -77,7 +77,10 @@ export function Shell({children}:{children:ReactNode}){
   window.addEventListener('resize', handleResize);
   return () => window.removeEventListener('resize', handleResize);
  },[]);
- const [mobileOpen,setMobileOpen]=useState(false),[appearance,setAppearance]=useState(getAppearance()),[profilePending,setProfilePending]=useState(false),[profileError,setProfileError]=useState('');const aside=useRef<HTMLElement>(null),menu=useRef<HTMLButtonElement>(null);
+ const [mobileOpen,setMobileOpen]=useState(false),[appearance,setAppearance]=useState(getAppearance()),[pendingProfileId,setPendingProfileId]=useState<string|null>(null),[profileError,setProfileError]=useState('');const aside=useRef<HTMLElement>(null),menu=useRef<HTMLButtonElement>(null);
+ const profilePending=pendingProfileId!==null;
+ const pendingPerson=people.find(item=>item.id===pendingProfileId);
+ const profileStatus=pendingPerson?`Ouverture de l’espace de ${pendingPerson.name}…`:'';
  const routeProject=/^\/(?:chantiers|project)\/([^/]+)/.exec(path)?.[1];const currentProjectId=state.projects.find(project=>project.id===routeProject||project.ref===routeProject)?.id;
  const mailbox=path==='/messagerie'||path.startsWith('/mail');
  useEffect(()=>{applyWorkspaceAppearance();},[]);
@@ -85,7 +88,18 @@ export function Shell({children}:{children:ReactNode}){
  useEffect(()=>{const handler=()=>setAppearance(getAppearance());window.addEventListener('travaux:appearance',handler);return()=>window.removeEventListener('travaux:appearance',handler);},[]);
  useEffect(()=>{const mq=window.matchMedia('(max-width:640px)');const update=()=>{if(aside.current)aside.current.inert=mq.matches&&!mobileOpen;};update();mq.addEventListener('change',update);return()=>mq.removeEventListener('change',update);},[mobileOpen]);
  useEffect(()=>{if(mobileOpen)aside.current?.querySelector<HTMLButtonElement>('button')?.focus();const key=(event:KeyboardEvent)=>{if(!mobileOpen)return;if(event.key==='Escape'){setMobileOpen(false);requestAnimationFrame(()=>menu.current?.focus());}if(event.key==='Tab'){const controls=Array.from(aside.current?.querySelectorAll<HTMLElement>('a,button,select')||[]).filter(x=>x.offsetWidth);const first=controls[0],last=controls.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[mobileOpen]);
- async function changeProfile(id:string){if(profilePending||id===activeCommissionId)return;setProfilePending(true);setProfileError('');try{await setActiveCommissionId(id);window.location.hash='/';setMobileOpen(false);}catch(cause){setProfileError(cause instanceof Error?cause.message:'Enregistrez vos modifications avant de changer de profil.');}finally{setProfilePending(false);}}
+ async function changeProfile(id:string){
+  if(profilePending||id===activeCommissionId)return;
+  setPendingProfileId(id);
+  setProfileError('');
+  try{
+   await setActiveCommissionId(id);
+   window.location.hash='/';
+   setMobileOpen(false);
+  }catch(cause){
+   setProfileError(cause instanceof Error?cause.message:'Enregistrez vos modifications avant de changer de profil.');
+  }finally{setPendingProfileId(null);}
+ }
  useEffect(()=>{
   (window as any).__mandat_set_profile=(id:string)=>changeProfile(id);
   return ()=>{delete (window as any).__mandat_set_profile;};
@@ -105,6 +119,7 @@ export function Shell({children}:{children:ReactNode}){
    profileName={profileName}
    personControl={personControl}
    profileError={profileError}
+   profileStatus={profileStatus}
    showPlanning={showPlanning}
   />;
  }
@@ -311,6 +326,7 @@ export function Shell({children}:{children:ReactNode}){
       </div>
    </header>
   {publicDemo&&profileError&&<p className="work-profile-notice" role="alert">{profileError}</p>}
+  {profileStatus&&<p className="work-profile-notice" role="status">{profileStatus}</p>}
   {workProfileNotice&&<p className="work-profile-notice" role="status">{workProfileNotice}</p>}
   {children}
   

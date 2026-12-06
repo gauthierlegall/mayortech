@@ -19,7 +19,7 @@
 .projects-search { flex: 1 1 190px; max-width: 315px; }
 .projects-search input { width: 100%; min-width: 0; }
 .projects-toolbar .view-switch { display: flex; }
-.projects-toolbar .view-switch button, .action-list-switch button { width: auto; min-height: 36px; }
+.projects-toolbar .view-switch button { width: auto; min-height: 36px; }
 .projects-results { justify-content: space-between; padding: 12px 0; }
 .projects-results p { margin: 0; color: var(--muted-foreground); font-size: 13px; }
 .projects-review-link, .projects-upcoming-heading a, .action-row-planning {
@@ -62,7 +62,16 @@
 .action-list-heading h2 { font-size: 17px; font-weight: 680; margin: 0; }
 .action-list-tools { justify-content: flex-start; margin: 12px 0; gap: 8px; }
 .action-list-tools .search-field { margin: 0; }
-.action-list-switch { display: flex; margin-inline-start: auto; border: 1px solid var(--border); border-radius: 6px; }
+.action-list-switch {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 2px;
+  margin-inline-start: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.action-list-switch button { min-height: 36px; }
 .action-filter-count { color: var(--muted-foreground); margin: 0; font-size: 12px; }
 .action-table-scroll { overflow-x: auto; margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; }
 .action-table-scroll:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }

@@ -44,7 +44,30 @@ export function WorkspaceProvider({children}:{children:ReactNode}){
  const[observedAccess,setObservedAccess]=useState(()=>({key:workspaceIdentity(data.session),projects:workspaceProjectSet(data.state.projects.map(project=>project.id))}));
  useEffect(()=>{const changed=(event:Event)=>{if(!(event instanceof CustomEvent)||typeof event.detail?.key!=='string')return;identityRef.current=event.detail.key;setObservedIdentity(event.detail.key);const stored=client.getQueryData<import('./data').WorkspaceData>(currentOptions.queryKey);if(stored&&workspaceIdentity(stored.session)!==event.detail.key){updateActiveCommissionId('all');client.setQueriesData({queryKey:['workspace','fastapi-v1']},{state:emptyWorkspace(),session:null,bootstrap:null});}};window.addEventListener(workspaceIdentityEvent,changed);return()=>window.removeEventListener(workspaceIdentityEvent,changed);},[client,currentOptions.queryKey]);
  useEffect(()=>{const changed=(event:Event)=>{if(event instanceof CustomEvent&&typeof event.detail?.key==='string'&&typeof event.detail?.projects==='string')setObservedAccess(event.detail);};window.addEventListener(workspaceAccessEvent,changed);return()=>window.removeEventListener(workspaceAccessEvent,changed);},[]);
- const switchCommission=useCallback(async(id:string)=>{await changeWorkProfile({commissionId:id,snapshot:()=>({...profileSnapshot.current,identity:identityRef.current}),preserve:preservePanels,commit:selected=>{const session=profileSnapshot.current.session;const demo=demoProfilePreferenceKey(session);const key=demo??workProfilePreferenceKey(session);setProfilePreference({key,id:selected});saveProfile(key,selected,Boolean(demo));setProfileNotice(null);updateActiveCommissionId(selected);}});},[]);
+ const switchCommission=useCallback(async(id:string)=>{
+  const isDemo=Boolean(demoProfilePreferenceKey(profileSnapshot.current.session));
+  await changeWorkProfile({
+   commissionId:id,
+   snapshot:()=>({...profileSnapshot.current,identity:identityRef.current}),
+   preserve:preservePanels,
+   prepare:isDemo?async selected=>{
+    try {
+     await client.fetchQuery(commissionWorkspaceOptions(selected));
+    } catch {
+     throw new Error('Ce profil n’a pas pu être chargé. Réessayez.');
+    }
+   }:undefined,
+   commit:selected=>{
+    const session=profileSnapshot.current.session;
+    const demo=demoProfilePreferenceKey(session);
+    const key=demo??workProfilePreferenceKey(session);
+    setProfilePreference({key,id:selected});
+    saveProfile(key,selected,Boolean(demo));
+    setProfileNotice(null);
+    updateActiveCommissionId(selected);
+   },
+  });
+ },[client]);
  const activeCommission=useMemo(()=>commissions.find(item=>item.id===activeCommissionId)||null,[commissions,activeCommissionId]);
  const preferenceKey=favoritePrefix+encodeURIComponent(String(data.session?.actor?.tenant_id||'anonymous'))+':'+encodeURIComponent(String(data.session?.actor?.actor_id||'anonymous'));
  const[favorites,setFavorites]=useState(()=>({key:preferenceKey,ids:readFavorites(preferenceKey,data.state.projects.filter(project=>project.favorite).map(project=>project.id))}));

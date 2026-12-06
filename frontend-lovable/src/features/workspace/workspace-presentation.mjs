@@ -1,10 +1,17 @@
 export const DEMO_COMMUNE = 'Keravel-sur-Rive';
 export const DEMO_MAIL_DOMAIN = 'keravel-sur-rive.invalid';
+const MANDAT_SCENARIO_DAY = '2026-11-23';
 
 const text = (value) => typeof value === 'string' ? value.trim() : '';
 
 export function usesMunicipalExamples(session) {
  return session?.auth_required === false && session?.demo === true;
+}
+
+export function municipalScenarioDay(session) {
+ if (usesMunicipalExamples(session) && session.public_demo === true && session.actor?.tenant_id === 'public-demo-mandat-ia') {
+  return MANDAT_SCENARIO_DAY;
+ }
 }
 
 export function workspaceOrganizationName(session, currentName, organization) {

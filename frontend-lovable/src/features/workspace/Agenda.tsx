@@ -12,6 +12,7 @@ import {useOrganizationModules} from './organization-modules-context';
 import {OutlookLink} from './OutlookLink';
 import {dayFromGanttDate,validDay} from './planning-model.mjs';
 import {demoAgendaDate} from './agenda-period.mjs';
+import {municipalScenarioDay} from './workspace-presentation.mjs';
 import './agenda.css';
 
 interface Appointment {id:string;title:string;start:string;end:string;all_day:boolean;timezone:string;calendar_id:string;calendar_name:string;project_id:string|null;source_kind:string;description:string;status:string;revision:number}
@@ -27,6 +28,7 @@ export function Agenda({ hideHeading = false }: { hideHeading?: boolean } = {}){
  const permittedProjects=useMemo(()=>new Set(state.projects.map(item=>item.id)),[state.projects]);
  const defaultAgenda=activeCommissionId==='all'||activeCommissionId==='elu-maire';
  const hasDemoAppointments=session?.public_demo===true&&session?.actor?.tenant_id==='public-demo-mandat-ia';
+ const scenarioDay=municipalScenarioDay(session);
  const showPlanning=hasModule('travaux_terrain')&&(defaultAgenda||activeCommissionId==='commission-3');
  const dossierLabel=activeCommissionId==='commission-3'?'chantier':'dossier';
  const projectById=useMemo(()=>new Map(state.projects.map(item=>[item.id,item.title])),[state.projects]);
@@ -44,11 +46,11 @@ export function Agenda({ hideHeading = false }: { hideHeading?: boolean } = {}){
    if(view.getDate().getTime()!==initialDate)return;
    const filter=requestedProject();
    const projectIds=filter?new Set([...permittedProjects].filter(id=>id===filter)):permittedProjects;
-   const target=demoAgendaDate(items??[],{today:dayFromGanttDate(new Date()),projectIds,includeUnassigned:defaultAgenda&&!filter});
+   const target=demoAgendaDate(items??[],{today:scenarioDay??dayFromGanttDate(new Date()),projectIds,includeUnassigned:defaultAgenda&&!filter});
    if(target)view.gotoDate(target);
   }).catch(()=>{/* The current period remains available if the example search fails. */});
   return()=>{active=false;};
- },[api,hasDemoAppointments,activeCommissionId,defaultAgenda,permittedProjects]);
+ },[api,hasDemoAppointments,activeCommissionId,defaultAgenda,permittedProjects,scenarioDay]);
  useEffect(()=>{let active=true;api.calendars().then((data:any)=>{if(active)setCollections(data.items||[]);}).catch((cause:unknown)=>{if(active)setError(cause instanceof Error?cause.message:'Les agendas ne peuvent pas être chargés.');});return()=>{active=false;};},[api,retry]);
  useEffect(()=>{if(!range)return;let active=true;setLoading(true);setError('');api.calendarEvents({...range,...(project?{project_id:project}:{})}).then((data:any)=>{if(active){setItems(data.items||[]);setWarnings(data.warnings||[]);}}).catch((cause:unknown)=>{if(active)setError(cause instanceof Error?cause.message:'Les rendez-vous ne peuvent pas être chargés.');}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[api,range?.start,range?.end,project,retry]);
  useEffect(()=>{
@@ -132,7 +134,7 @@ export function Agenda({ hideHeading = false }: { hideHeading?: boolean } = {}){
   </section>
  {error&&<p role="alert" className="form-error">{error} <Button variant="link" onClick={()=>setRetry(value=>value+1)}>Réessayer</Button></p>}{feedback&&<p role="status" className="settings-note">{feedback}</p>}{warnings.length>0&&<details className="agenda-warnings"><summary>Points à vérifier ({warnings.length})</summary>{warnings.map((warning,index)=><p key={index}>{warning}</p>)}</details>}
  {!loading&&!collections.length&&<div className="agenda-empty"><CalendarDays size={26}/><div><h2>Aucun agenda importé</h2><p>{session?.public_demo?'Le calendrier Outlook s’ouvre dans un nouvel onglet.':'Ouvrez Outlook pour vos rendez-vous usuels. Vous pouvez ajouter un calendrier .ics si vous disposez des droits requis.'}</p></div></div>}
- <div className="agenda-calendar" aria-label="Calendrier des rendez-vous" aria-busy={loading}><FullCalendar ref={calendarView} plugins={[dayGridPlugin,timeGridPlugin,listPlugin]} locale={frLocale} initialView={initialView()} initialDate={requestedDate()} headerToolbar={{left:'prev,next today',center:'title',right:'dayGridMonth,timeGridWeek,listMonth'}} buttonIcons={false} buttonText={{prev:'Précédent',next:'Suivant',today:"Aujourd’hui",month:'Mois',week:'Semaine',list:'Liste'}} height="auto" fixedWeekCount={false} nowIndicator dayMaxEvents={3} editable={false} eventInteractive events={events} eventDidMount={({el,event})=>{
+ <div className="agenda-calendar" aria-label="Calendrier des rendez-vous" aria-busy={loading}><FullCalendar ref={calendarView} plugins={[dayGridPlugin,timeGridPlugin,listPlugin]} locale={frLocale} initialView={initialView()} initialDate={requestedDate()??scenarioDay} now={scenarioDay} headerToolbar={{left:'prev,next today',center:'title',right:'dayGridMonth,timeGridWeek,listMonth'}} buttonIcons={false} buttonText={{prev:'Précédent',next:'Suivant',today:scenarioDay?'Début du scénario':'Aujourd’hui',month:'Mois',week:'Semaine',list:'Liste'}} height="auto" fixedWeekCount={false} nowIndicator={!scenarioDay} dayMaxEvents={3} editable={false} eventInteractive events={events} eventDidMount={({el,event})=>{
     const appointment=event.extendedProps.appointment as Appointment;
     const dossier=projectById.get(appointment.project_id||'');
     const label=dossier?`${event.title} — ${dossier}`:event.title;

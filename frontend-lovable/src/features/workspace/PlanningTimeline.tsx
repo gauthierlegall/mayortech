@@ -41,6 +41,7 @@ interface Props {
  focusedActionId?:string;
  focusDate?:string;
  points?:TimelinePoint[];
+ scenarioDay?:string;
 }
 
 interface Drag {
@@ -175,12 +176,13 @@ function TimelineMarkers({markers,first,columns}:{markers:Marker[];first:string;
  });
 }
 
-export function PlanningTimeline({groups,month,onMonth,onAction,onScheduleChange,onSource,canWrite,canEditAction,controls,loading=false,unavailable=false,saving=false,showProjectHeaders=true,focusedActionId,focusDate,points=[]}:Props){
+export function PlanningTimeline({groups,month,onMonth,onAction,onScheduleChange,onSource,canWrite,canEditAction,controls,loading=false,unavailable=false,saving=false,showProjectHeaders=true,focusedActionId,focusDate,points=[],scenarioDay}:Props){
  const [scale,setScale]=useState<TimelineScale>('month');
  const [chosenDay,setChosenDay]=useState(focusDate||'');
  useEffect(()=>{if(focusDate)setChosenDay(focusDate);},[focusDate]);
  const scrollRef=useRef<HTMLDivElement>(null);
- const today=dayFromGanttDate(new Date());
+ const today=scenarioDay??dayFromGanttDate(new Date());
+ const currentDayLabel=scenarioDay?'Début du scénario':'Aujourd’hui';
  const relatedDays=groups.flatMap(group=>[
   ...group.actions.flatMap(action=>{const entry=timelineAction(action);return entry?[entry.start,entry.end]:[];}),
   ...planningMilestones(group.project,group.deadline).map(item=>item.date),
@@ -231,7 +233,7 @@ export function PlanningTimeline({groups,month,onMonth,onAction,onScheduleChange
     <Button variant="ghost" size="icon" aria-label={`${scaleLabel} précédent${scale==='week'?'e':''}`} onClick={()=>step(-1)}><ChevronLeft/></Button>
     <h3 aria-live="polite">{label}</h3>
     <Button variant="ghost" size="icon" aria-label={`${scaleLabel} suivant${scale==='week'?'e':''}`} onClick={()=>step(1)}><ChevronRight/></Button>
-    <Button variant="ghost" size="sm" onClick={()=>{setChosenDay(today);onMonth(today.slice(0,7));}}>Aujourd’hui</Button>
+    <Button variant="ghost" size="sm" onClick={()=>{setChosenDay(today);onMonth(today.slice(0,7));}}>{currentDayLabel}</Button>
    </div>
    <div className="planning-view-switch" role="group" aria-label="Échelle du Gantt">
     {scales.map(([value,title])=><Button key={value} size="sm" variant={scale===value?'secondary':'ghost'} aria-pressed={scale===value} onClick={()=>setScale(value)}>{title}</Button>)}
@@ -253,9 +255,9 @@ export function PlanningTimeline({groups,month,onMonth,onAction,onScheduleChange
       {range.days.map(day=>{
        const date=dateOf(day),firstOfMonth=date.getUTCDate()===1;
        const showLabel=scale!=='quarter'||firstOfMonth||date.getUTCDay()===1||day===today;
-       return <span key={day} className={`gantt-day${weekend(day)?' weekend':''}${day===today?' gantt-today':''}`} title={day===today?'Aujourd’hui · '+formatDay(day):formatDay(day)}>
+       return <span key={day} className={`gantt-day${weekend(day)?' weekend':''}${day===today?' gantt-today':''}`} title={day===today?currentDayLabel+' · '+formatDay(day):formatDay(day)}>
         {showLabel&&<>{day!==today&&<small>{firstOfMonth?shortMonth.format(date):weekday.format(date).slice(0,2)}</small>}{date.getUTCDate()}</>}
-        {day===today&&<span className="gantt-today-label">Aujourd’hui</span>}
+        {day===today&&<span className="gantt-today-label">{scenarioDay?'Scénario':currentDayLabel}</span>}
        </span>;
       })}
      </div>

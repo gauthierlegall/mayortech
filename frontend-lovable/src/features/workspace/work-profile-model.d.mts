@@ -9,4 +9,4 @@ export function demoProfilePreferenceKey(session:unknown):string|null;
 export function resolveDemoProfile(session:unknown,bootstrap:unknown,saved:unknown):string|null;
 export function resolveWorkProfile(session:unknown,bootstrap:unknown,saved:unknown,hasProjects?:boolean):WorkProfile;
 export function commissionRequestFilter(bootstrap:unknown,commissionId:string):{commission_id?:string};
-export function changeWorkProfile(options:{commissionId:string;snapshot:()=>WorkProfileSnapshot;preserve:()=>Promise<unknown>;commit:(id:string)=>void}):Promise<void>;
+export function changeWorkProfile(options:{commissionId:string;snapshot:()=>WorkProfileSnapshot;preserve:()=>Promise<unknown>;prepare?:(id:string)=>Promise<unknown>;commit:(id:string)=>void}):Promise<void>;

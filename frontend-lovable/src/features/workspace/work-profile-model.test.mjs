@@ -82,3 +82,15 @@ test('a late profile change cannot cross identities or newly revoked permissions
  await assert.rejects(changeWorkProfile({commissionId:'commission-3',snapshot:()=>current,preserve:async()=>{current={...current,bootstrap:{commissions:[commission('commission-1')]}};},commit:()=>{committed=true;}}),/plus accessible/);
  assert.equal(committed,false);
 });
+
+test('a demo profile is committed only after loading and checking the active account again',async()=>{
+ let current={...snapshot(),session:demo,bootstrap:demoBootstrap};
+ const calls=[];
+ const options={commissionId:'elu-maire',snapshot:()=>current,preserve:async()=>calls.push('save'),commit:id=>calls.push(id)};
+ await changeWorkProfile({...options,prepare:async id=>calls.push(`load:${id}`)});
+ assert.deepEqual(calls,['save','load:elu-maire','elu-maire']);
+ await assert.rejects(changeWorkProfile({...options,prepare:async()=>{
+  current={...current,identity:'other-account'};
+ }}),/compte actif/);
+ assert.deepEqual(calls,['save','load:elu-maire','elu-maire','save']);
+});

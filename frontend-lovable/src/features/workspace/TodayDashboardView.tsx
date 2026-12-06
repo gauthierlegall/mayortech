@@ -3,7 +3,7 @@ import {ArrowRight,CalendarDays,ChartGantt,ClipboardCheck,FileText,HardHat,ListC
 import {useWorkspace} from './context';
 import {formatDate,type Project} from './model';
 import {dayFromGanttDate,validDay,type CalendarEvent} from './planning-model.mjs';
-import {usesMunicipalExamples,workspaceDisplayName} from './workspace-presentation.mjs';
+import {municipalScenarioDay,usesMunicipalExamples,workspaceDisplayName} from './workspace-presentation.mjs';
 import {getCommissionConfig} from './commissionConfig';
 import {demoPeople} from './DemoPersonSelect';
 import {useOrganizationModules} from './organization-modules-context';
@@ -24,8 +24,9 @@ export function TodayDashboardView(){
  const allProjects=isWorks?'#/chantiers':'#/dossiers?view=projects';
  const projectLabel=isWorks?'chantiers':'dossiers';
  const ProjectIcon=isWorks?HardHat:FileText;
- const now=new Date();
- const today=dayFromGanttDate(now);
+ const scenarioDay=municipalScenarioDay(session);
+ const referenceDate=scenarioDay?new Date(scenarioDay+'T12:00:00'):new Date();
+ const today=dayFromGanttDate(referenceDate);
  const [appointments,setAppointments]=useState<CalendarEvent[]>([]);
  useEffect(()=>{
   if(!isWorks)return;
@@ -62,7 +63,7 @@ export function TodayDashboardView(){
   <header className="today-heading">
    <div>
     <h1>{isWorks?'Accueil Travaux':name?'Bonjour '+name:'Accueil'}</h1>
-    <p>{isWorks&&name&&<>{name}<span aria-hidden="true"> · </span></>}{role&&<>{role}<span aria-hidden="true"> · </span></>}<time dateTime={today}>{dateFormat.format(now)}</time></p>
+    <p>{isWorks&&name&&<>{name}<span aria-hidden="true"> · </span></>}{role&&<>{role}<span aria-hidden="true"> · </span></>}{scenarioDay&&'Scénario du '}<time dateTime={today}>{dateFormat.format(referenceDate)}</time></p>
    </div>
    <div className="today-primary-links">
     <a className="today-main-link" href={allProjects}><ProjectIcon size={18} aria-hidden="true"/>Voir les {projectLabel}</a>

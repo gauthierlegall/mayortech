@@ -10,6 +10,7 @@ import {calendarEventsOf,dayFromGanttDate,ganttTasks,initialPlanningMonth,initia
 import type {ProjectRecord} from './ProjectPanels.types';
 import {PlanningTimeline,type TimelinePoint} from './PlanningTimeline';
 import {PlanningActionDialog} from './PlanningActionDialog';
+import {municipalScenarioDay} from './workspace-presentation.mjs';
 import './planning.css';
 
 type Patch=Record<string,string|number>;
@@ -98,7 +99,8 @@ export function Planning({project,onSource,onChanged}:{project:ProjectRecord;onS
  const params=new URLSearchParams(location.hash.split('?')[1]||'');
  const requestedDay=params.get('date');
  const actionFocus=params.get('action')||undefined;
- const month=chosenMonth??initialPlanningMonth(location.hash,new Date(),loading?[]:groups,session?.public_demo===true);
+ const scenarioDay=municipalScenarioDay(session);
+ const month=chosenMonth??initialPlanningMonth(location.hash,scenarioDay?new Date(scenarioDay+'T12:00:00'):new Date(),loading?[]:groups,session?.public_demo===true);
  const milestones=useMemo(()=>[...planningMilestones(project,deadline).map(item=>({...item,pending:false})),...project.pending.filter(item=>item.kind==='date'&&validDay(item.value)&&['delivery_date','deadline','acceptance_date'].includes(item.field)).map(item=>({id:item.id,label:item.label,date:String(item.value),sourceId:item.source_id,confirmed:false,pending:true}))].sort((a,b)=>a.date.localeCompare(b.date)),[project,deadline]);
  const points:TimelinePoint[]=[
   ...milestones.filter(item=>item.pending).map(item=>({id:item.id,date:item.date,label:`${item.label} proposée · ${formatDate(item.date,'',true)}`,kind:'proposal' as const,onOpen:onSource&&item.sourceId?()=>onSource(item.sourceId!):undefined})),
@@ -199,7 +201,7 @@ export function Planning({project,onSource,onChanged}:{project:ProjectRecord;onS
   {loading&&<p className="planning-status" role="status">Chargement du suivi enregistré…</p>}
   {error&&<div className="form-error" role="alert">{error}<Button variant="link" onClick={()=>void load()}>Actualiser les actions</Button></div>}
   <p className="sr-only" role="status">{announcement}</p>
-  {view==='timeline'&&(timelineHasDates||loading||Boolean(error))&&<PlanningTimeline groups={groups} month={month} onMonth={setMonth} onAction={open} onScheduleChange={saveDates} onSource={onSource} canWrite={canEdit} saving={busy} loading={loading} unavailable={Boolean(error)} showProjectHeaders={false} focusedActionId={actionFocus} focusDate={focusDate||(validDay(requestedDay)?requestedDay:undefined)} points={points}/>}
+  {view==='timeline'&&(timelineHasDates||loading||Boolean(error))&&<PlanningTimeline groups={groups} month={month} onMonth={setMonth} onAction={open} onScheduleChange={saveDates} onSource={onSource} canWrite={canEdit} saving={busy} loading={loading} unavailable={Boolean(error)} showProjectHeaders={false} focusedActionId={actionFocus} focusDate={focusDate||(validDay(requestedDay)?requestedDay:undefined)} points={points} scenarioDay={scenarioDay}/>}
   {view==='gantt'&&!loading&&!planned.length&&timelineHasDates&&<div className="planning-empty"><div><h3>Des échéances sont disponibles</h3><p>La vue détaillée montre les actions qui ont un début et une fin. Les échéances seules restent visibles dans le Gantt.</p><Button variant="outline" onClick={()=>setView('timeline')}>Voir les échéances</Button></div></div>}
   {view==='gantt'&&planned.length>0&&<><div className="planning-gantt" data-saving={busy} ref={host} aria-label={canWrite?'Frise éditable des actions':'Frise détaillée des actions'}/>{chartError&&<p className="form-error" role="alert">{chartError}</p>}<p className="planning-caption">{canWrite?'Glissez une barre pour déplacer ses dates ou sélectionnez-la pour ouvrir le formulaire.':'Sélectionnez une barre pour consulter les dates et l’avancement.'}</p></>}
   {view==='list'&&planned.length>0&&<div className="planning-action-list" aria-label="Actions planifiées">{planned.map(action=><article key={action.id} data-planning-row={action.id}><div><Button variant="link" onClick={()=>open(action)}>{action.title}</Button><p>{action.owner||'À attribuer'} · {action.status||'Statut non renseigné'}</p></div><span>{formatDate(action.start||'')} → {formatDate(action.due)}</span><span>{typeof action.progress==='number'?`${action.progress} %`:'Avancement non renseigné'}</span><Button variant="outline" size="sm" onClick={()=>open(action)}>{canEdit?'Modifier':'Consulter'}</Button></article>)}</div>}

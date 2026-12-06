@@ -14,11 +14,12 @@ interface ElectedWorkspaceLayoutProps{
  profileName:string;
  personControl?:ReactNode;
  profileError:string;
+ profileStatus:string;
  showPlanning:boolean;
 }
 
 export function ElectedWorkspaceLayout({
- activeCommissionId,onChangeProfile,commissions,projects,organizationName,profileName,personControl,profileError,showPlanning,
+ activeCommissionId,onChangeProfile,commissions,projects,organizationName,profileName,personControl,profileError,profileStatus,showPlanning,
 }:ElectedWorkspaceLayoutProps){
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const destinations=[
@@ -50,6 +51,7 @@ export function ElectedWorkspaceLayout({
     <OutlookLink variant="outline"/>
    </div>
    {(profileError||error)&&<p role="alert">{profileError||error}</p>}
+   {profileStatus&&<p className="work-profile-notice" role="status">{profileStatus}</p>}
    <nav aria-label="Vues de l’espace élu" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
     {destinations.map(({href,title,description,icon:Icon})=><a key={href} href={href} className="rounded border border-[#DDD7CB] bg-[#FCFBF8] p-4 hover:bg-white">
      <div className="flex items-center justify-between"><Icon size={20} aria-hidden="true"/><ArrowRight size={16} aria-hidden="true"/></div>

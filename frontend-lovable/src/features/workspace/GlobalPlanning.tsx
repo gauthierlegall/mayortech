@@ -12,6 +12,7 @@ import {PlanningTimeline} from './PlanningTimeline';
 import {PlanningActionDialog} from './PlanningActionDialog';
 import {SourcePreview} from './SourcePreview';
 import {canTrialPlanProject,hasPlanningTrialChanges,isPlanningTrial,planningTrialEvent,readPlanningActions,resetPlanningTrial,savePlanningAction} from './planning-persistence';
+import {municipalScenarioDay} from './workspace-presentation.mjs';
 import './planning.css';
 import './global-planning.css';
 
@@ -65,7 +66,8 @@ export function GlobalPlanning(){
  },[ids,load,trial]);
  const actions=items.filter(action=>ids.includes(action.projectId)&&(!filter||action.projectId===filter)),planned=actions.filter(action=>scheduleOf(action)),unplanned=actions.filter(action=>!scheduleOf(action));
  const groups=state.projects.filter(project=>!filter||project.id===filter).map(base=>({project:projects.find(project=>project.id===base.id)||{id:base.id,name:base.title,reference:base.ref,facts:[],pending:[]},actions:actions.filter(action=>action.projectId===base.id),deadline:base.deadline}));
- const month=chosenMonth??initialPlanningMonth(route,new Date(),loading?[]:groups,session?.public_demo===true);
+ const scenarioDay=municipalScenarioDay(session);
+ const month=chosenMonth??initialPlanningMonth(route,scenarioDay?new Date(scenarioDay+'T12:00:00'):new Date(),loading?[]:groups,session?.public_demo===true);
  const dossierMilestones=groups.flatMap(group=>planningMilestones(group.project,group.deadline).map(item=>({project:group.project,item})));
  const proposals=groups.flatMap(({project})=>project.pending.filter(item=>item.kind==='date'&&validDay(item.value)&&['delivery_date','deadline','acceptance_date'].includes(item.field)).map(item=>({project,item})));
  const projectFilter=<label className="planning-project-filter"><span className="sr-only">Chantier</span><select aria-label="Chantier du planning" value={filter} onChange={event=>setFilter(event.target.value)}><option value="">Tous les chantiers</option>{state.projects.map(project=><option key={project.id} value={project.id}>{project.title}</option>)}</select></label>;
@@ -123,7 +125,7 @@ export function GlobalPlanning(){
   {busy&&<p className="planning-status" role="status">Enregistrement des dates…</p>}
   {saveStatus&&<p className={saveStatus.error?'form-error':'planning-status'} role={saveStatus.error?'alert':'status'}>{saveStatus.message}</p>}
   {loading&&<p className="planning-status" role="status">Chargement des plannings enregistrés…</p>}{error&&<div className="form-error" role="alert">{error} <Button variant="link" onClick={()=>void load()}>Réessayer</Button></div>}
-  {view==='timeline'&&<PlanningTimeline groups={groups} month={month} onMonth={setMonth} onAction={open} onSource={openSource} canWrite={editableActions.length>0} canEditAction={canEditAction} onScheduleChange={commit} saving={busy||loading} loading={loading} unavailable={Boolean(error)}/>}
+  {view==='timeline'&&<PlanningTimeline groups={groups} month={month} onMonth={setMonth} onAction={open} onSource={openSource} canWrite={editableActions.length>0} canEditAction={canEditAction} onScheduleChange={commit} saving={busy||loading} loading={loading} unavailable={Boolean(error)} scenarioDay={scenarioDay}/>}
   {view==='list'&&<div className="planning-action-list" aria-label="Actions planifiées">{planned.map(action=><article key={action.id} data-planning-row={action.id}><div><Button variant="link" onClick={()=>open(action)}>{action.title}</Button><p><a href={`#/chantiers/${encodeURIComponent(action.projectId)}?view=planning`}>{state.projects.find(project=>project.id===action.projectId)?.title}</a></p><p>{action.owner||'À attribuer'} · {action.status||'Statut non renseigné'}</p></div><span>{formatDate(action.start||'')} → {formatDate(action.due)}</span><span>{typeof action.progress==='number'?`${action.progress} %`:'Avancement non renseigné'}</span><Button variant="outline" size="sm" onClick={()=>open(action)}>{canEditAction(action)?'Modifier':'Consulter'}</Button></article>)}{!loading&&!error&&!planned.length&&<p className="planning-status">Aucune action avec début et fin pour cette sélection.</p>}</div>}
   {view==='list'&&dossierMilestones.length>0&&<section className="planning-dossier-dates"><h2>Dates des dossiers</h2><div className="planning-action-list">{dossierMilestones.map(({project,item})=><article key={`${project.id}:${item.id}`}><div><a href={`#/chantiers/${encodeURIComponent(project.id)}?view=planning`}>{project.name}</a><p>{item.label}</p></div><span>{formatDate(item.date)}</span>{item.sourceId&&<Button variant="link" onClick={()=>openSource(item.sourceId!)}>Source</Button>}</article>)}</div></section>}
   {proposals.length>0&&<details className="planning-pending" ref={proposedDates}><summary>{proposals.length} date{proposals.length>1?'s':''} à confirmer</summary><ul>{proposals.map(({project,item})=><li key={item.id}><span>{project.name} · {item.label} proposée : {formatDate(String(item.value))}</span><Button variant="link" size="sm" onClick={()=>openSource(item.source_id)}>Examiner l’annonce</Button></li>)}</ul></details>}

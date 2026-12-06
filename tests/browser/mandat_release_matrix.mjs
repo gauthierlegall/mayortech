@@ -113,7 +113,8 @@ async function runCase(browser, entry, mobile) {
     if (entry.demo && entry.profile && entry.profile !== 'all') {
       await page.goto(new URL('/demo.html#/', baseUrl).href, { waitUntil: 'domcontentloaded' });
       await page.getByRole('combobox', { name: 'Personne', exact: true }).selectOption(entry.profile);
-      await page.getByRole('combobox', { name: 'Personne', exact: true }).waitFor({ state: 'visible' });
+      await page.locator('.demo-person-select select:enabled')
+        .filter({ has: page.locator(`option[value="${entry.profile}"]:checked`) }).waitFor();
     }
     const response = await page.goto(new URL(entry.target, baseUrl).href, { waitUntil: 'domcontentloaded' });
     if (response && !response.ok()) throw new Error('HTTP ' + response.status());

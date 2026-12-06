@@ -40,7 +40,21 @@ function LocalSimulation({children}:{children:React.ReactNode}){
  const {bootstrap}=useWorkspace();
  return bootstrap?.access?.signature_simulation===true?<>{children}</>:<main className="content"><h1>Simulation locale</h1><p>Cet écran est réservé à l’environnement de recette.</p><a href="#/workflows">Consulter les circuits</a></main>;
 }
-function Root(){return <QueryClientProvider client={queryClient}><Suspense fallback={<main className="content"><p role="status">Ouverture de l’espace travaux…</p></main>}><WorkspaceProvider><OrganizationModulesProvider><ValidationDossiersProvider><AuthGate><FirstConnectionGuide/><Shell><div id="main-content" tabIndex={-1}><Outlet/></div></Shell></AuthGate><Toaster position="bottom-right" richColors/></ValidationDossiersProvider></OrganizationModulesProvider></WorkspaceProvider></Suspense></QueryClientProvider>;}
+function Root(){
+ return <QueryClientProvider client={queryClient}>
+  <Suspense fallback={<main className="content"><p role="status">Ouverture de votre espace…</p></main>}>
+   <WorkspaceProvider><OrganizationModulesProvider><ValidationDossiersProvider>
+    <AuthGate>
+     <FirstConnectionGuide/>
+     <Shell><div id="main-content" tabIndex={-1}>
+      <Suspense fallback={<main className="content"><p role="status">Ouverture de la page…</p></main>}><Outlet/></Suspense>
+     </div></Shell>
+    </AuthGate>
+    <Toaster position="bottom-right" richColors/>
+   </ValidationDossiersProvider></OrganizationModulesProvider></WorkspaceProvider>
+  </Suspense>
+ </QueryClientProvider>;
+}
 const root=createRootRoute({component:Root,errorComponent:({error})=><main className="content"><h1>La page n’a pas pu être ouverte</h1><p>{error instanceof Error?error.message:'Rechargez cette page.'}</p><a href="#/">Revenir aux chantiers</a></main>});
 const route=(path:string,component:()=>React.ReactNode)=>createRoute({getParentRoute:()=>root,path,beforeLoad:async()=>{await preservePanels();},component});
 const home=route('/',()=><TodayDashboardView/>);
