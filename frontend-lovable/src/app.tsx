@@ -3,6 +3,7 @@ import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {createRoot} from 'react-dom/client';
 import {createRouter,createRoute,createRootRoute,createHashHistory,RouterProvider,Outlet} from '@tanstack/react-router';
 import {Toaster} from 'sonner';
+import {Button} from '@/components/ui/button';
 import {WorkspaceProvider,useWorkspace} from './features/workspace/context';
 import {OrganizationModulesProvider} from './features/workspace/organization-modules-context';
 import {AuthGate} from './features/workspace/AuthGate';
@@ -55,7 +56,17 @@ function Root(){
   </Suspense>
  </QueryClientProvider>;
 }
-const root=createRootRoute({component:Root,errorComponent:({error})=><main className="content"><h1>La page n’a pas pu être ouverte</h1><p>{error instanceof Error?error.message:'Rechargez cette page.'}</p><a href="#/">Revenir aux chantiers</a></main>});
+const root=createRootRoute({
+ component:Root,
+ errorComponent:({error})=><main id="main-content" tabIndex={-1} className="content auth-gate">
+  <h1>La page n’a pas pu être ouverte</h1>
+  <p>{error instanceof Error?error.message:'Rechargez cette page.'}</p>
+  <div className="flex flex-wrap gap-3">
+   <Button onClick={()=>location.reload()}>Réessayer</Button>
+   <Button asChild variant="outline"><a href="#/">Retour à l’accueil</a></Button>
+  </div>
+ </main>,
+});
 const route=(path:string,component:()=>React.ReactNode)=>createRoute({getParentRoute:()=>root,path,beforeLoad:async()=>{await preservePanels();},component});
 const home=route('/',()=><TodayDashboardView/>);
 const today=route('/today',()=><TodayDashboardView/>);

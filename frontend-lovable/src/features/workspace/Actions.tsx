@@ -4,6 +4,7 @@ import {Button} from '@/components/ui/button';
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import {useWorkspace} from './context';
 import {statuses,formatDate} from './model';
+import {SourcePreview} from './SourcePreview';
 import {loadNativeActions,changeNativeAction,createNativeAction,flushNativeActions,type NativeAction} from './native-actions';
 import {preservePanels,registerPreserver} from './panel-lifecycle';
 import {isPlanningTrial,planningTrialEvent,readPlanningActions} from './planning-persistence';
@@ -19,6 +20,7 @@ export function Actions({projectId,canEditProject=true,showPlanning=false}:{proj
  const [items,setItems]=useState<NativeAction[]>(()=>readPlanningActions(ids,trial)),[loading,setLoading]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [view,setView]=useState(()=>new URLSearchParams(location.hash.split('?')[1]||'').get('view')==='kanban'?'kanban':'table'),[search,setSearch]=useState(''),[status,setStatus]=useState('Tous les statuts'),[owner,setOwner]=useState('Tous les responsables'),[priority,setPriority]=useState('Toutes les priorités'),[projectFilter,setProjectFilter]=useState('');
  const [selected,setSelected]=useState<NativeAction|null>(null),[create,setCreate]=useState(false),[edit,setEdit]=useState<Record<string,string>>({});
+ const [source,setSource]=useState<{id:string;focus:HTMLElement}|null>(null);
  const [requestedAction,setRequestedAction]=useState(readActionId);
  const [createProjectId,setCreateProjectId]=useState<string>(''),[createOwner,setCreateOwner]=useState<string>('');
  const createOwners=useActionParticipantNames(api,createProjectId,create&&canWrite);
@@ -59,13 +61,16 @@ export function Actions({projectId,canEditProject=true,showPlanning=false}:{proj
   if(target)open(target);
  },[requestedAction,selected?.id,items,ids]);
  const closeAction=()=>{
-  setSelected(null);setRequestedAction(null);
+  setSelected(null);setRequestedAction(null);setSource(null);
   const [path,query='']=location.hash.split('?');const params=new URLSearchParams(query);
   if(params.has('action')){params.delete('action');history.replaceState(null,'',`${path}${params.size?'?'+params:''}`);}
  };
  const actionLabel=`${visibleItems.length} ${visibleItems.length===1?'action':'actions'}`;
  const showCount=actions.length!==visibleItems.length;
  const selectedTitle=state.projects.find(project=>project.id===selected?.projectId)?.title;
+ const linkedSource=selected?.source;
+ const sourceButton=linkedSource&&<Button type="button" variant="link" className="source-link" disabled={busy} onClick={event=>setSource({id:linkedSource,focus:event.currentTarget})}><MessageSquare size={15}/>Message lié</Button>;
+ const activeSource=source&&selected&&ids.includes(selected.projectId)&&source.id===linkedSource?source:null;
  const dateText=(value?:string)=>formatDate(value,'—',true);
  const dateHref=(action:NativeAction)=>`#/chantiers/${encodeURIComponent(action.projectId)}?${new URLSearchParams({view:'gantt',date:action.start||action.due,action:action.id})}`;
  const control=(key:string,value:string)=>setEdit(previous=>({...previous,[key]:value}));
@@ -120,7 +125,7 @@ export function Actions({projectId,canEditProject=true,showPlanning=false}:{proj
     <label>Responsable de suivi<input list="edit-action-owners" value={edit.owner||''} maxLength={200} onChange={event=>control('owner',event.target.value)}/></label>
     <div className="form-pair"><label>Début<input type="date" value={edit.startDate||''} onChange={event=>control('startDate',event.target.value)}/></label><label>Échéance<input type="date" value={edit.dueDate||''} onChange={event=>control('dueDate',event.target.value)}/></label></div>
     <label>Priorité<select value={edit.priority} onChange={event=>control('priority',event.target.value)}>{priorities.map(value=><option key={value}>{value}</option>)}</select></label>
-    {selected.source&&<a className="source-link" href={'#/mail/'+encodeURIComponent(selected.source)}><MessageSquare size={15}/>Message lié</a>}
+    {sourceButton}
     {error&&<p className="form-error" role="alert">{error}</p>}
     <Button type="submit" disabled={busy}>{busy?'Enregistrement…':'Enregistrer les modifications'}</Button>
    </form>}
@@ -133,11 +138,12 @@ export function Actions({projectId,canEditProject=true,showPlanning=false}:{proj
      <div><dt>Échéance</dt><dd>{dateText(selected.due)}</dd></div>
      <div><dt>Priorité</dt><dd>{selected.priority||'Normale'}</dd></div>
     </dl>
-    {selected.source&&<a className="source-link" href={'#/mail/'+encodeURIComponent(selected.source)}><MessageSquare size={15}/>Message lié</a>}
+    {sourceButton}
     {showPlanning&&selected.due&&<a className="action-row-planning" href={dateHref(selected)}><ChartGantt size={14} aria-hidden="true"/>Voir sur le planning</a>}
    </>}
   </DialogContent>
  </Dialog>
+ <SourcePreview api={api} sourceId={activeSource?.id??null} returnFocus={activeSource?.focus??null} onClose={()=>setSource(null)}/>
  <Dialog open={create} onOpenChange={open=>{if(!busy)setCreate(open);}}><DialogContent><DialogTitle>Créer une action</DialogTitle><DialogDescription>Une même action dans toutes les vues.</DialogDescription><form className="form-stack" onSubmit={async event=>{event.preventDefault();if(!ids.includes(createProjectId)){setError('Choisissez un chantier autorisé.');return;}const data=new FormData(event.currentTarget);pending.current=true;setBusy(true);setError('');try{await createNativeAction(api,createProjectId,{title:String(data.get('title')),description:String(data.get('description')||''),owner:createOwner.trim(),dueDate:String(data.get('due')||''),priority:String(data.get('priority')||'Normale'),status:'À faire'});refreshRows();setCreate(false);void refresh();}catch(failure){setError(failure instanceof Error?failure.message:'L’action n’a pas pu être créée.');}finally{pending.current=false;setBusy(false);}}}><label>Titre<input name="title" required maxLength={500}/></label><label>Chantier<select name="project" required value={createProjectId} disabled={Boolean(projectId)} onChange={e=>{setCreateProjectId(e.target.value);setCreateOwner('');}}>{!projectId&&<option value="" disabled>Choisir un chantier…</option>}{state.projects.filter(project=>!projectId||project.id===projectId).map(project=><option key={project.id} value={project.id}>{project.title}</option>)}</select></label><label>Responsable de suivi<input name="owner" list="create-action-owners" value={createOwner} maxLength={200} placeholder="Participant, service ou contact externe" disabled={!createProjectId} onChange={e=>setCreateOwner(e.target.value)}/></label><label>Échéance<input type="date" name="due"/></label><label>Priorité<select name="priority"><option>Normale</option><option>Haute</option><option>Basse</option></select></label><label>Description<textarea name="description" maxLength={4000}/></label>{error&&<p className="form-error" role="alert">{error}</p>}<Button type="submit" disabled={busy}><Plus/>{busy?'Création…':'Créer l’action'}</Button></form></DialogContent></Dialog>
  <datalist id="create-action-owners">{createOwners.map(value=><option key={value} value={value}/>)}</datalist>
  <datalist id="edit-action-owners">{editOwners.map(value=><option key={value} value={value}/>)}</datalist>

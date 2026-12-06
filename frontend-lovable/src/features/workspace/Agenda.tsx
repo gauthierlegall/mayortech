@@ -23,6 +23,7 @@ const requestedDate=()=>{const date=new URLSearchParams(location.hash.split('?')
 const initialView=()=>matchMedia('(max-width:640px)').matches?'listMonth':'dayGridMonth';
 export function Agenda({ hideHeading = false }: { hideHeading?: boolean } = {}){
  const calendarView=useRef<FullCalendar>(null);const [requested,setRequested]=useState(requestedEvent);
+ const [appointmentError,setAppointmentError]=useState(''),[appointmentRetry,setAppointmentRetry]=useState(0);
  const {api,state,session,bootstrap,activeCommissionId}=useWorkspace();const [items,setItems]=useState<Appointment[]>([]),[collections,setCollections]=useState<Collection[]>([]),[range,setWindow]=useState<{start:string;end:string}|null>(null),[project,setProject]=useState(''),[calendar,setCalendar]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(true),[retry,setRetry]=useState(0),[selected,setSelected]=useState<Appointment|null>(null),[busy,setBusy]=useState(false),[importOpen,setImportOpen]=useState(false),[warnings,setWarnings]=useState<string[]>([]),[feedback,setFeedback]=useState('');
  const {hasModule}=useOrganizationModules();
  const permittedProjects=useMemo(()=>new Set(state.projects.map(item=>item.id)),[state.projects]);
@@ -64,7 +65,22 @@ export function Agenda({ hideHeading = false }: { hideHeading?: boolean } = {}){
   changed();window.addEventListener('hashchange',changed);
   return()=>window.removeEventListener('hashchange',changed);
  },[permittedProjects]);
- useEffect(()=>{if(!requested)return;let active=true;api.calendarEvent(requested).then((value:any)=>{if(!active)return;const event=value as Appointment;if(!inScope(event))return;setProject('');setCalendar('');calendarView.current?.getApi().gotoDate(event.start);setSelected(event);}).catch((cause:unknown)=>{if(active)setError(cause instanceof Error?cause.message:'Ce rendez-vous n’est plus disponible.');});return()=>{active=false;};},[api,requested,permittedProjects,defaultAgenda,session?.public_demo]);
+ useEffect(()=>{
+  setAppointmentError('');
+  if(!requested)return;
+  let active=true;
+  api.calendarEvent(requested).then((event:Appointment)=>{
+   if(!active)return;
+   if(!inScope(event)){setAppointmentError('Ce rendez-vous n’est pas disponible dans cet espace.');return;}
+   setProject('');
+   setCalendar('');
+   calendarView.current?.getApi().gotoDate(event.start);
+   setSelected(event);
+  }).catch((failure:unknown)=>{
+   if(active)setAppointmentError(failure instanceof Error?failure.message:'Ce rendez-vous n’est plus disponible.');
+  });
+  return()=>{active=false;};
+ },[api,requested,appointmentRetry,permittedProjects,defaultAgenda,session?.public_demo]);
  const events=useMemo(()=>items.filter(item=>inScope(item)&&(!calendar||item.calendar_id===calendar)).map(item=>({id:item.id,title:item.title,start:item.start,end:item.end,allDay:item.all_day,classNames:[item.project_id?'calendar-linked':'calendar-unassigned'],extendedProps:{appointment:item}})),[items,calendar,permittedProjects,defaultAgenda,session?.public_demo]);
  return <main className="content agenda-page">
   {!hideHeading && (
@@ -132,6 +148,7 @@ export function Agenda({ hideHeading = false }: { hideHeading?: boolean } = {}){
       Heure locale · {Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll('_',' ')}
     </span>
   </section>
+ {appointmentError&&<p role="alert" className="form-error">{appointmentError} <Button variant="link" onClick={()=>setAppointmentRetry(value=>value+1)}>Réessayer d’ouvrir le rendez-vous</Button></p>}
  {error&&<p role="alert" className="form-error">{error} <Button variant="link" onClick={()=>setRetry(value=>value+1)}>Réessayer</Button></p>}{feedback&&<p role="status" className="settings-note">{feedback}</p>}{warnings.length>0&&<details className="agenda-warnings"><summary>Points à vérifier ({warnings.length})</summary>{warnings.map((warning,index)=><p key={index}>{warning}</p>)}</details>}
  {!loading&&!collections.length&&<div className="agenda-empty"><CalendarDays size={26}/><div><h2>Aucun agenda importé</h2><p>{session?.public_demo?'Le calendrier Outlook s’ouvre dans un nouvel onglet.':'Ouvrez Outlook pour vos rendez-vous usuels. Vous pouvez ajouter un calendrier .ics si vous disposez des droits requis.'}</p></div></div>}
  <div className="agenda-calendar" aria-label="Calendrier des rendez-vous" aria-busy={loading}><FullCalendar ref={calendarView} plugins={[dayGridPlugin,timeGridPlugin,listPlugin]} locale={frLocale} initialView={initialView()} initialDate={requestedDate()??scenarioDay} now={scenarioDay} headerToolbar={{left:'prev,next today',center:'title',right:'dayGridMonth,timeGridWeek,listMonth'}} buttonIcons={false} buttonText={{prev:'Précédent',next:'Suivant',today:scenarioDay?'Début du scénario':'Aujourd’hui',month:'Mois',week:'Semaine',list:'Liste'}} height="auto" fixedWeekCount={false} nowIndicator={!scenarioDay} dayMaxEvents={3} editable={false} eventInteractive events={events} eventDidMount={({el,event})=>{

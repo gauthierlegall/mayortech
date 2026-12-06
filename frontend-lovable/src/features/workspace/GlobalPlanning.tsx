@@ -16,6 +16,8 @@ import {municipalScenarioDay} from './workspace-presentation.mjs';
 import './planning.css';
 import './global-planning.css';
 
+const planningReadDeadline=10_000;
+
 export function GlobalPlanning(){
  const {state,api,bootstrap,refresh,session,activeCommissionId}=useWorkspace();
  const canWrite=session?.public_demo!==true&&bootstrap?.permissions?.workspace?.write===true;
@@ -36,25 +38,35 @@ export function GlobalPlanning(){
  };
  const [selected,setSelected]=useState<NativeAction|null>(null),[start,setStart]=useState(''),[end,setEnd]=useState(''),[progress,setProgress]=useState(''),[owner,setOwner]=useState(''),[status,setStatus]=useState(''),[formError,setFormError]=useState(''),[source,setSource]=useState<{id:string;focus:HTMLElement|null}|null>(null);
  const [dialogOpen,setDialogOpen]=useState(false);
- const alive=useRef(true),pending=useRef(false),loadEpoch=useRef(0);
+ const alive=useRef(true),pending=useRef(false),loadEpoch=useRef(0),readController=useRef<AbortController|null>(null);
  const proposedDates=useRef<HTMLDetailsElement>(null);
  const load=useCallback(async()=>{
+  readController.current?.abort();
+  const controller=new AbortController();readController.current=controller;
+  const signal=controller.signal;
+  const timeout=window.setTimeout(()=>controller.abort(),planningReadDeadline);
+  const planningApi={...api,project:(id:string)=>api.project(id,signal),pages:()=>api.pages(signal)};
   const token=++loadEpoch.current;setLoading(true);setError('');
-  const details=await loadPlanningProjects(ids,async id=>projectOf(await api.project(id)));
-  if(!alive.current||token!==loadEpoch.current)return;
-  setProjects(details.projects);
-  const failures:string[]=details.failed?['Certains dossiers n’ont pas pu être chargés. Les dates disponibles restent affichées.']:[];
-  const editable=new Set(details.projects.filter(project=>canWrite&&project.can_edit===true).map(project=>project.id));
-  const confirmed=details.projects.filter(project=>project.actions.length>0).map(project=>project.id);
-  const loads=await Promise.allSettled([
-   loadNativeActions(api,ids.filter(id=>editable.has(id)),true,confirmed),
-   loadNativeActions(api,ids.filter(id=>!editable.has(id)),false,confirmed),
-  ]);
-  if(loads.some(result=>result.status==='rejected'))failures.push('Certaines actions n’ont pas pu être chargées. Réessayez.');
-  if(!alive.current||token!==loadEpoch.current)return;
-  setItems(readPlanningActions(ids,trial));
-  setError(failures.join(' '));
-  setLoading(false);
+  try{
+   const details=await loadPlanningProjects(ids,async id=>projectOf(await planningApi.project(id)));
+   if(!alive.current||token!==loadEpoch.current)return;
+   setProjects(details.projects);
+   const failures:string[]=details.failed?['Certains dossiers n’ont pas pu être chargés. Les dates disponibles restent affichées.']:[];
+   const editable=new Set(details.projects.filter(project=>canWrite&&project.can_edit===true).map(project=>project.id));
+   const confirmed=details.projects.filter(project=>project.actions.length>0).map(project=>project.id);
+   const loads=await Promise.allSettled([
+    loadNativeActions(planningApi,ids.filter(id=>editable.has(id)),true,confirmed),
+    loadNativeActions(planningApi,ids.filter(id=>!editable.has(id)),false,confirmed),
+   ]);
+   if(loads.some(result=>result.status==='rejected'))failures.push('Certaines actions n’ont pas pu être chargées. Réessayez.');
+   if(!alive.current||token!==loadEpoch.current)return;
+   setItems(readPlanningActions(ids,trial));
+   setError(signal.aborted?'Le serveur met trop de temps à répondre. Les dates disponibles restent affichées.':failures.join(' '));
+   setLoading(false);
+  }finally{
+   window.clearTimeout(timeout);
+   if(readController.current===controller)readController.current=null;
+  }
  },[api,ids,canWrite,trial]);
  useEffect(()=>{
   alive.current=true;void load();
@@ -62,7 +74,7 @@ export function GlobalPlanning(){
   window.addEventListener('travaux:native-actions',changed);
   window.addEventListener(planningTrialEvent,changed);
   const unregister=registerPreserver(async()=>{if(pending.current)throw Error('Attendez l’enregistrement des dates avant de quitter le planning.');await flushNativeActions();},()=>pending.current);
-  return()=>{alive.current=false;loadEpoch.current++;window.removeEventListener('travaux:native-actions',changed);window.removeEventListener(planningTrialEvent,changed);unregister();};
+  return()=>{alive.current=false;loadEpoch.current++;readController.current?.abort();window.removeEventListener('travaux:native-actions',changed);window.removeEventListener(planningTrialEvent,changed);unregister();};
  },[ids,load,trial]);
  const actions=items.filter(action=>ids.includes(action.projectId)&&(!filter||action.projectId===filter)),planned=actions.filter(action=>scheduleOf(action)),unplanned=actions.filter(action=>!scheduleOf(action));
  const groups=state.projects.filter(project=>!filter||project.id===filter).map(base=>({project:projects.find(project=>project.id===base.id)||{id:base.id,name:base.title,reference:base.ref,facts:[],pending:[]},actions:actions.filter(action=>action.projectId===base.id),deadline:base.deadline}));
