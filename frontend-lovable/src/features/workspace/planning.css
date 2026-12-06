@@ -93,9 +93,10 @@
 .planning-section .gantt-line{grid-template-columns:var(--gantt-label-width) minmax(0,1fr);min-height:56px}
 .planning-section .gantt-heading{position:sticky;top:0;z-index:4;min-height:60px}
 .planning-section .gantt-action-label{padding-block:5px}
-.planning-section .gantt-action-name{min-height:24px;padding-block:2px;font-size:12px}
+.planning-section .gantt-action-name{min-height:24px;padding-block:2px;font-size:12px;overflow-wrap:anywhere}
 .planning-section .gantt-action-label small{font-size:11px}
-.planning-section .gantt-line[data-timeline-focused] .gantt-action-label{background:#e9eff8}
+.planning-section .gantt-line[data-timeline-focused] .gantt-action-label,
+.planning-section .gantt-line:has(.gantt-bar:is(:hover,:focus-visible)) .gantt-action-label{background:#e9eff8}
 .planning-section .gantt-day.weekend,.planning-section .gantt-cell.weekend{background:#edeef1}
 .planning-section .gantt-today{position:relative;background:#e6edf9;box-shadow:inset 2px 0 #255499}
 .planning-section .gantt-today-label{position:absolute;z-index:1;top:2px;left:3px;border-radius:3px;background:#172947;color:white;font-size:9px;line-height:1.2;padding:2px 4px;white-space:nowrap;pointer-events:none}
@@ -107,6 +108,10 @@
 .planning-section .gantt-bar[data-gantt-preview]::before{background:#315c94}
 .planning-section .gantt-bar[data-gantt-outside]{opacity:.6}
 .planning-section .gantt-bar-text{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;pointer-events:none}
+.planning-section .gantt-bar[data-gantt-editable]:has(.gantt-bar-caption):has([data-gantt-edge=start]){padding-inline-start:18px}
+.planning-section .gantt-bar[data-gantt-editable]:has(.gantt-bar-caption):has([data-gantt-edge=end]){padding-inline-end:18px}
+.planning-section .gantt-bar .gantt-bar-caption{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.1;text-align:left}
+.planning-section .gantt-board[data-scale=quarter] .gantt-bar-caption{-webkit-line-clamp:1}
 .planning-section .gantt-bar .gantt-continuation{flex-shrink:0;font-size:16px;line-height:1;font-weight:800}
 .planning-section .gantt-bar .gantt-handle{position:absolute;z-index:1;inset-block:0;width:min(14px,30%);cursor:ew-resize;overflow:visible;touch-action:pan-y}
 .planning-section .gantt-handle[data-gantt-edge=start]{left:0}

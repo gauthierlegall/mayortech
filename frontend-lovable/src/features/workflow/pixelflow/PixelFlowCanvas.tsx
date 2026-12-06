@@ -920,11 +920,11 @@ function InnerPixelFlowCanvas({
             );
           })}
         </div>}
-        {isDemoMode && <span className="hidden text-sm font-medium md:inline">Simulation du permis de construire</span>}
+        {isDemoMode && <h1 className="text-xs font-medium md:text-sm">Simulation du permis de construire</h1>}
 
         {/* Mobile View: 1-line Compact <select> + Small Demo Button */}
-        <div className="flex md:hidden items-center justify-between gap-2 w-full">
-          {isDemoMode ? <span className="text-xs font-medium">Simulation du permis de construire</span> : <div className="flex-1 min-w-0">
+        <div className={`flex items-center justify-between gap-2 md:hidden ${isDemoMode ? 'shrink-0' : 'w-full'}`}>
+          {!isDemoMode && <div className="flex-1 min-w-0">
             <select
               aria-label="Dossier"
               value={activeDossier?.id ?? ''}
@@ -981,7 +981,10 @@ function InnerPixelFlowCanvas({
 
       {!isDemoMode && (activeDossier
         ? <DossierFlow key={activeDossier.id} dossier={activeDossier} onOpenDossier={openDossier} />
-        : <p className="p-6 text-sm text-[#706B62]">Aucun circuit disponible.</p>)}
+        : <div className="p-6">
+            <h1 className="text-lg font-semibold">Suivi des circuits</h1>
+            <p className="text-sm text-[#706B62]">Aucun circuit disponible.</p>
+          </div>)}
 
       {isDemoMode && <>
         <div className="px-4 py-2 bg-[#ECE7DC] border-b border-[#DDD7CB] flex flex-wrap items-center justify-between gap-3 text-xs z-20">
@@ -1113,13 +1116,14 @@ function InnerPixelFlowCanvas({
               if (!details) return null;
 
               return (
-                <div
+                <button
                   key={idx}
+                  type="button"
                   onClick={() => setSelectedDrawerNode(details)}
-                  className="relative z-10 flex items-start gap-3 pl-1 cursor-pointer"
+                  className="relative z-10 flex w-full items-start gap-3 pl-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16379E]"
                 >
                   {/* Step Dot on continuous line */}
-                  <div className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-2 border ${
+                  <span className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-2 border ${
                     isCurrent
                       ? 'bg-[#16379E] border-[#16379E] ring-2 ring-[#16379E]/20 text-white'
                       : isCompleted
@@ -1131,20 +1135,20 @@ function InnerPixelFlowCanvas({
                     ) : (
                       <span className="text-[10px] font-mono">{idx + 1}</span>
                     )}
-                  </div>
+                  </span>
 
                   {/* Card Content */}
-                  <div className={`flex-1 bg-[#FCFBF8] rounded-[3px] border p-3 transition-all ${
+                  <span className={`flex-1 bg-[#FCFBF8] rounded-[3px] border p-3 transition-all ${
                     isCurrent
                       ? 'border-[#16379E] ring-1 ring-[#16379E]/20'
                       : isCompleted
                       ? 'border-[#1E5A3B]/30 bg-[#F4F9F5]'
                       : 'border-[#DDD7CB]'
                   }`}>
-                    <div className="flex items-center justify-between gap-1 mb-1">
-                      <h4 className="text-xs font-medium text-[#171614] leading-snug">
+                    <span className="flex items-center justify-between gap-1 mb-1">
+                      <span className="text-xs font-medium text-[#171614] leading-snug">
                         {details.title}
-                      </h4>
+                      </span>
                       {isCompleted ? (
                         <span className="bg-[#F4F9F5] text-[#1E5A3B] border border-[#1E5A3B]/30 text-[9px] font-medium px-1.5 py-0.5 rounded-[2px] flex items-center gap-0.5 shrink-0">
                           <CheckCircle2 className="w-2.5 h-2.5 text-[#1E5A3B]" />
@@ -1159,12 +1163,12 @@ function InnerPixelFlowCanvas({
                           {details.sla}
                         </span>
                       )}
-                    </div>
-                    <p className="text-[10.5px] text-[#706B62] font-medium">
+                    </span>
+                    <span className="block text-[10.5px] text-[#706B62] font-medium">
                       {details.actor}
-                    </p>
-                  </div>
-                </div>
+                    </span>
+                  </span>
+                </button>
               );
             })}
           </div>

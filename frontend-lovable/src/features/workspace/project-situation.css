@@ -16,6 +16,11 @@
   margin-top: 3px;
 }
 
+.project-culture-link {
+  margin: 12px 0;
+  min-height: 36px;
+}
+
 .project-situation-facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
@@ -61,6 +66,7 @@
 @media (max-width: 640px) {
   .project-tab-strip { gap: 4px; }
   .detail-page .project-tab-strip .detail-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .project-tab-strip #project-tab-culture { white-space: normal; text-wrap: balance; line-height: 1.2; }
   .project-tab-strip > .assistant-button { width: 44px; height: 44px; padding: 0; font-size: 0; }
   .project-tab-strip > .assistant-button svg { width: 16px; height: 16px; }
 }

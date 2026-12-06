@@ -1,0 +1,7 @@
+# The demo catalog verifies the SHA-256 of its manifest and original emails.
+fixtures/storylines/lovable-v1/storyline.json text eol=lf
+fixtures/storylines/lovable-v1/mail/*.eml text eol=crlf
+fixtures/storylines/lovable-v1/documents/*.pdf -text
+
+# Preserve the theme properties used in the reproducible Keycloak package.
+deploy/keycloak/theme/mayortech/login/theme.properties text eol=lf

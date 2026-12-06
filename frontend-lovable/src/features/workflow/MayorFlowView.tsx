@@ -89,7 +89,8 @@ function WorkflowExamples({canSimulate,canDraft}:{canSimulate:boolean;canDraft:b
     toast.info('Circuit ajouté à la recette locale.');
   }
 
-  return <div className="workflow-surface">
+  const Surface = activeTab === 'concepteur' ? 'div' : 'main';
+  return <Surface className="workflow-surface">
     {activeTab==='validation'&&<MayorValidationInbox
       dossiers={visibleDossiers} initialDossierId={dossierId}
       onUpdateDossier={updated=>updateDossier(updated.id,updated)}
@@ -102,5 +103,5 @@ function WorkflowExamples({canSimulate,canDraft}:{canSimulate:boolean;canDraft:b
       ?<main className="workflow-designer-page"><MayorWorkflowDesigner canEdit onLaunchSimulation={()=>openSection('suivi')}/></main>
       :<PublicDesigner canDraft={canDraft} open={params.get('draft')==='1'} caseId={dossierId}/>)}
     {canSimulate&&launchOpen&&<MayorValidationLaunchModal isOpen onClose={()=>setLaunchOpen(false)} onLaunch={launch}/>}
-  </div>;
+  </Surface>;
 }

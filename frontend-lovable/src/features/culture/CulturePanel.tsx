@@ -1,4 +1,4 @@
-import {useEffect, useState, useCallback, useId} from 'react';
+import {useEffect, useState, useCallback, useId, useRef, type FormEvent} from 'react';
 import {
   CalendarDays,
   Building2,
@@ -93,6 +93,51 @@ function formatCents(cents: number): string {
   }) + ' €';
 }
 
+function enteredCents(value: FormDataEntryValue | null): number {
+  if (typeof value !== 'string' || value === '') return NaN;
+  return Math.round(Number(value) * 100);
+}
+
+function enteredVariant(form: FormData, index: number) {
+  const label = String(form.get(`label-${index}`) ?? '').trim();
+  const taxBasis = form.get(`tax_basis-${index}`);
+  const amountCents = enteredCents(form.get(`amount-${index}`));
+  const subsidiesCents = enteredCents(form.get(`subsidies-${index}`));
+  if (!label || (taxBasis !== 'ttc' && taxBasis !== 'ht') ||
+      !Number.isSafeInteger(amountCents) || amountCents < 0 ||
+      !Number.isSafeInteger(subsidiesCents) || subsidiesCents < 0) return null;
+  return {id: `var-${index}`, label, tax_basis: taxBasis, amount_cents: amountCents, subsidies_cents: subsidiesCents};
+}
+
+function BudgetVariantFields({fieldId, index, legend}: {fieldId: string; index: number; legend: string}) {
+  const prefix = `${fieldId}-budget-${index}`;
+  return <fieldset id={prefix} className="grid gap-3 border-t border-border pt-3">
+    <legend className="pr-2 text-sm font-medium">{legend}</legend>
+    <div className="reservation-field">
+      <label htmlFor={`${prefix}-label`}>Nom de la variante</label>
+      <input id={`${prefix}-label`} name={`label-${index}`} type="text" required maxLength={100} />
+    </div>
+    <div className="reservation-field">
+      <label htmlFor={`${prefix}-tax`}>Base fiscale</label>
+      <select id={`${prefix}-tax`} name={`tax_basis-${index}`} required defaultValue="">
+        <option value="" disabled>Choisir HT ou TTC</option>
+        <option value="ht">HT</option>
+        <option value="ttc">TTC</option>
+      </select>
+    </div>
+    <div className="reservation-form-grid">
+      <div className="reservation-field">
+        <label htmlFor={`${prefix}-amount`}>Dépenses prévues (€)</label>
+        <input id={`${prefix}-amount`} name={`amount-${index}`} type="number" inputMode="decimal" required min={0} step="0.01" />
+      </div>
+      <div className="reservation-field">
+        <label htmlFor={`${prefix}-subsidies`}>Subventions prévues (€)</label>
+        <input id={`${prefix}-subsidies`} name={`subsidies-${index}`} type="number" inputMode="decimal" required min={0} step="0.01" />
+      </div>
+    </div>
+  </fieldset>;
+}
+
 function parseDateTimeFr(iso: string): string {
   if (!iso) return '';
   try {
@@ -137,17 +182,20 @@ function toParisIso(dateStr: string, timeStr: string): string {
   }
 }
 
-export function CulturePanel({projectId}: {projectId: string}) {
-  const {api, bootstrap, session} = useWorkspace();
-  const canWrite = session?.public_demo !== true && bootstrap?.permissions?.workspace?.write === true;
+export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite: boolean}) {
+  const {api} = useWorkspace();
   const fieldId = useId();
 
   const [rooms, setRooms] = useState<Room[]>([]);
   const [reservations, setReservations] = useState<Reservation[]>([]);
+  const [roomsUnavailable, setRoomsUnavailable] = useState(false);
+  const [reservationsUnavailable, setReservationsUnavailable] = useState(false);
   const [eventDetails, setEventDetails] = useState<EventDetails | null>(null);
   const [budgetSheet, setBudgetSheet] = useState<BudgetSheet | null>(null);
+  const [budgetUnavailable, setBudgetUnavailable] = useState(false);
   const [transmission, setTransmission] = useState<FinanceTransmission | null>(null);
   const [loading, setLoading] = useState(true);
+  const canReserve = canWrite && !loading && !roomsUnavailable && !reservationsUnavailable;
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -158,8 +206,14 @@ export function CulturePanel({projectId}: {projectId: string}) {
   const [resEnd, setResEnd] = useState('18:00');
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
 
-  // Budget variant selected tab
   const [activeVariantIndex, setActiveVariantIndex] = useState(0);
+  const [creatingBudget, setCreatingBudget] = useState(false);
+  const [includeSecondVariant, setIncludeSecondVariant] = useState(false);
+  const [budgetSaving, setBudgetSaving] = useState(false);
+  const [budgetError, setBudgetError] = useState('');
+  const budgetInFlight = useRef(false);
+  const createBudgetButton = useRef<HTMLButtonElement>(null);
+  const budgetHeading = useRef<HTMLHeadingElement>(null);
 
   // Transmission dialog
   const [transmitting, setTransmitting] = useState(false);
@@ -177,18 +231,17 @@ export function CulturePanel({projectId}: {projectId: string}) {
         api.projectTransmission(projectId)
       ]);
 
-      if (roomsRes.status === 'fulfilled' && roomsRes.value?.items) {
-        setRooms(roomsRes.value.items);
-      }
-      if (resRes.status === 'fulfilled' && resRes.value?.items) {
-        setReservations(resRes.value.items);
-      }
+      const loadedRooms = roomsRes.status === 'fulfilled' && Array.isArray(roomsRes.value?.items) ? roomsRes.value.items : null;
+      const loadedReservations = resRes.status === 'fulfilled' && Array.isArray(resRes.value?.items) ? resRes.value.items : null;
+      setRooms(loadedRooms ?? []);
+      setRoomsUnavailable(loadedRooms === null);
+      setReservations(loadedReservations ?? []);
+      setReservationsUnavailable(loadedReservations === null);
       if (eventRes.status === 'fulfilled' && eventRes.value) {
         setEventDetails(eventRes.value);
       }
-      if (budgetRes.status === 'fulfilled' && budgetRes.value?.sheet) {
-        setBudgetSheet(budgetRes.value.sheet);
-      }
+      setBudgetUnavailable(budgetRes.status === 'rejected');
+      setBudgetSheet(budgetRes.status === 'fulfilled' ? budgetRes.value?.sheet ?? null : null);
       if (transRes.status === 'fulfilled' && transRes.value?.transmission) {
         setTransmission(transRes.value.transmission);
       }
@@ -241,7 +294,7 @@ export function CulturePanel({projectId}: {projectId: string}) {
 
   const handleCreateReservation = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canWrite) return;
+    if (!canReserve) return;
     setError('');
     setSuccess('');
     try {
@@ -276,37 +329,40 @@ export function CulturePanel({projectId}: {projectId: string}) {
     }
   };
 
-  const handleSaveDefaultBudget = async () => {
-    if (!canWrite) return;
+  const handleCreateBudget = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canWrite || budgetSheet || budgetUnavailable || budgetInFlight.current) return;
+
+    const form = new FormData(event.currentTarget);
+    const title = String(form.get('title') ?? '').trim();
+    const exercise = Number(form.get('exercise'));
+    const first = enteredVariant(form, 1);
+    const second = includeSecondVariant ? enteredVariant(form, 2) : null;
+    if (!title || !Number.isInteger(exercise) || exercise < 2020 || exercise > 2050 ||
+        !first || (includeSecondVariant && !second)) {
+      setBudgetError('Vérifiez le titre, l’exercice, la variante et les montants.');
+      return;
+    }
+
+    budgetInFlight.current = true;
+    setBudgetSaving(true);
+    setBudgetError('');
     try {
-      setError('');
-      await api.saveBudgetSheet(projectId, {
-        title: 'Budget Prévisionnel Manifestation 2027',
-        exercise: 2027,
-        variants: [
-          {
-            id: 'var-a',
-            label: 'Variante A (Standard)',
-            tax_basis: 'ttc',
-            amount_cents: 960000,
-            subsidies_cents: 250000,
-            hypothesis: 'Configuration standard Maison des Aulnes + cofinancement départemental'
-          },
-          {
-            id: 'var-b',
-            label: 'Variante B (Scène étendue)',
-            tax_basis: 'ttc',
-            amount_cents: 1170000,
-            subsidies_cents: 250000,
-            hypothesis: 'Configuration avec scène extérieure et renfort sonorisation'
-          }
-        ],
-        status: 'draft'
+      const {sheet} = await api.saveBudgetSheet(projectId, {
+        title,
+        exercise,
+        variants: second ? [first, second] : [first],
+        status: 'draft',
       });
-      setSuccess('Fiche budgétaire enregistrée avec 2 variantes.');
-      await loadData();
-    } catch (err: any) {
-      setError(err?.message || 'Erreur lors de l’enregistrement budgétaire.');
+      setBudgetSheet(sheet);
+      setActiveVariantIndex(0);
+      setCreatingBudget(false);
+      setSuccess('Brouillon budgétaire enregistré.');
+    } catch (failure) {
+      setBudgetError(failure instanceof Error ? failure.message : 'Le brouillon n’a pas pu être enregistré.');
+    } finally {
+      budgetInFlight.current = false;
+      setBudgetSaving(false);
     }
   };
 
@@ -446,14 +502,16 @@ export function CulturePanel({projectId}: {projectId: string}) {
             </h3>
           </div>
 
-          {conflictWarning && (
+          {roomsUnavailable && canWrite && <p role="alert">La liste des salles n’a pas pu être chargée. Utilisez « Actualiser » pour réessayer.</p>}
+
+          {canReserve && conflictWarning && (
             <div className="conflict-alert" role="alert">
               <AlertTriangle size={16} />
               <div>{conflictWarning}</div>
             </div>
           )}
 
-          {canWrite && <form onSubmit={handleCreateReservation} className="flex flex-col gap-3">
+          {canReserve && <form onSubmit={handleCreateReservation} className="flex flex-col gap-3">
             <div className="reservation-field">
               <label htmlFor="room-select">Salle demandée</label>
               <select
@@ -514,7 +572,7 @@ export function CulturePanel({projectId}: {projectId: string}) {
             </Button>
           </form>}
 
-          <div className="mt-2">
+          {reservationsUnavailable ? <p role="alert">Les créneaux réservés n’ont pas pu être chargés. Utilisez « Actualiser » pour réessayer.</p> : <div className="mt-2">
             <strong className="text-xs text-muted-foreground uppercase tracking-wider">
               Créneaux enregistrés pour ce dossier ({reservations.length})
             </strong>
@@ -543,7 +601,7 @@ export function CulturePanel({projectId}: {projectId: string}) {
                 <p className="text-xs text-muted-foreground">Aucun créneau enregistré dans le registre des salles. <a className="text-primary underline" href={`#/chantiers/${encodeURIComponent(projectId)}`}>Consulter la situation du dossier</a></p>
               )}
             </div>
-          </div>
+          </div>}
         </div>
 
         {/* BENTO CARD 2: Manifestation & Logistique */}
@@ -615,7 +673,7 @@ export function CulturePanel({projectId}: {projectId: string}) {
             <div className="flex items-center gap-3">
               <FileSpreadsheet size={20} className="text-primary" />
               <div>
-                <h3 className="m-0">Fiche Budgétaire Prévisionnelle</h3>
+                <h3 ref={budgetHeading} tabIndex={-1} className="m-0">Fiche Budgétaire Prévisionnelle</h3>
                 {budgetSheet && <span className="text-xs text-muted-foreground">Exercice {budgetSheet.exercise}</span>}
               </div>
             </div>
@@ -635,10 +693,10 @@ export function CulturePanel({projectId}: {projectId: string}) {
                 </a>
               </Button>}
 
-              {!budgetSheet && canWrite && (
-                <Button size="sm" onClick={handleSaveDefaultBudget}>
+              {!budgetSheet && !budgetUnavailable && canWrite && (
+                <Button ref={createBudgetButton} size="sm" onClick={() => {setBudgetError(''); setIncludeSecondVariant(false); setCreatingBudget(true);}}>
                   <Plus size={14} className="mr-1" />
-                  Initialiser le budget (v1)
+                  Créer un budget
                 </Button>
               )}
 
@@ -658,6 +716,8 @@ export function CulturePanel({projectId}: {projectId: string}) {
                 {budgetSheet.variants.map((v, idx) => (
                   <button
                     key={v.id}
+                    type="button"
+                    aria-pressed={activeVariantIndex === idx}
                     className={`variant-tab-btn ${activeVariantIndex === idx ? 'active' : ''}`}
                     onClick={() => setActiveVariantIndex(idx)}
                   >
@@ -668,82 +728,64 @@ export function CulturePanel({projectId}: {projectId: string}) {
 
               {activeVariant && (
                 <div className="mt-3">
-                  <p className="text-xs text-muted-foreground italic mb-2">
-                    Hypothèse de la variante : {activeVariant.hypothesis || 'Non renseignée'}
-                  </p>
-
-                  <table className="budget-table">
-                    <thead>
-                      <tr>
-                        <th>Poste budgétaire</th>
-                        <th className="numeric">Dépense ({activeVariant.tax_basis.toUpperCase()})</th>
-                        <th className="numeric">Subvention / Recette</th>
-                        <th className="numeric">Reste à charge Commune</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <td>Prestations techniques & sonorisation</td>
-                        <td className="numeric">{formatCents(activeVariant.amount_cents * 0.45)}</td>
-                        <td className="numeric">{formatCents(activeVariant.subsidies_cents * 0.4)}</td>
-                        <td className="numeric">
-                          {formatCents(activeVariant.amount_cents * 0.45 - activeVariant.subsidies_cents * 0.4)}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td>Frais de sécurité & gardiennage SSIAP</td>
-                        <td className="numeric">{formatCents(activeVariant.amount_cents * 0.25)}</td>
-                        <td className="numeric">{formatCents(0)}</td>
-                        <td className="numeric">{formatCents(activeVariant.amount_cents * 0.25)}</td>
-                      </tr>
-                      <tr>
-                        <td>Droits d'auteurs (SACEM) & assurances</td>
-                        <td className="numeric">{formatCents(activeVariant.amount_cents * 0.15)}</td>
-                        <td className="numeric">{formatCents(0)}</td>
-                        <td className="numeric">{formatCents(activeVariant.amount_cents * 0.15)}</td>
-                      </tr>
-                      <tr>
-                        <td>Communication & signalétique municipale</td>
-                        <td className="numeric">{formatCents(activeVariant.amount_cents * 0.15)}</td>
-                        <td className="numeric">{formatCents(activeVariant.subsidies_cents * 0.6)}</td>
-                        <td className="numeric">
-                          {formatCents(activeVariant.amount_cents * 0.15 - activeVariant.subsidies_cents * 0.6)}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-
-                  {/* Totals Bento */}
-                  <div className="budget-totals-bento">
+                  {activeVariant.hypothesis && <p className="text-xs text-muted-foreground">{activeVariant.hypothesis}</p>}
+                  <dl className="budget-totals-bento">
                     <div className="budget-metric">
-                      <span>Dépense Totale Prévue</span>
-                      <strong>{formatCents(activeVariant.amount_cents)}</strong>
+                      <dt>Dépenses prévues ({activeVariant.tax_basis.toUpperCase()})</dt>
+                      <dd>{formatCents(activeVariant.amount_cents)}</dd>
                     </div>
                     <div className="budget-metric">
-                      <span>Aides & Subventions Département</span>
-                      <strong>{formatCents(activeVariant.subsidies_cents)}</strong>
+                      <dt>Subventions prévues</dt>
+                      <dd>{formatCents(activeVariant.subsidies_cents)}</dd>
                     </div>
                     <div className="budget-metric highlight">
-                      <span>Reste à charge Commune</span>
-                      <strong>{formatCents(activeVariant.amount_cents - activeVariant.subsidies_cents)}</strong>
+                      <dt>Reste à charge communal</dt>
+                      <dd>{formatCents(Math.max(0, activeVariant.amount_cents - activeVariant.subsidies_cents))}</dd>
                     </div>
-                  </div>
+                  </dl>
                 </div>
               )}
             </div>
           ) : (
             <div className="p-4 text-center text-sm text-muted-foreground">
-              <p>Aucune fiche budgétaire active sur ce dossier.</p>
-              {canWrite && (
-                <Button variant="outline" size="sm" onClick={handleSaveDefaultBudget} className="mt-2">
-                  <Plus size={14} className="mr-1" />
-                  Créer les scénarios budgétaires (Variante A & Variante B)
-                </Button>
-              )}
+              {budgetUnavailable ? <p role="alert">Le budget n’a pas pu être chargé. Utilisez « Actualiser » pour réessayer.</p> : <p>Aucune fiche budgétaire active sur ce dossier.</p>}
             </div>
           )}
         </div>
       </div>
+
+      {canWrite && <Dialog open={creatingBudget} onOpenChange={open => {if (!budgetInFlight.current) setCreatingBudget(open);}}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto" onCloseAutoFocus={event => {
+          event.preventDefault();
+          (createBudgetButton.current || budgetHeading.current)?.focus();
+        }}>
+          <DialogTitle>Créer un budget</DialogTitle>
+          <DialogDescription>Renseignez les montants prévisionnels de votre événement.</DialogDescription>
+          <form onSubmit={handleCreateBudget}>
+            <fieldset disabled={budgetSaving} className="grid gap-3">
+              <div className="reservation-field">
+                <label htmlFor={`${fieldId}-budget-title`}>Titre</label>
+                <input id={`${fieldId}-budget-title`} name="title" type="text" required maxLength={200} />
+              </div>
+              <div className="reservation-field">
+                <label htmlFor={`${fieldId}-budget-exercise`}>Exercice</label>
+                <input id={`${fieldId}-budget-exercise`} name="exercise" type="number" required min={2020} max={2050} />
+              </div>
+              <BudgetVariantFields fieldId={fieldId} index={1} legend="Première variante" />
+              {includeSecondVariant && <BudgetVariantFields fieldId={fieldId} index={2} legend="Deuxième variante" />}
+              <Button type="button" variant="outline" aria-expanded={includeSecondVariant} aria-controls={includeSecondVariant ? `${fieldId}-budget-2` : undefined} className="justify-self-start" onClick={() => {
+                if (!includeSecondVariant) requestAnimationFrame(() => document.getElementById(`${fieldId}-budget-2-label`)?.focus());
+                setIncludeSecondVariant(!includeSecondVariant);
+              }}>{includeSecondVariant ? 'Retirer la deuxième variante' : 'Ajouter une deuxième variante'}</Button>
+              {budgetError && <p role="alert">{budgetError}</p>}
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button type="button" variant="outline" onClick={() => setCreatingBudget(false)}>Annuler</Button>
+                <Button type="submit">{budgetSaving ? 'Enregistrement…' : 'Enregistrer le brouillon'}</Button>
+              </div>
+            </fieldset>
+          </form>
+        </DialogContent>
+      </Dialog>}
 
       {/* Dialog Transmission Finances */}
       <Dialog open={transmitting} onOpenChange={setTransmitting}>

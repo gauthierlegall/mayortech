@@ -1,13 +1,17 @@
 import {lazy,Suspense,useEffect,useRef,useState,type CSSProperties} from 'react';
-import {MessageSquare,Minus,Settings2,X} from 'lucide-react';
+import {MessageSquare,Settings2,X} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {assistantOpenEvent,openAssistant,type OpenAssistantDetail} from './assistant-events';
 import {widgetViewport} from './assistant-widget-model.mjs';
+import {useWorkspace} from './context';
+import {MandatAssistantExample} from './MandatAssistantExample';
+import {usesMandatPublicDemo} from './workspace-presentation.mjs';
 import './assistant-widget.css';
 export {openAssistant};
 const ConversationBody=lazy(()=>import('./Conversation').then(module=>({default:module.ConversationBody})));
 
 export function AssistantWidget({projectId}:{projectId?:string}){
+ const {session}=useWorkspace();
  const [open,setOpen]=useState(false),[started,setStarted]=useState(false),[requestedProject,setRequestedProject]=useState<string|undefined>(projectId),[geometry,setGeometry]=useState(()=>widgetViewport({layoutHeight:window.innerHeight,visibleHeight:window.visualViewport?.height||window.innerHeight,offsetTop:window.visualViewport?.offsetTop||0,mobile:window.innerWidth<=640}));
  const panel=useRef<HTMLElement>(null),returnFocus=useRef<HTMLElement|null>(null);
  const currentProject=useRef(projectId);currentProject.current=projectId;
@@ -27,7 +31,12 @@ export function AssistantWidget({projectId}:{projectId?:string}){
  return <div className="assistant-widget" style={style} data-keyboard={geometry.keyboard?'true':'false'}>
   {started&&<section ref={panel} hidden={!open} inert={!open} role="dialog" aria-modal="false" id="assistant-popup" aria-labelledby="assistant-popup-title" tabIndex={-1} className="assistant-popup">
    <header className="assistant-popup-heading"><div><MessageSquare size={18}/><h2 id="assistant-popup-title">Assistant</h2></div><div><Button variant="ghost" size="icon" title="Notifications et Telegram" aria-label="Notifications et Telegram" asChild><a href="#/assistant?settings=notifications" onClick={()=>reduce(false)}><Settings2 size={18}/></a></Button><Button variant="ghost" size="icon" aria-label="Fermer le chat" title="Fermer le chat" onClick={()=>reduce()}><X size={18}/></Button></div></header>
-   <div className="assistant-popup-content"><Suspense fallback={<p role="status" className="assistant-popup-loading">Ouverture de votre conversation…</p>}><ConversationBody initialProjectId={requestedProject} suggestedProjectId={projectId||requestedProject} persistent floating onNavigate={()=>reduce(false)}/></Suspense></div>
+   <div className="assistant-popup-content">
+    {usesMandatPublicDemo(session)?<MandatAssistantExample projectId={requestedProject} onNavigate={()=>reduce(false)}/>:
+     <Suspense fallback={<p role="status" className="assistant-popup-loading">Ouverture de votre conversation…</p>}>
+      <ConversationBody initialProjectId={requestedProject} suggestedProjectId={projectId||requestedProject} persistent floating onNavigate={()=>reduce(false)}/>
+     </Suspense>}
+   </div>
   </section>}
  </div>;
 }

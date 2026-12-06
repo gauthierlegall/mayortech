@@ -142,7 +142,7 @@ function TimelineBar({action,first,last,columns,editable,saving,onAction,onSched
   {editable&&start>=first&&<span className="gantt-handle" data-gantt-edge="start" aria-hidden="true"/>}
   <span className="gantt-bar-text">
    {start<first&&<span className="gantt-continuation" aria-hidden="true">‹</span>}
-   <span>{placement.span>2?(preview?`${formatDate(start,'')} – ${formatDate(end,'')}`:action.title):''}</span>
+   {placement.span>2&&<span className="gantt-bar-caption">{preview?`${formatDate(start,'')} – ${formatDate(end,'')}`:action.title}</span>}
    {end>last&&<span className="gantt-continuation" aria-hidden="true">›</span>}
   </span>
   {editable&&end<=last&&<span className="gantt-handle" data-gantt-edge="end" aria-hidden="true"/>}

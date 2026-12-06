@@ -1193,6 +1193,7 @@ export function MayorValidationInbox({
           </div>
         ) : (
           <div className="flex-1 flex items-center justify-center text-[#706B62] text-xs">
+            <h1 className="sr-only">Dossiers à valider</h1>
             Sélectionnez un dossier dans la liste pour afficher l'acte
           </div>
         )}

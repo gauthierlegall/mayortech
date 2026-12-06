@@ -34,7 +34,7 @@ const readProperties=()=>new URLSearchParams(location.hash.split('?')[1]||'').ge
 const labels = {
   notes:{name:'Situation',icon:FileText},actions:{name:'Actions',icon:ListChecks},planning:{name:'Planning',icon:ChartGantt},
   terrain:{name:'Suivi terrain',icon:HardHat},urbanisme:{name:'Urbanisme et ports',icon:MapPin},social:{name:'Enfance et solidarité',icon:HeartHandshake},
-  culture:{name:'Culture et associations',icon:Landmark},documents:{name:'Documents',icon:FileText},mail:{name:'Échanges',icon:MessagesSquare},
+  culture:{name:'Réservations et budget',icon:Landmark},documents:{name:'Documents',icon:FileText},mail:{name:'Échanges',icon:MessagesSquare},
 } satisfies Record<Tab,{name:string;icon:typeof FileText}>;
 function situationValue(item:CandidateRecord){
   if(item.kind==='date'&&typeof item.value==='string')return formatDate(item.value,item.value,true);
@@ -130,6 +130,9 @@ export function ProjectDetail({id}:{id:string}){
   async function toggleProperties(){try{await preservePanels();setPropertiesOpen(!propertiesOpen);if(!propertiesOpen)requestAnimationFrame(()=>document.getElementById('project-properties-form')?.focus());setNavigationError('');}catch(failure){setNavigationError(failure instanceof Error?failure.message:'Enregistrez les propriétés avant de fermer ce panneau.');}}
   const openSource=(sourceId:string)=>setSource({id:sourceId,focus:document.activeElement instanceof HTMLElement?document.activeElement:null});
   const openMail=(mailId:string)=>{void changeTab('mail',view.actionView,mailId);};
+  async function openCulture(){
+    if(await changeTab('culture'))document.getElementById('project-tab-culture')?.focus();
+  }
   const onChanged=useCallback(()=>{setNavigationError('');return reload(true);},[reload]);
   const onNativeSaved=useCallback(()=>{void reload(false);void loadNativeActions(api,[projectId],false).catch(()=>setNotesProjection({status:'unavailable'}));},[reload,api,projectId]);
   if(!matchingProject){
@@ -186,7 +189,7 @@ export function ProjectDetail({id}:{id:string}){
     <div id="project-tab-content" role="tabpanel" aria-labelledby={`project-tab-${currentTab}`}>
       {currentTab==='social'&&<Suspense fallback={<p role="status">Chargement du module Enfance & Social…</p>}><SocialAidPanel projectId={projectId}/></Suspense>}
       {currentTab==='urbanisme'&&<Suspense fallback={<p role="status">Chargement du module Urbanisme & Ports…</p>}><UrbanismePortsPanel projectId={projectId}/></Suspense>}
-      {currentTab==='culture'&&<Suspense fallback={<p role="status">Chargement du module Culture & Finances…</p>}><CulturePanel projectId={projectId}/></Suspense>}
+      {currentTab==='culture'&&<Suspense fallback={<p role="status">Chargement des réservations et du budget…</p>}><CulturePanel projectId={projectId} canWrite={canWrite}/></Suspense>}
       {currentTab==='planning'&&<Planning project={project} onSource={openSource} onChanged={onChanged}/>}
       {currentTab==='terrain'&&<Suspense fallback={<p role="status">Chargement du suivi terrain…</p>}><Terrain projectId={projectId}/></Suspense>}
       {currentTab==='documents'&&<DocumentsPanel key={project.id} project={project} documents={documents}
@@ -199,6 +202,7 @@ export function ProjectDetail({id}:{id:string}){
           {currentSummary&&<p className="summary-text">{currentSummary.content}</p>}
           {!currentSummary&&project.description&&<p className="summary-text">{project.description}</p>}
           {!currentSummary&&!project.description&&!workbookSource&&!confirmed.length&&<p>Aucun fait confirmé pour ce chantier.</p>}
+          {tabs.includes('culture')&&<Button variant="outline" size="sm" className="project-culture-link" onClick={()=>void openCulture()}>Voir les réservations et le budget<ArrowRight size={14} aria-hidden="true"/></Button>}
           {visibleFacts.length>0&&<dl className="project-situation-facts">{visibleFacts.map(item=><div key={item.id}><dt>{item.label}</dt><dd>{situationValue(item)}{item.source_id&&<Button variant="link" size="sm" onClick={()=>openSource(item.source_id)}>Source · {item.label}</Button>}</dd></div>)}</dl>}
           {currentSummary&&<div className="source-chips">{[...new Set(currentSummary.citations.map(item=>item.source_id))].filter(id=>id&&!visibleFactSources.has(id)).map(id=><Button key={id} variant="outline" size="sm" onClick={()=>openSource(id)}><FileText size={14}/>{project.sources.find(item=>item.id===id)?.subject||'Source du récapitulatif'}</Button>)}</div>}
           {workbookSource&&<WorkbookProjectContext project={project} source={workbookSource}/>}

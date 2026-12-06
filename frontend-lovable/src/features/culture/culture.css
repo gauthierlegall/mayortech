@@ -196,35 +196,6 @@
   font-weight: 600;
 }
 
-.budget-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-  margin-top: 8px;
-}
-
-.budget-table th,
-.budget-table td {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-}
-
-.budget-table th {
-  font-weight: 600;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-}
-
-.budget-table td.numeric,
-.budget-table th.numeric {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  font-family: monospace, sans-serif;
-}
-
 .budget-totals-bento {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -242,20 +213,21 @@
   gap: 4px;
 }
 
-.budget-metric span {
+.budget-metric dt {
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted-foreground);
 }
 
-.budget-metric strong {
+.budget-metric dd {
+  margin: 0;
   font-size: 16px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
-.budget-metric.highlight strong {
+.budget-metric.highlight dd {
   color: #0369a1;
 }
 
@@ -340,9 +312,5 @@
 @media (max-width: 480px) {
   .culture-panel {
     padding: 10px 0;
-  }
-  .budget-table th, .budget-table td {
-    padding: 6px 4px;
-    font-size: 12px;
   }
 }

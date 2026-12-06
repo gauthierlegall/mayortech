@@ -49,7 +49,7 @@ function StepCard({ step, number, onInspect }: StepCardProps) {
       <span className="font-medium text-[#4D4942]">Étape {number}</span>
       <span className={`rounded px-2 py-0.5 font-medium ${status.style}`}>{status.label}</span>
     </span>
-    <span role="heading" aria-level={3} className="mt-2 block text-sm font-semibold text-[#171614]">{step.label}</span>
+    <span className="mt-2 block text-sm font-semibold text-[#171614]">{step.label}</span>
     <span className="mt-1 block text-xs text-[#706B62]">{step.actor}</span>
   </button>;
 }
@@ -125,7 +125,7 @@ export function DossierFlow({
   return <section className="p-4 sm:p-6" aria-labelledby="dossier-flow-title">
     <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h2 id="dossier-flow-title" className="text-lg font-semibold">{dossier.title}</h2>
+        <h1 id="dossier-flow-title" className="text-lg font-semibold">{dossier.title}</h1>
         <p className="mt-1 text-xs text-[#706B62]">{dossier.id} · {dossier.circuitLabel}</p>
       </div>
       <span className="rounded border border-[#DDD7CB] px-2.5 py-1 text-xs font-medium text-[#4D4942]">

@@ -8,10 +8,12 @@ export function usesMunicipalExamples(session) {
  return session?.auth_required === false && session?.demo === true;
 }
 
+export function usesMandatPublicDemo(session) {
+ return usesMunicipalExamples(session) && session.public_demo === true && session.actor?.tenant_id === 'public-demo-mandat-ia';
+}
+
 export function municipalScenarioDay(session) {
- if (usesMunicipalExamples(session) && session.public_demo === true && session.actor?.tenant_id === 'public-demo-mandat-ia') {
-  return MANDAT_SCENARIO_DAY;
- }
+ if (usesMandatPublicDemo(session)) return MANDAT_SCENARIO_DAY;
 }
 
 export function workspaceOrganizationName(session, currentName, organization) {

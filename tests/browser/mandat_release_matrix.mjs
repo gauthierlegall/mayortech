@@ -61,7 +61,7 @@ demo('conseil-quorum', '/seances', /séance ordinaire/i, { profile: 'elu-maire',
 demo('conseil-proces-verbal', '/seances', /séance ordinaire/i, { profile: 'elu-maire', click: /procès-verbal/i });
 demo('outlook-messagerie', '/connexions', /messagerie Outlook/i, { mobile: true });
 demo('outlook-agenda', '/connexions', /messagerie Outlook/i, { click: /^Agendas$/i, after: /calendrier Outlook/i });
-demo('assistant', '/assistant', /assistant/i, { mobile: true, click: /ouvrir le chat/i });
+demo('assistant', '/assistant', /assistant/i, { mobile: true, click: /voir un exemple/i });
 demo('notifications-telegram', '/assistant?settings=notifications', /telegram/i, { byText: true });
 demo('circuits-validation', '/workflows?dossier=ARR-2026-019', /arrêté|à valider/i, { byText: true, mobile: true });
 demo('circuits-suivi-arrete', '/workflows/suivi?dossier=ARR-2026-019', /arrêté/i, { byText: true, mobile: true });
