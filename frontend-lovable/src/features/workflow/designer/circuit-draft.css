@@ -32,7 +32,7 @@
 .circuit-draft-heading p, .circuit-draft-meta { color: var(--muted-foreground); font-size: 0.84rem; margin-top: 0.35rem; }
 .circuit-draft-name { margin-bottom: 1.5rem; max-width: 34rem; }
 .circuit-draft label { display: grid; font-size: 0.875rem; font-weight: 600; gap: 0.375rem; }
-.circuit-draft input:not([type='checkbox']), .circuit-draft textarea {
+.circuit-draft input:not([type='checkbox']), .circuit-draft textarea, .circuit-draft select {
   background: var(--card);
   border: 1px solid var(--border-strong, var(--border));
   border-radius: var(--radius-control, 4px);
@@ -42,7 +42,8 @@
   padding: 0.5rem 0.65rem;
   width: 100%;
 }
-.circuit-draft input:focus-visible, .circuit-draft textarea:focus-visible, .circuit-draft summary:focus-visible {
+.circuit-draft input:focus-visible, .circuit-draft textarea:focus-visible, .circuit-draft select:focus-visible,
+.circuit-draft summary:focus-visible, .circuit-draft-problems:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
@@ -54,18 +55,55 @@
 .circuit-draft-step details > label { margin-top: 0.625rem; }
 .circuit-draft label.circuit-draft-check { align-items: center; display: flex; font-weight: 400; gap: 0.5rem; }
 .circuit-draft-check input { accent-color: var(--primary); }
+.circuit-draft-routing {
+  align-items: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+.circuit-draft-routing > label { flex: 1 1 15rem; min-width: 0; }
+.circuit-draft-routing fieldset {
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: var(--radius-control, 4px);
+  flex: 1 0 100%;
+  min-width: 0;
+  padding: 0.55rem 0.75rem 0.35rem;
+}
+.circuit-draft-routing legend {
+  align-items: center;
+  display: flex;
+  font-size: 0.875rem;
+  font-weight: 650;
+  gap: 0.35rem;
+  padding-inline: 0.25rem;
+}
+.circuit-draft-routing legend svg { height: 1rem; width: 1rem; }
+.circuit-draft-routing fieldset > button { margin-top: 0.15rem; }
 .circuit-draft-footer { border-top: 1px solid var(--border); flex-wrap: wrap; margin-top: 1.75rem; padding-top: 1rem; }
 .circuit-draft-reset { align-items: center; flex-wrap: wrap; font-size: 0.875rem; }
 .circuit-draft .circuit-draft-error { color: var(--destructive); font-size: 0.9rem; margin-block: 0.6rem; }
+.circuit-draft-problems {
+  border: 1px solid var(--destructive);
+  border-radius: var(--radius-control, 4px);
+  color: var(--destructive);
+  margin-block: 0.75rem 1rem;
+  padding: 0.5rem 0.85rem;
+}
+.circuit-draft-problems ul { display: grid; gap: 0.25rem; list-style: disc; margin: 0 0 0.4rem; padding-inline-start: 1.25rem; }
 .circuit-draft-run { max-width: 42rem; }
 .circuit-draft-run h1 { margin-block: 0.75rem 1.5rem; }
 .circuit-run-card { border-top: 1px solid var(--border); padding-top: 1.125rem; }
 .circuit-run-card > label, .circuit-run-card > button { margin-top: 1rem; }
 .circuit-run-card small { color: var(--muted-foreground); display: block; font-weight: 400; }
+.circuit-run-actions { display: flex; flex-wrap: wrap; gap: 0.625rem; margin-top: 1rem; }
+.circuit-run-card h3 { margin-block: 0.75rem 0.5rem; }
 .circuit-run-results { display: grid; gap: 0.625rem; list-style: decimal; padding-inline-start: 1.2rem; }
 .circuit-run-results li { overflow-wrap: anywhere; padding-inline-start: 0.2rem; }
 .circuit-run-results li > span { color: var(--muted-foreground); display: block; }
 .circuit-run-results p { margin-top: 0.25rem; }
+.circuit-run-results .circuit-run-decision { color: var(--primary); font-size: 0.86rem; font-weight: 650; }
+.circuit-run-results .circuit-run-decision[data-decision='return'] { color: var(--destructive); }
 
 @media (max-width: 640px) {
   .circuit-draft.content { padding-bottom: 5rem; }

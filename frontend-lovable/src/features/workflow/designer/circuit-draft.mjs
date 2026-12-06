@@ -1,5 +1,6 @@
 const draftKey = 'mandat:circuit-draft:v1';
 export const circuitStepLimit = 30;
+export const circuitEnd = '@end';
 
 export function emptyCircuit() {
   return {name: '', steps: []};
@@ -8,13 +9,22 @@ export function emptyCircuit() {
 function cleanStep(step) {
   if (!step || typeof step.id !== 'string' || !/^[\w-]{1,80}$/.test(step.id)
     || typeof step.label !== 'string' || typeof step.role !== 'string' || typeof step.question !== 'string') return null;
+  if (step.nextId !== undefined && !validTarget(step.nextId)) return null;
+  if (step.decision !== undefined && (!step.decision || !validTarget(step.decision.approveTo)
+    || !validTarget(step.decision.returnTo))) return null;
   return {
     id: step.id,
     label: step.label.slice(0, 120),
     role: step.role.slice(0, 100),
     question: step.question.slice(0, 160),
     required: step.required === true,
+    ...(step.nextId !== undefined && {nextId: step.nextId}),
+    ...(step.decision && {decision: {approveTo: step.decision.approveTo, returnTo: step.decision.returnTo}}),
   };
+}
+
+function validTarget(target) {
+  return typeof target === 'string' && (target === circuitEnd || /^[\w-]{1,80}$/.test(target));
 }
 
 export function readCircuitDraft(storage) {
@@ -50,16 +60,60 @@ export function reorderCircuitStep(draft, id, distance) {
 }
 
 export function circuitDraftComplete(draft) {
-  return !!draft.name.trim() && draft.steps.length > 0
-    && draft.steps.every(step => step.label.trim() && step.role.trim());
+  return circuitDraftIssues(draft).length === 0;
 }
 
-export function advanceCircuit(draft, index, answer) {
+function targetIndex(steps, index, target) {
+  if (target === undefined) return index + 1;
+  if (target === circuitEnd) return steps.length;
+  return steps.findIndex(step => step.id === target);
+}
+
+export function circuitDraftIssues(draft) {
+  const issues = [];
+  if (!draft.name.trim()) issues.push('Indiquez le nom du circuit.');
+  if (!draft.steps.length) return [...issues, 'Ajoutez au moins une étape.'];
+  if (draft.steps.some(step => !step.label.trim() || !step.role.trim())) {
+    issues.push('Renseignez l’intitulé et la fonction responsable de chaque étape.');
+  }
+  const reachable = new Set([0]);
+  let brokenRoute = false;
+  draft.steps.forEach((step, index) => {
+    const name = step.label.trim() || `Étape ${index + 1}`;
+    const routes = step.decision ? [ ['Après validation', step.decision.approveTo], ['Après retour', step.decision.returnTo] ]
+      : [['Suite', step.nextId]];
+    for (const [label, target] of routes) {
+      const next = step.decision && !validTarget(target) ? -1 : targetIndex(draft.steps, index, target);
+      if (next <= index) {
+        issues.push(`${name} · ${label}. Choisissez une destination après cette étape ou la fin du circuit.`);
+        brokenRoute = true;
+      } else if (reachable.has(index)) {
+        reachable.add(next);
+      }
+    }
+  });
+  if (!brokenRoute) {
+    draft.steps.forEach((step, index) => {
+      if (!reachable.has(index)) issues.push(`${step.label.trim() || `Étape ${index + 1}`} est inaccessible depuis le début du circuit.`);
+    });
+  }
+  return issues;
+}
+
+export function advanceCircuit(draft, index, answer, decision) {
   const step = draft.steps[index];
   if (!step) return {ok: false, error: 'Cette étape est introuvable.'};
-  const result = step.question.trim() ? answer.trim().slice(0, 1000) : '';
+  if (step.decision && decision !== 'approve' && decision !== 'return') {
+    return {ok: false, error: 'Choisissez l’issue de cette étape.'};
+  }
+  const hasDecision = Boolean(step.decision);
+  const result = step.question.trim() || (hasDecision && decision === 'return') ? answer.trim().slice(0, 1000) : '';
+  if (hasDecision && decision === 'return' && !result) return {ok: false, error: 'Indiquez le motif du retour.'};
   if (step.required && step.question.trim() && !result) return {ok: false, error: 'Renseignez le champ pour terminer cette étape.'};
-  return {ok: true, next: index + 1, answer: result};
+  const target = step.decision ? (decision === 'approve' ? step.decision.approveTo : step.decision.returnTo) : step.nextId;
+  const next = hasDecision && !validTarget(target) ? -1 : targetIndex(draft.steps, index, target);
+  if (next <= index) return {ok: false, error: 'La destination doit être une étape suivante ou la fin du circuit.'};
+  return {ok: true, next, answer: result, ...(hasDecision && {decision})};
 }
 
 function xmlText(value) {
@@ -71,28 +125,56 @@ function xmlText(value) {
 export function buildCircuitBpmn(draft) {
   if (!circuitDraftComplete(draft)) throw Error('Le titre et les étapes sont à compléter.');
   const taskIds = draft.steps.map((_, index) => 'Task_' + (index + 1));
-  const nodeIds = ['Start_1', ...taskIds, 'End_1'];
-  const flowIds = nodeIds.slice(1).map((_, index) => 'Flow_' + (index + 1));
-  const taskElements = draft.steps.map((step, index) => {
+  const nodes = [{id: 'Start_1', width: 36, height: 36}];
+  const routes = [];
+  const connect = (source, target, label = '', condition = '') =>
+    routes.push({id: 'Flow_' + (routes.length + 1), source, target, label, condition});
+  const destination = index => taskIds[index] ?? 'End_1';
+  connect('Start_1', taskIds[0]);
+  const taskElements = [];
+  draft.steps.forEach((step, index) => {
     const question = step.question.trim();
     const documentation = 'Fonction : ' + step.role.trim()
       + (question ? '\n' + (step.required ? 'Champ requis : ' : 'Champ : ') + question : '');
-    return '    <bpmn:userTask id="' + taskIds[index] + '" name="' + xmlText(step.label.trim()) + '">'
-      + '<bpmn:documentation>' + xmlText(documentation) + '</bpmn:documentation></bpmn:userTask>';
+    const id = taskIds[index];
+    nodes.push({id, width: 124, height: 80});
+    taskElements.push('    <bpmn:userTask id="' + id + '" name="' + xmlText(step.label.trim()) + '">'
+      + '<bpmn:documentation>' + xmlText(documentation) + '</bpmn:documentation></bpmn:userTask>');
+    if (step.decision) {
+      const gatewayId = 'Decision_' + (index + 1);
+      nodes.push({id: gatewayId, width: 50, height: 50});
+      taskElements.push(`    <bpmn:exclusiveGateway id="${gatewayId}" name="Décision"/>`);
+      connect(id, gatewayId);
+      const variable = `decision_${index + 1}`;
+      connect(gatewayId, destination(targetIndex(draft.steps, index, step.decision.approveTo)), 'Validé', `= ${variable} = "approve"`);
+      connect(gatewayId, destination(targetIndex(draft.steps, index, step.decision.returnTo)), 'Retourné', `= ${variable} = "return"`);
+    } else {
+      connect(id, destination(targetIndex(draft.steps, index, step.nextId)));
+    }
   });
-  const flows = flowIds.map((id, index) => '    <bpmn:sequenceFlow id="' + id + '" sourceRef="'
-    + nodeIds[index] + '" targetRef="' + nodeIds[index + 1] + '"/>');
-  const nodes = nodeIds.map((id, index) => ({
-    id, x: 72 + index * 172, width: id.startsWith('Task_') ? 124 : 36, height: id.startsWith('Task_') ? 80 : 36,
-  }));
-  const shapes = nodes.map(({id, x, width, height}) => '      <bpmndi:BPMNShape id="' + id + '_di" bpmnElement="' + id + '">'
-    + '<dc:Bounds x="' + x + '" y="' + (120 - height / 2) + '" width="' + width + '" height="' + height + '"/></bpmndi:BPMNShape>');
-  const diagramFlows = flowIds.map((id, index) => '      <bpmndi:BPMNEdge id="' + id + '_di" bpmnElement="' + id + '">'
-    + '<di:waypoint x="' + (nodes[index].x + nodes[index].width) + '" y="120"/>'
-    + '<di:waypoint x="' + nodes[index + 1].x + '" y="120"/></bpmndi:BPMNEdge>');
+  nodes.push({id: 'End_1', width: 36, height: 36});
+  const flows = routes.map(({id, source, target, label, condition}) => {
+    const tag = `    <bpmn:sequenceFlow id="${id}" sourceRef="${source}" targetRef="${target}"`;
+    if (!condition) return tag + '/>';
+    return `${tag} name="${label}"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${xmlText(condition)}</bpmn:conditionExpression></bpmn:sequenceFlow>`;
+  });
+  const positions = new Map(nodes.map((node, index) => [node.id, {index, x: 72 + index * 172, ...node}]));
+  const shapes = [...positions.values()].map(({id, x, width, height}) =>
+    `      <bpmndi:BPMNShape id="${id}_di" bpmnElement="${id}"><dc:Bounds x="${x}" y="${140 - height / 2}" width="${width}" height="${height}"/></bpmndi:BPMNShape>`);
+  const point = (x, y) => `<di:waypoint x="${x}" y="${y}"/>`;
+  const diagramFlows = routes.map(({id, source, target, label}, index) => {
+    const from = positions.get(source), to = positions.get(target);
+    const startX = from.x + from.width;
+    let bends = '';
+    if (to.index > from.index + 1 || label === 'Retourné') {
+      const lane = label === 'Retourné' ? 210 + index % 4 * 13 : 72 - index % 4 * 13;
+      bends = point(startX + 16, 140) + point(startX + 16, lane) + point(to.x - 16, lane) + point(to.x - 16, 140);
+    }
+    return `      <bpmndi:BPMNEdge id="${id}_di" bpmnElement="${id}">${point(startX, 140)}${bends}${point(to.x, 140)}</bpmndi:BPMNEdge>`;
+  });
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="Definitions_Mandat" targetNamespace="https://mandat-ia.com/bpmn">',
+    '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="Definitions_Mandat" targetNamespace="https://mandat-ia.com/bpmn">',
     '  <bpmn:process id="Process_Mandat" name="' + xmlText(draft.name.trim()) + '" isExecutable="false">',
     '    <bpmn:startEvent id="Start_1" name="Début"/>',
     ...taskElements,

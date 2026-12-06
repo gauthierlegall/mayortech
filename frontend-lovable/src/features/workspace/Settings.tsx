@@ -76,9 +76,15 @@ export function Settings(){
      <p className="text-xs text-stone-700 mt-0.5">Personnalisez votre environnement de travail, périmètre et contrôles de sécurité.</p>
    </div>
    
-   <div className="flex flex-col md:flex-row gap-6 min-h-[600px] bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] overflow-hidden shadow-xs">
+   <div className="flex flex-col md:flex-row md:gap-6 md:min-h-[600px] bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] overflow-hidden shadow-xs">
+     <label className="flex flex-col gap-1.5 border-b border-stone-200 bg-stone-50/80 px-5 py-3 md:hidden">
+       <span className="text-xs font-semibold">Section des paramètres</span>
+       <select className="min-h-11 w-full bg-white text-sm text-[#171614]" value={tab} onChange={event=>select(event.currentTarget.value as Tab)}>
+         {tabs.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
+       </select>
+     </label>
      {/* Left Vertical Sub-Navigation (205px) */}
-     <nav className="w-full md:w-[205px] md:shrink-0 bg-stone-50/80 border-b md:border-b-0 md:border-r border-stone-200 p-2 space-y-1" aria-label="Sections des paramètres">
+     <nav className="hidden md:block md:w-[205px] md:shrink-0 bg-stone-50/80 border-r border-stone-200 p-2 space-y-1" aria-label="Sections des paramètres">
        {tabs.map(item => {
          const isActive = tab === item.id;
          const Icon = item.icon;
