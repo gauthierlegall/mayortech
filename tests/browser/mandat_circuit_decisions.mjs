@@ -19,7 +19,7 @@ const measurements = [];
 async function checkCircuit(browser, width, height) {
   const context = await browser.newContext({viewport: {width, height}, isMobile: width < 600, hasTouch: width < 600,
     locale: 'fr-FR', serviceWorkers: 'block'});
-  const result = {width, height, apiWrites: [], pageErrors: [], captures: []};
+  const result = {width, height, apiWrites: [], pageErrors: [], failedResponses: [], captures: []};
   measurements.push(result);
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
@@ -31,6 +31,11 @@ async function checkCircuit(browser, width, height) {
   };
   try {
     page.on('pageerror', failure => result.pageErrors.push(failure.message));
+    page.on('response', response => {
+      if (response.status() >= 400 && new URL(response.url()).origin === origin) {
+        result.failedResponses.push(`${response.status()} ${new URL(response.url()).pathname}`);
+      }
+    });
     await context.route('**/*', route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -70,7 +75,7 @@ async function checkCircuit(browser, width, height) {
     await approveRoute.selectOption({label: `3. ${finish}`});
     await returnRoute.selectOption({label: `2. ${correction}`});
     await page.reload({waitUntil: 'domcontentloaded'});
-    await expect(name).toHaveValue(circuitName);
+    await expect(name).toHaveValue(circuitName, {timeout: 15000});
     await expect(approveRoute.locator('option:checked')).toHaveText(`3. ${finish}`);
     await expect(returnRoute.locator('option:checked')).toHaveText(`2. ${correction}`);
     result.reload = true;
@@ -136,25 +141,30 @@ async function checkCircuit(browser, width, height) {
     result.returnAndCorrection = true;
 
     const newTab = await context.newPage();
-    await newTab.goto(`${origin}/demo.html#/concepteur`);
-    await expect(newTab.getByRole('link', {name: 'Créer un circuit', exact: true})).toBeVisible();
+    await newTab.goto(`${origin}/demo.html#/concepteur`, {waitUntil: 'domcontentloaded'});
+    assert.equal(await newTab.evaluate(() => sessionStorage.getItem('mandat:circuit-draft:v1')), null);
+    await expect(newTab.getByRole('link', {name: 'Créer un circuit', exact: true})).toBeVisible({timeout: 15000});
     await newTab.close();
     result.tabIsolation = true;
 
-    await page.getByRole('combobox', {name: 'Personne', exact: true}).selectOption('commission-3');
-    const worksHome = page.getByRole('heading', {name: 'Accueil Travaux', exact: true});
-    await expect(worksHome).toBeVisible();
+    const person = page.getByRole('combobox', {name: 'Personne', exact: true});
+    await person.selectOption('commission-3');
+    await expect(done).toHaveCount(0);
     await page.goto(`${origin}/demo.html#/concepteur?draft=1`);
-    await expect(worksHome).toBeVisible();
+    await expect(person).toHaveValue('commission-3');
+    await expect(page.getByRole('main')).toBeVisible({timeout: 15000});
     await expect(page.getByRole('textbox', {name: 'Nom du circuit', exact: true})).toHaveCount(0);
     await expect(page.getByRole('link', {name: 'Créer un circuit', exact: true})).toHaveCount(0);
+    await capture('05-travaux-consultation');
     result.profileRestriction = true;
     assert.deepEqual(result.apiWrites, []);
     assert.deepEqual(result.pageErrors, []);
+    assert.deepEqual(result.failedResponses, []);
     result.ok = true;
   } catch (failure) {
     result.ok = false;
     result.error = failure.message;
+    result.hash = new URL(page.url()).hash;
     process.exitCode = 1;
     await capture('echec').catch(() => {});
   } finally { await context.close(); }

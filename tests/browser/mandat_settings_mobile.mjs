@@ -20,7 +20,7 @@ try {
       const organigram = section.getByRole('link', { name: 'Voir l’organigramme' });
       await organigram.waitFor();
       const footer = page.getByRole('navigation', { name: 'Navigation rapide', exact: true });
-      const visibleBottom = (await footer.boundingBox())?.y ?? viewport.height;
+      const visibleBottom = await footer.isVisible() ? (await footer.boundingBox())?.y ?? viewport.height : viewport.height;
       const action = await organigram.boundingBox();
       if (output) await page.screenshot({ path: resolve(output, `parametres-enrolement-${viewport.width}.png`) });
       assert.ok(action && action.y + action.height <= visibleBottom,
