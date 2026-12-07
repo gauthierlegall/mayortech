@@ -98,7 +98,7 @@ function enteredCents(value: FormDataEntryValue | null): number {
   return Math.round(Number(value) * 100);
 }
 
-function enteredVariant(form: FormData, index: number) {
+function enteredVariant(form: FormData, index: number, previous?: BudgetVariant) {
   const label = String(form.get(`label-${index}`) ?? '').trim();
   const taxBasis = form.get(`tax_basis-${index}`);
   const amountCents = enteredCents(form.get(`amount-${index}`));
@@ -106,20 +106,24 @@ function enteredVariant(form: FormData, index: number) {
   if (!label || (taxBasis !== 'ttc' && taxBasis !== 'ht') ||
       !Number.isSafeInteger(amountCents) || amountCents < 0 ||
       !Number.isSafeInteger(subsidiesCents) || subsidiesCents < 0) return null;
-  return {id: `var-${index}`, label, tax_basis: taxBasis, amount_cents: amountCents, subsidies_cents: subsidiesCents};
+  return {
+    id: previous?.id ?? `var-${index}`, label, tax_basis: taxBasis,
+    amount_cents: amountCents, subsidies_cents: subsidiesCents,
+    ...(previous?.hypothesis ? {hypothesis: previous.hypothesis} : {}),
+  };
 }
 
-function BudgetVariantFields({fieldId, index, legend}: {fieldId: string; index: number; legend: string}) {
+function BudgetVariantFields({fieldId, index, legend, previous}: {fieldId: string; index: number; legend: string; previous?: BudgetVariant}) {
   const prefix = `${fieldId}-budget-${index}`;
   return <fieldset id={prefix} className="grid gap-3 border-t border-border pt-3">
     <legend className="pr-2 text-sm font-medium">{legend}</legend>
     <div className="reservation-field">
       <label htmlFor={`${prefix}-label`}>Nom de la variante</label>
-      <input id={`${prefix}-label`} name={`label-${index}`} type="text" required maxLength={100} />
+      <input id={`${prefix}-label`} name={`label-${index}`} type="text" required maxLength={100} defaultValue={previous?.label} />
     </div>
     <div className="reservation-field">
       <label htmlFor={`${prefix}-tax`}>Base fiscale</label>
-      <select id={`${prefix}-tax`} name={`tax_basis-${index}`} required defaultValue="">
+      <select id={`${prefix}-tax`} name={`tax_basis-${index}`} required defaultValue={previous?.tax_basis.toLowerCase() ?? ""}>
         <option value="" disabled>Choisir HT ou TTC</option>
         <option value="ht">HT</option>
         <option value="ttc">TTC</option>
@@ -128,11 +132,11 @@ function BudgetVariantFields({fieldId, index, legend}: {fieldId: string; index: 
     <div className="reservation-form-grid">
       <div className="reservation-field">
         <label htmlFor={`${prefix}-amount`}>Dépenses prévues (€)</label>
-        <input id={`${prefix}-amount`} name={`amount-${index}`} type="number" inputMode="decimal" required min={0} step="0.01" />
+        <input id={`${prefix}-amount`} name={`amount-${index}`} type="number" inputMode="decimal" required min={0} step="0.01" defaultValue={previous ? previous.amount_cents / 100 : undefined} />
       </div>
       <div className="reservation-field">
         <label htmlFor={`${prefix}-subsidies`}>Subventions prévues (€)</label>
-        <input id={`${prefix}-subsidies`} name={`subsidies-${index}`} type="number" inputMode="decimal" required min={0} step="0.01" />
+        <input id={`${prefix}-subsidies`} name={`subsidies-${index}`} type="number" inputMode="decimal" required min={0} step="0.01" defaultValue={previous ? previous.subsidies_cents / 100 : undefined} />
       </div>
     </div>
   </fieldset>;
@@ -194,8 +198,14 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
   const [budgetSheet, setBudgetSheet] = useState<BudgetSheet | null>(null);
   const [budgetUnavailable, setBudgetUnavailable] = useState(false);
   const [transmission, setTransmission] = useState<FinanceTransmission | null>(null);
+  const [transmissionUnavailable, setTransmissionUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
   const canReserve = canWrite && !loading && !roomsUnavailable && !reservationsUnavailable;
+  const complementsRequired = transmission?.status === 'complements_requis';
+  const budgetToRevise = complementsRequired ? budgetSheet : null;
+  const canSaveBudget = canWrite && !loading && !budgetUnavailable && (!budgetSheet || Boolean(budgetToRevise && !transmissionUnavailable));
+  const canTransmit = canWrite && !loading && !transmissionUnavailable &&
+    budgetSheet?.status === 'draft' && (!transmission || complementsRequired);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -218,6 +228,9 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
   // Transmission dialog
   const [transmitting, setTransmitting] = useState(false);
   const [transMotive, setTransMotive] = useState('');
+  const [transmissionSaving, setTransmissionSaving] = useState(false);
+  const [transmissionError, setTransmissionError] = useState('');
+  const transmissionInFlight = useRef(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -242,9 +255,8 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
       }
       setBudgetUnavailable(budgetRes.status === 'rejected');
       setBudgetSheet(budgetRes.status === 'fulfilled' ? budgetRes.value?.sheet ?? null : null);
-      if (transRes.status === 'fulfilled' && transRes.value?.transmission) {
-        setTransmission(transRes.value.transmission);
-      }
+      setTransmissionUnavailable(transRes.status === 'rejected');
+      setTransmission(transRes.status === 'fulfilled' ? transRes.value?.transmission ?? null : null);
     } catch (e: any) {
       setError(e?.message || 'Erreur lors du chargement des données culture.');
     } finally {
@@ -329,17 +341,18 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
     }
   };
 
-  const handleCreateBudget = async (event: FormEvent<HTMLFormElement>) => {
+  const handleSaveBudget = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!canWrite || budgetSheet || budgetUnavailable || budgetInFlight.current) return;
+    if (!canSaveBudget || budgetInFlight.current) return;
 
     const form = new FormData(event.currentTarget);
     const title = String(form.get('title') ?? '').trim();
     const exercise = Number(form.get('exercise'));
-    const first = enteredVariant(form, 1);
-    const second = includeSecondVariant ? enteredVariant(form, 2) : null;
+    const variants = budgetToRevise
+      ? budgetToRevise.variants.map((variant, index) => enteredVariant(form, index + 1, variant))
+      : Array.from({length: includeSecondVariant ? 2 : 1}, (_, index) => enteredVariant(form, index + 1));
     if (!title || !Number.isInteger(exercise) || exercise < 2020 || exercise > 2050 ||
-        !first || (includeSecondVariant && !second)) {
+        !variants.length || variants.some(variant => !variant)) {
       setBudgetError('Vérifiez le titre, l’exercice, la variante et les montants.');
       return;
     }
@@ -351,8 +364,9 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
       const {sheet} = await api.saveBudgetSheet(projectId, {
         title,
         exercise,
-        variants: second ? [first, second] : [first],
+        variants,
         status: 'draft',
+        ...(budgetToRevise ? {expected_version: budgetToRevise.version} : {}),
       });
       setBudgetSheet(sheet);
       setActiveVariantIndex(0);
@@ -367,20 +381,27 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
   };
 
   const handleTransmitToFinance = async () => {
-    if (!canWrite) return;
+    if (!canTransmit || !budgetSheet || transmissionInFlight.current || !transMotive.trim()) return;
+    transmissionInFlight.current = true;
+    setTransmissionSaving(true);
+    setTransmissionError('');
     try {
       setError('');
       await api.transmitForFinance(projectId, {
         motive: transMotive.trim(),
         source_commission_id: 'commission-4',
-        destination_commission_id: 'commission-1'
+        destination_commission_id: 'commission-1',
+        expected_budget_version: budgetSheet.version,
       });
       setTransmitting(false);
       setTransMotive('');
       setSuccess('Dossier transmis avec succès pour arbitrage financier.');
       await loadData();
-    } catch (err: any) {
-      setError(err?.message || 'Échec de la transmission financière.');
+    } catch (failure) {
+      setTransmissionError(failure instanceof Error ? failure.message : 'Échec de la transmission financière.');
+    } finally {
+      transmissionInFlight.current = false;
+      setTransmissionSaving(false);
     }
   };
 
@@ -428,6 +449,7 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
       )}
 
       {/* Circuit d'arbitrage Finances Status Banner */}
+      {transmissionUnavailable && <p role="alert">Le suivi de la transmission n’a pas pu être chargé. Utilisez « Actualiser » pour réessayer.</p>}
       {transmission && (
         <div className="transmission-card">
           <div className="flex items-center justify-between gap-4 flex-wrap pb-3 border-b border-border">
@@ -678,7 +700,7 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {budgetSheet && <Button
                 variant="outline"
                 size="sm"
@@ -693,17 +715,17 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
                 </a>
               </Button>}
 
-              {!budgetSheet && !budgetUnavailable && canWrite && (
-                <Button ref={createBudgetButton} size="sm" onClick={() => {setBudgetError(''); setIncludeSecondVariant(false); setCreatingBudget(true);}}>
+              {canSaveBudget && (
+                <Button ref={createBudgetButton} size="sm" variant={budgetToRevise ? 'outline' : 'default'} onClick={() => {setBudgetError(''); setIncludeSecondVariant(false); setCreatingBudget(true);}}>
                   <Plus size={14} className="mr-1" />
-                  Créer un budget
+                  {budgetToRevise ? 'Réviser le budget' : 'Créer un budget'}
                 </Button>
               )}
 
-              {canWrite && budgetSheet && transmission?.status !== 'avis_rendu' && (
-                <Button size="sm" onClick={() => setTransmitting(true)}>
+              {canTransmit && (
+                <Button size="sm" onClick={() => {setTransmissionError(''); setTransmitting(true);}}>
                   <Send size={14} className="mr-1" />
-                  Transmettre pour arbitrage Finances
+                  {complementsRequired ? 'Retransmettre pour arbitrage Finances' : 'Transmettre pour arbitrage Finances'}
                 </Button>
               )}
             </div>
@@ -759,24 +781,28 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
           event.preventDefault();
           (createBudgetButton.current || budgetHeading.current)?.focus();
         }}>
-          <DialogTitle>Créer un budget</DialogTitle>
+          <DialogTitle>{budgetToRevise ? 'Réviser le budget' : 'Créer un budget'}</DialogTitle>
           <DialogDescription>Renseignez les montants prévisionnels de votre événement.</DialogDescription>
-          <form onSubmit={handleCreateBudget}>
+          <form onSubmit={handleSaveBudget}>
             <fieldset disabled={budgetSaving} className="grid gap-3">
               <div className="reservation-field">
                 <label htmlFor={`${fieldId}-budget-title`}>Titre</label>
-                <input id={`${fieldId}-budget-title`} name="title" type="text" required maxLength={200} />
+                <input id={`${fieldId}-budget-title`} name="title" type="text" required maxLength={200} defaultValue={budgetToRevise?.title} />
               </div>
               <div className="reservation-field">
                 <label htmlFor={`${fieldId}-budget-exercise`}>Exercice</label>
-                <input id={`${fieldId}-budget-exercise`} name="exercise" type="number" required min={2020} max={2050} />
+                <input id={`${fieldId}-budget-exercise`} name="exercise" type="number" required min={2020} max={2050} defaultValue={budgetToRevise?.exercise} />
               </div>
-              <BudgetVariantFields fieldId={fieldId} index={1} legend="Première variante" />
-              {includeSecondVariant && <BudgetVariantFields fieldId={fieldId} index={2} legend="Deuxième variante" />}
-              <Button type="button" variant="outline" aria-expanded={includeSecondVariant} aria-controls={includeSecondVariant ? `${fieldId}-budget-2` : undefined} className="justify-self-start" onClick={() => {
-                if (!includeSecondVariant) requestAnimationFrame(() => document.getElementById(`${fieldId}-budget-2-label`)?.focus());
-                setIncludeSecondVariant(!includeSecondVariant);
-              }}>{includeSecondVariant ? 'Retirer la deuxième variante' : 'Ajouter une deuxième variante'}</Button>
+              {budgetToRevise ? budgetToRevise.variants.map((variant, index) =>
+                <BudgetVariantFields key={variant.id} fieldId={fieldId} index={index + 1} legend={['Première variante','Deuxième variante'][index] ?? `Variante ${index + 1}`} previous={variant} />
+              ) : <>
+                <BudgetVariantFields fieldId={fieldId} index={1} legend="Première variante" />
+                {includeSecondVariant && <BudgetVariantFields fieldId={fieldId} index={2} legend="Deuxième variante" />}
+                <Button type="button" variant="outline" aria-expanded={includeSecondVariant} aria-controls={includeSecondVariant ? `${fieldId}-budget-2` : undefined} className="justify-self-start" onClick={() => {
+                  if (!includeSecondVariant) requestAnimationFrame(() => document.getElementById(`${fieldId}-budget-2-label`)?.focus());
+                  setIncludeSecondVariant(!includeSecondVariant);
+                }}>{includeSecondVariant ? 'Retirer la deuxième variante' : 'Ajouter une deuxième variante'}</Button>
+              </>}
               {budgetError && <p role="alert">{budgetError}</p>}
               <div className="flex flex-wrap justify-end gap-2">
                 <Button type="button" variant="outline" onClick={() => setCreatingBudget(false)}>Annuler</Button>
@@ -788,7 +814,7 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
       </Dialog>}
 
       {/* Dialog Transmission Finances */}
-      <Dialog open={transmitting} onOpenChange={setTransmitting}>
+      <Dialog open={transmitting} onOpenChange={open => {if (!transmissionInFlight.current) setTransmitting(open);}}>
         <DialogContent>
           <DialogTitle>Transmettre à la Commission Finances</DialogTitle>
           <DialogDescription>
@@ -808,11 +834,12 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
               />
             </div>
 
+            {transmissionError && <p role="alert">{transmissionError}</p>}
             <div className="flex justify-end gap-2 mt-2">
-              <Button type="button" variant="outline" onClick={() => setTransmitting(false)}>
+              <Button type="button" variant="outline" disabled={transmissionSaving} onClick={() => setTransmitting(false)}>
                 Annuler
               </Button>
-              <Button type="submit">
+              <Button type="submit" disabled={transmissionSaving}>
                 <Send size={14} className="mr-1" />
                 Confirmer la transmission
               </Button>

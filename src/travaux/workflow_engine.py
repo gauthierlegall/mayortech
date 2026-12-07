@@ -639,7 +639,7 @@ class WorkflowEngineRepository:
         with self.repo._lock:
             db = self.repo._db
             query = """
-                SELECT t.*, i.business_key, i.title as instance_title, i.initiator_name,
+                SELECT t.*, i.definition_id, i.business_key, i.title as instance_title, i.initiator_name,
                        d.name as workflow_name, d.category as workflow_category
                 FROM workflow_tokens t
                 JOIN workflow_instances i ON i.id = t.instance_id
@@ -654,6 +654,9 @@ class WorkflowEngineRepository:
             if commission:
                 query += " AND (t.assigned_commission = ? OR t.assigned_commission IS NULL)"
                 params.append(commission)
+            if role:
+                query += " AND t.assigned_role = ?"
+                params.append(role)
             query += " ORDER BY t.created_at ASC"
 
             rows = db.execute(query, tuple(params)).fetchall()

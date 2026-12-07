@@ -4,6 +4,12 @@ export const workflowSections = [
   {id:'concepteur', path:'/concepteur', label:'Concepteur'},
 ];
 
+export function workflowNavigationHref(path, search = '') {
+  const dossier = new URLSearchParams(search).get('dossier');
+  if (!dossier || path === '/concepteur') return '#' + path;
+  return '#' + path + '?' + new URLSearchParams({dossier});
+}
+
 export function workflowSection(pathname, search = '') {
   const path = pathname.replace(/\/$/, '');
   if (path === '/concepteur') return 'concepteur';

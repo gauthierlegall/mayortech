@@ -16,8 +16,9 @@ import {ElectedWorkspaceLayout} from './ElectedWorkspaceLayout';
 import {demoPeople,DemoPersonSelect} from './DemoPersonSelect';
 import {MandatMonogram} from '@/components/MandatMonogram';
 import {usesMunicipalExamples,workspaceOrganizationName,workspaceDisplayName} from './workspace-presentation.mjs';
-import {workflowSection,workflowSections} from '../workflow/workflow-navigation.mjs';
+import {workflowNavigationHref,workflowSection,workflowSections} from '../workflow/workflow-navigation.mjs';
 import {workflowPresentation} from '../workflow/workflow-presentation.mjs';
+import {useValidationDossiers} from '../workflow/validation/validationStore';
 import './workflow-navigation.css';
 
 const commissionModules:Record<string,string[]>={
@@ -30,6 +31,7 @@ const commissionModules:Record<string,string[]>={
 export function Shell({children}:{children:ReactNode}){
  const {state,session,bootstrap,activeCommissionId,setActiveCommissionId,activeCommission,commissions,workProfileNotice}=useWorkspace();
  const {hasModule,organization}=useOrganizationModules();
+ const {dossiers}=useValidationDossiers();
  const commissionCfg=getCommissionConfig(activeCommissionId);
  const isExample=usesMunicipalExamples(session);
  const publicDemo=session?.public_demo===true;
@@ -80,7 +82,7 @@ export function Shell({children}:{children:ReactNode}){
  const [mobileOpen,setMobileOpen]=useState(false),[appearance,setAppearance]=useState(getAppearance()),[pendingProfileId,setPendingProfileId]=useState<string|null>(null),[profileError,setProfileError]=useState('');const aside=useRef<HTMLElement>(null),menu=useRef<HTMLButtonElement>(null);
  const profilePending=pendingProfileId!==null;
  const pendingPerson=people.find(item=>item.id===pendingProfileId);
- const profileStatus=pendingPerson?`Ouverture de l’espace de ${pendingPerson.name}…`:'';
+ const profileStatus=pendingPerson&&pendingPerson.id!==activeCommissionId?`Ouverture de l’espace de ${pendingPerson.name}…`:'';
  const routeProject=/^\/(?:chantiers|project)\/([^/]+)/.exec(path)?.[1];const currentProjectId=state.projects.find(project=>project.id===routeProject||project.ref===routeProject)?.id;
  const mailbox=path==='/messagerie'||path.startsWith('/mail');
  useEffect(()=>{applyWorkspaceAppearance();},[]);
@@ -90,11 +92,21 @@ export function Shell({children}:{children:ReactNode}){
  useEffect(()=>{if(mobileOpen)aside.current?.querySelector<HTMLButtonElement>('button')?.focus();const key=(event:KeyboardEvent)=>{if(!mobileOpen)return;if(event.key==='Escape'){setMobileOpen(false);requestAnimationFrame(()=>menu.current?.focus());}if(event.key==='Tab'){const controls=Array.from(aside.current?.querySelectorAll<HTMLElement>('a,button,select')||[]).filter(x=>x.offsetWidth);const first=controls[0],last=controls.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[mobileOpen]);
  async function changeProfile(id:string){
   if(profilePending||id===activeCommissionId)return;
+  const startingHash=window.location.hash;
+  let destination='#/';
+  if(publicDemo&&(activeCircuitSection==='validation'||activeCircuitSection==='suivi')){
+   const dossier=new URLSearchParams(viewLocation.searchStr).get('dossier')
+    ||dossiers.find(item=>commissionCfg.allowedDossierIds.includes(item.id))?.id;
+   if(dossier){
+    const sectionPath=activeCircuitSection==='suivi'?'/workflows/suivi':'/workflows';
+    destination=workflowNavigationHref(sectionPath,new URLSearchParams({dossier}).toString());
+   }
+  }
   setPendingProfileId(id);
   setProfileError('');
   try{
    await setActiveCommissionId(id);
-   window.location.hash='/';
+   if(window.location.hash===startingHash&&startingHash!==destination)window.location.hash=destination;
    setMobileOpen(false);
   }catch(cause){
    setProfileError(cause instanceof Error?cause.message:'Enregistrez vos modifications avant de changer de profil.');
@@ -103,7 +115,7 @@ export function Shell({children}:{children:ReactNode}){
  useEffect(()=>{
   (window as any).__mandat_set_profile=(id:string)=>changeProfile(id);
   return ()=>{delete (window as any).__mandat_set_profile;};
- },[activeCommissionId,profilePending]);
+ },[activeCommissionId,profilePending,activeCircuitSection,viewLocation.searchStr,dossiers]);
  if(path.startsWith('/quick-sign')||path.startsWith('/suivi-public')||path.startsWith('/registre-public')){return <div className="min-h-screen bg-[#F7F7F5] p-0">{children}</div>;}
  const dossierLabel=commissionCfg.hasChantiers?'Chantiers':'Dossiers';
  const showPlanning=hasModule('travaux_terrain')&&(commissionCfg.hasChantiers||activeCommissionId==='all'||activeCommissionId==='elu-maire');
@@ -305,7 +317,7 @@ export function Shell({children}:{children:ReactNode}){
       </div>
 
       {activeCircuitSection&&<nav className="workflow-section-nav" aria-label="Sections des circuits">
-       {workflowSections.map(({id,path:destination,label})=><a key={id} href={`#${destination}`} aria-current={id===activeCircuitSection?'page':undefined}>{label}</a>)}
+       {workflowSections.map(({id,path:destination,label})=><a key={id} href={workflowNavigationHref(destination,viewLocation.searchStr)} aria-current={id===activeCircuitSection?'page':undefined}>{label}</a>)}
       </nav>}
 
       <div className="flex items-center gap-2 min-w-0 workflow-tools">

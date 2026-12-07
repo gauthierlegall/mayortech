@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useRouter } from '@tanstack/react-router';
 import {
   CheckCircle2,
   Clock,
@@ -106,6 +107,7 @@ export function MayorValidationInbox({
   onViewBpmn,
 }: MayorValidationInboxProps) {
   const {session, bootstrap, activeCommissionId} = useWorkspace();
+  const {history} = useRouter();
   const canSimulateSignature = workflowPresentation(session, bootstrap?.access) === 'simulation';
   const [selectedDossierId, setSelectedDossierId] = useState(() =>
     dossierFromHash(dossiers, workflowHashParams())?.id ?? initialDossierId ?? dossiers[0]?.id ?? '');
@@ -115,13 +117,17 @@ export function MayorValidationInbox({
   });
   const [searchQuery, setSearchQuery] = useState('');
 
+  function replaceReaderSearch(params: URLSearchParams) {
+    const {pathname, state} = history.location;
+    history.replace(`${pathname}?${params}`, state);
+  }
+
   function selectDossier(dossierId: string) {
     setSelectedDossierId(dossierId);
-    const base = window.location.hash.split('?')[0] || '#/workflows';
     const params = workflowHashParams();
     params.set('dossier', dossierId);
     if (dossierId !== selectedDossierId) params.delete('lecture');
-    window.history.replaceState(window.history.state, '', `${base}?${params}`);
+    replaceReaderSearch(params);
   }
 
   // 3-state tangible signing feedback
@@ -209,8 +215,7 @@ export function MayorValidationInbox({
     params.set('dossier', selectedDossier.id);
     if (mode === 'diff') params.set('lecture', 'comparatif');
     else params.delete('lecture');
-    const base = window.location.hash.split('?')[0] || '#/workflows';
-    window.history.replaceState(window.history.state, '', `${base}?${params}`);
+    replaceReaderSearch(params);
   }
 
   React.useEffect(() => {

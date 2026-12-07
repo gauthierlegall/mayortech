@@ -410,6 +410,7 @@ class CultureFinancesRepository:
         variants: List[Dict[str, Any]],
         created_by: str,
         version: Optional[int] = None,
+        expected_version: Optional[int] = None,
         status: str = "draft",
     ) -> Dict[str, Any]:
         import json
@@ -448,6 +449,8 @@ class CultureFinancesRepository:
                 "SELECT * FROM budget_sheets WHERE tenant_id=? AND project_id=? ORDER BY version DESC LIMIT 1",
                 (tenant_id, project_id),
             ).fetchone()
+            if expected_version is not None and (existing["version"] if existing else 0) != expected_version:
+                raise DomainError("conflict", "La fiche budgétaire a changé. Actualisez le dossier avant de la réviser.")
             if existing and version is None:
                 new_version = existing["version"] + 1
             else:
@@ -526,7 +529,10 @@ class CultureFinancesRepository:
         status: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         import json
-        query = "SELECT t.*, p.name as project_name, p.reference as project_reference FROM finance_transmissions t JOIN projects p ON t.tenant_id = p.tenant_id AND t.project_id = p.id WHERE t.tenant_id=?"
+        query = ("SELECT t.*, p.name AS project_name, p.reference AS project_reference, "
+                 "p.commission_id AS project_commission_id, p.visibility AS project_visibility "
+                 "FROM finance_transmissions t JOIN projects p ON t.tenant_id = p.tenant_id "
+                 "AND t.project_id = p.id WHERE t.tenant_id=?")
         params: List[Any] = [tenant_id]
         if destination_commission_id:
             query += " AND t.destination_commission_id=?"
@@ -554,7 +560,8 @@ class CultureFinancesRepository:
         import json
         with self.repo._lock:
             row = self.repo._db.execute(
-                """SELECT t.*, p.name as project_name, p.reference as project_reference
+                """SELECT t.*, p.name AS project_name, p.reference AS project_reference,
+                   p.commission_id AS project_commission_id, p.visibility AS project_visibility
                 FROM finance_transmissions t
                 JOIN projects p ON t.tenant_id = p.tenant_id AND t.project_id = p.id
                 WHERE t.tenant_id=? AND t.id=?""",
@@ -601,36 +608,47 @@ class CultureFinancesRepository:
         motive: str,
         created_by: str,
         attached_document_ids: Optional[List[str]] = None,
-        source_commission_id: str = "commission-4",
+        source_commission_id: Optional[str] = "commission-4",
         destination_commission_id: str = "commission-1",
+        expected_budget_version: Optional[int] = None,
     ) -> Dict[str, Any]:
         import json
         require_text(tenant_id, "tenant_id", maximum=100)
         require_text(project_id, "project_id", maximum=100)
         require_text(motive, "motive", maximum=5000)
 
-        # Get latest budget sheet to freeze
-        sheet = self.get_budget_sheet(tenant_id, project_id)
-        if not sheet or not sheet.get("variants"):
-            raise DomainError("precondition_failed", "Une fiche budgétaire avec au moins une variante est requise avant transmission.")
-
-        snapshot_str = json.dumps(sheet, ensure_ascii=False)
         docs_str = json.dumps(attached_document_ids or [], ensure_ascii=False)
         now = utc_now()
 
         with self.repo._transaction() as db:
-            # Check existing transmission for project
+            if source_commission_id is None:
+                project = db.execute(
+                    "SELECT commission_id FROM projects WHERE tenant_id=? AND id=?",
+                    (tenant_id, project_id),
+                ).fetchone()
+                if not project or not project["commission_id"]:
+                    raise DomainError("precondition_failed", "Le dossier doit être rattaché à une commission.")
+                source_commission_id = project["commission_id"]
+
+            sheet = self.get_budget_sheet(tenant_id, project_id)
+            if not sheet or not sheet.get("variants"):
+                raise DomainError("precondition_failed", "Une fiche budgétaire avec au moins une variante est requise avant transmission.")
+            if expected_budget_version is not None and sheet["version"] != expected_budget_version:
+                raise DomainError("conflict", "La fiche budgétaire a changé. Actualisez le dossier avant de la transmettre.")
+
             existing = db.execute(
                 "SELECT * FROM finance_transmissions WHERE tenant_id=? AND project_id=? ORDER BY version DESC LIMIT 1",
                 (tenant_id, project_id),
             ).fetchone()
 
-            if existing and existing["status"] == "transmis":
-                # Idempotent return of the current pending transmission
-                return self.get_transmission(tenant_id, existing["id"])
+            if existing and existing["status"] in {"transmis", "en_instruction"}:
+                if expected_budget_version is None or existing["budget_sheet_id"] == sheet["id"]:
+                    return self.get_transmission(tenant_id, existing["id"])
+                raise DomainError("conflict", "Une version de ce budget est déjà en cours d’arbitrage.")
 
             new_version = (existing["version"] + 1) if existing else 1
             trans_id = str(uuid4())
+            snapshot_str = json.dumps(sheet, ensure_ascii=False)
 
             db.execute(
                 """INSERT INTO finance_transmissions(
@@ -695,6 +713,8 @@ class CultureFinancesRepository:
 
             if expected_version is not None and existing["version"] != expected_version:
                 raise DomainError("conflict", "La version de transmission a été modifiée par un autre utilisateur.")
+            if existing["status"] not in {"transmis", "en_instruction"}:
+                raise DomainError("conflict", "Une décision a déjà été enregistrée pour cette transmission.")
 
             new_status = "complements_requis" if opinion == "demande_complements" else "avis_rendu"
 
@@ -801,6 +821,7 @@ class BudgetSheetInput(BaseModel):
     title: str = Field(..., max_length=200)
     exercise: int = Field(..., ge=2020, le=2050)
     variants: List[BudgetVariantInput] = Field(..., min_length=1)
+    expected_version: Optional[int] = Field(None, ge=0)
     status: str = Field("draft", pattern="^(draft|transmitted|frozen|archived)$")
 
 
@@ -810,6 +831,7 @@ class TransmissionInput(BaseModel):
     attached_document_ids: List[str] = Field(default_factory=list)
     source_commission_id: str = Field("commission-4", max_length=100)
     destination_commission_id: str = Field("commission-1", max_length=100)
+    expected_budget_version: Optional[int] = Field(None, ge=1)
 
 
 class DecisionInput(BaseModel):
@@ -819,6 +841,33 @@ class DecisionInput(BaseModel):
     decision_ref: str = Field("", max_length=100)
     requested_complements: str = Field("", max_length=2000)
     expected_version: Optional[int] = None
+
+
+def finance_transmission_view(transmission, scope):
+    if scope.permits_project(transmission["project_id"]):
+        return transmission
+    if not (
+        transmission["source_commission_id"] == "commission-4"
+        and transmission["project_commission_id"] == "commission-4"
+        and transmission["project_visibility"] == "standard"
+    ):
+        return None
+    fields = (
+        "id", "project_id", "version", "source_commission_id", "destination_commission_id",
+        "status", "motive", "requested_complements", "decision_opinion", "decision_motivation",
+        "decision_ref", "decided_at", "created_at",
+    )
+    budget = transmission["budget_snapshot"]
+    amounts = ("label", "tax_basis", "amount_cents", "subsidies_cents", "remaining_cents")
+    return {
+        **{key: transmission[key] for key in fields},
+        "budget_snapshot": {
+            **{key: budget[key] for key in ("title", "exercise") if key in budget},
+            "variants": [{key: variant[key] for key in amounts if key in variant} for variant in budget.get("variants", [])],
+        },
+        "attached_document_ids": [],
+        "attached_documents_restricted": bool(transmission["attached_document_ids"]),
+    }
 
 
 def setup_culture_finances_routes(
@@ -905,6 +954,7 @@ def setup_culture_finances_routes(
             exercise=body.exercise,
             variants=variants,
             created_by=current.get("actor_id", "demo"),
+            expected_version=body.expected_version,
             status=body.status,
         )
         return {"sheet": sheet}
@@ -928,14 +978,17 @@ def setup_culture_finances_routes(
     @app.post("/api/v1/projects/{project_id}/transmissions/finance")
     def create_project_transmission_route(project_id: str, body: TransmissionInput, current=Depends(actor_dep)):
         require_project_write(project_id, current)
+        if body.destination_commission_id != "commission-1":
+            raise DomainError("invalid_input", "Le destinataire de cet arbitrage est la Commission Finances.")
         trans = cf_repo.create_or_update_transmission(
             settings.tenant_id,
             project_id,
             motive=body.motive,
             created_by=current.get("actor_id", "demo"),
             attached_document_ids=body.attached_document_ids,
-            source_commission_id=body.source_commission_id,
+            source_commission_id=None,
             destination_commission_id=body.destination_commission_id,
+            expected_budget_version=body.expected_budget_version,
         )
         return {"transmission": trans}
 
@@ -946,7 +999,7 @@ def setup_culture_finances_routes(
         if not caps["can_read"]:
             raise DomainError("forbidden", "Accès réservé aux membres de la Commission Finances.")
         items = cf_repo.list_transmissions(settings.tenant_id, destination_commission_id="commission-1", status=status)
-        items = [item for item in items if scope.permits_project(item["project_id"])]
+        items = [view for item in items if (view := finance_transmission_view(item, scope)) is not None]
         return {"items": items, "total": len(items)}
 
     @app.get("/api/v1/finance/transmissions/{transmission_id}")
@@ -956,8 +1009,10 @@ def setup_culture_finances_routes(
         caps = scope.commission_capabilities("commission-1")
         if not caps["can_read"] or trans["destination_commission_id"] != "commission-1":
             raise DomainError("forbidden", "Cette transmission ne relève pas de votre commission.")
-        require_project_read(trans["project_id"], current)
-        return {"transmission": trans}
+        visible = finance_transmission_view(trans, scope)
+        if visible is None:
+            raise DomainError("not_found", "Transmission financière introuvable.")
+        return {"transmission": visible}
 
     @app.post("/api/v1/finance/transmissions/{transmission_id}/decision")
     def decide_finance_transmission_route(transmission_id: str, body: DecisionInput, current=Depends(actor_dep)):
@@ -968,7 +1023,8 @@ def setup_culture_finances_routes(
         existing = cf_repo.get_transmission(settings.tenant_id, transmission_id)
         if existing["destination_commission_id"] != "commission-1":
             raise DomainError("forbidden", "Cette transmission ne relève pas de votre commission.")
-        require_project_read(existing["project_id"], current)
+        if finance_transmission_view(existing, scope) is None:
+            raise DomainError("not_found", "Transmission financière introuvable.")
         trans = cf_repo.record_decision(
             settings.tenant_id,
             transmission_id,
@@ -979,5 +1035,5 @@ def setup_culture_finances_routes(
             requested_complements=body.requested_complements,
             expected_version=body.expected_version,
         )
-        return {"transmission": trans}
+        return {"transmission": finance_transmission_view(trans, scope)}
 

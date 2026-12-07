@@ -1,4 +1,4 @@
-import {useEffect, useState, useCallback} from 'react';
+import {useEffect, useState, useCallback, useId} from 'react';
 import {
   Landmark,
   Scale,
@@ -29,15 +29,17 @@ export interface TransmissionItem {
     title?: string;
     exercise?: number;
     variants?: Array<{
-      id: string;
+      id?: string;
       label: string;
       tax_basis: string;
       amount_cents: number;
       subsidies_cents: number;
-      hypothesis: string;
+      hypothesis?: string;
+      remaining_cents?: number;
     }>;
   };
   attached_document_ids: string[];
+  attached_documents_restricted?: boolean;
   requested_complements?: string;
   decision_opinion?: string;
   decision_motivation?: string;
@@ -130,28 +132,30 @@ const OPINIONS: Record<string,string> = {
   favorable:'Favorable', favorable_avec_reserves:'Favorable avec réserves',
   demande_complements:'Demande de compléments', defavorable:'Défavorable',
 };
+type Opinion = 'favorable' | 'favorable_avec_reserves' | 'demande_complements' | 'defavorable';
+const EMPTY_DECISION = {opinion: '' as Opinion | '', motivation: '', reference: '', complements: ''};
 
 export function ArbitrationPanel() {
   const {api, bootstrap, session, commissions, state} = useWorkspace();
   const demo = session?.public_demo === true;
-  const canWrite = !demo && bootstrap?.permissions?.workspace?.write === true;
+  const finance = commissions.find(commission => commission.id === 'commission-1');
+  const canWrite = !demo && bootstrap?.permissions?.workspace?.write === true && finance?.can_edit === true;
 
   const [transmissions, setTransmissions] = useState<TransmissionItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [selectedItem, setSelectedItem] = useState<TransmissionItem | null>(null);
+  const selectedItem = transmissions.find(item => item.id === selectedId);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  // Decision form state
-  const [opinion, setOpinion] = useState<
-    'favorable' | 'favorable_avec_reserves' | 'demande_complements' | 'defavorable'
-  >('favorable');
-  const [motivation, setMotivation] = useState(
-    'Avis favorable rendu après examen de la Variante A. Le montant prévisionnel et les cofinancements sont conformes aux orientations budgétaires communales 2027.'
-  );
-  const [decisionRef, setDecisionRef] = useState('DELIB-2027-06-42');
-  const [complements, setComplements] = useState('');
+  const [draft, setDraft] = useState<{id: string | null; values: typeof EMPTY_DECISION}>({id: null, values: EMPTY_DECISION});
+  const decision = draft.id === selectedId ? draft.values : EMPTY_DECISION;
+  const {opinion, motivation, reference, complements} = decision;
+  const fieldId = useId();
+  const decisionAlreadyRecorded = selectedItem?.status === 'avis_rendu' || selectedItem?.status === 'complements_requis';
+  const needsComplements = opinion === 'demande_complements';
+  const decisionReady = Boolean(opinion && motivation.trim() && (needsComplements ? complements.trim() : reference.trim()));
+  const updateDecision = (change: Partial<typeof EMPTY_DECISION>) => setDraft({id: selectedId, values: {...decision, ...change}});
   const [busy, setBusy] = useState(false);
 
   const loadTransmissions = useCallback(async () => {
@@ -173,41 +177,19 @@ export function ArbitrationPanel() {
     void loadTransmissions();
   }, [loadTransmissions]);
 
-  useEffect(() => {
-    if (!selectedId) {
-      setSelectedItem(null);
-      return;
-    }
-    const current = transmissions.find((t) => t.id === selectedId);
-    if (current) {
-      setSelectedItem(current);
-      if (current.decision_opinion) {
-        setOpinion(current.decision_opinion as any);
-      }
-      if (current.decision_motivation) {
-        setMotivation(current.decision_motivation);
-      }
-      if (current.decision_ref) {
-        setDecisionRef(current.decision_ref);
-      }
-      if (current.requested_complements) {
-        setComplements(current.requested_complements);
-      }
-    }
-  }, [selectedId, transmissions]);
-
   const handleRecordDecision = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canWrite || !selectedItem || busy) return;
+    if (!canWrite || !selectedItem || busy || decisionAlreadyRecorded || !decisionReady) return;
     setBusy(true);
     setError('');
     setSuccess('');
     try {
       await api.decideFinanceTransmission(selectedItem.id, {
         opinion,
-        motivation,
-        decision_ref: decisionRef,
-        requested_complements: opinion === 'demande_complements' ? complements : ''
+        motivation: motivation.trim(),
+        decision_ref: needsComplements ? '' : reference.trim(),
+        requested_complements: needsComplements ? complements.trim() : '',
+        expected_version: selectedItem.version,
       });
       setSuccess('Décision d’arbitrage enregistrée et notifiée au dossier.');
       await loadTransmissions();
@@ -277,7 +259,8 @@ export function ArbitrationPanel() {
               <button
                 key={t.id}
                 className={`transmission-list-item ${selectedId === t.id ? 'selected' : ''}`}
-                onClick={() => setSelectedId(t.id)}
+                disabled={busy}
+                onClick={() => {if (t.id !== selectedId) setDraft({id: t.id, values: EMPTY_DECISION}); setSelectedId(t.id);}}
               >
                 <div className="flex items-center justify-between gap-2">
                   <strong className="text-xs">{t.project_id}</strong>
@@ -334,7 +317,7 @@ export function ArbitrationPanel() {
                   <FileText size={16} className="text-primary shrink-0" aria-hidden="true" />
                   <span><strong>{reference}</strong> · Référence transmise</span>
                 </li>)}
-              </ul> : <p className="text-xs text-muted-foreground">Aucune pièce référencée dans cette transmission.</p>}
+              </ul> : <p className="text-xs text-muted-foreground">{selectedItem.attached_documents_restricted ? 'Les pièces restent dans le dossier source avec ses autorisations.' : 'Aucune pièce référencée dans cette transmission.'}</p>}
             </div>
 
             {/* Comparaison des Scénarios Budgétaires */}
@@ -350,23 +333,16 @@ export function ArbitrationPanel() {
                 {variants.map((v, i) => {
                   const expense = v.amount_cents;
                   const subsidies = v.subsidies_cents;
-                  const remainder = expense - subsidies;
+                  const remainder = v.remaining_cents ?? Math.max(0, expense - subsidies);
                   return (
                     <div
                       key={v.id || i}
-                      className={`variant-card ${i === 0 ? 'recommended' : ''}`}
+                      className="variant-card"
                     >
                       <div className="variant-card-title">
                         <span>{v.label}</span>
-                        {i === 0 && (
-                          <span className="text-[11px] font-bold text-sky-700 bg-sky-100 px-2 py-0.5 rounded">
-                            Privilégiée
-                          </span>
-                        )}
                       </div>
-                      <p className="text-xs text-muted-foreground italic">
-                        {v.hypothesis || 'Configuration standard'}
-                      </p>
+                      {v.hypothesis && <p className="text-xs text-muted-foreground italic">{v.hypothesis}</p>}
 
                       <div className="mt-2 text-xs flex flex-col gap-1.5 border-t border-border pt-2">
                         <div className="flex justify-between">
@@ -391,7 +367,7 @@ export function ArbitrationPanel() {
             </div>
 
             {/* FORMULAIRE DE DÉCISION / ARBITRAGE */}
-            {!canWrite || selectedItem.status==='avis_rendu' ? <section className="decision-form-box" aria-label="Décision financière">
+            {!canWrite || decisionAlreadyRecorded ? <section className="decision-form-box" aria-label="Décision financière">
               <h4 className="font-semibold text-sm">Décision financière</h4>
               {selectedItem.decision_opinion ? <div className="space-y-2 text-sm">
                 <p><strong>{OPINIONS[selectedItem.decision_opinion] || selectedItem.decision_opinion}</strong>{selectedItem.decided_at&&` · ${parseDateTimeFr(selectedItem.decided_at)}`}</p>
@@ -414,8 +390,9 @@ export function ArbitrationPanel() {
                     name="opinion"
                     value="favorable"
                     checked={opinion === 'favorable'}
-                    onChange={() => setOpinion('favorable')}
-                    disabled={!canWrite}
+                    onChange={() => updateDecision({opinion: 'favorable'})}
+                    disabled={busy}
+                    required
                   />
                   <span>Avis Favorable</span>
                 </label>
@@ -426,8 +403,8 @@ export function ArbitrationPanel() {
                     name="opinion"
                     value="favorable_avec_reserves"
                     checked={opinion === 'favorable_avec_reserves'}
-                    onChange={() => setOpinion('favorable_avec_reserves')}
-                    disabled={!canWrite}
+                    onChange={() => updateDecision({opinion: 'favorable_avec_reserves'})}
+                    disabled={busy}
                   />
                   <span>Favorable avec réserves</span>
                 </label>
@@ -438,8 +415,8 @@ export function ArbitrationPanel() {
                     name="opinion"
                     value="demande_complements"
                     checked={opinion === 'demande_complements'}
-                    onChange={() => setOpinion('demande_complements')}
-                    disabled={!canWrite}
+                    onChange={() => updateDecision({opinion: 'demande_complements'})}
+                    disabled={busy}
                   />
                   <span>Demande de compléments</span>
                 </label>
@@ -450,59 +427,64 @@ export function ArbitrationPanel() {
                     name="opinion"
                     value="defavorable"
                     checked={opinion === 'defavorable'}
-                    onChange={() => setOpinion('defavorable')}
-                    disabled={!canWrite}
+                    onChange={() => updateDecision({opinion: 'defavorable'})}
+                    disabled={busy}
                   />
                   <span>Avis Défavorable</span>
                 </label>
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold">Référence délibération officielle</label>
+              {!needsComplements && <div className="flex flex-col gap-1.5">
+                <label htmlFor={`${fieldId}-reference`} className="text-xs font-semibold">Référence de délibération</label>
                 <input
+                  id={`${fieldId}-reference`}
                   type="text"
-                  value={decisionRef}
-                  onChange={(e) => setDecisionRef(e.target.value)}
-                  placeholder="ex: DELIB-2027-06-42"
-                  disabled={!canWrite}
+                  value={reference}
+                  onChange={(e) => updateDecision({reference: e.target.value})}
+                  disabled={busy}
                   className="border border-border rounded p-2 text-sm bg-background font-mono"
+                  maxLength={100}
                   required
                 />
-              </div>
+              </div>}
 
               {opinion === 'demande_complements' && (
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-amber-800">
+                  <label htmlFor={`${fieldId}-complements`} className="text-xs font-semibold text-amber-800">
                     Compléments demandés à la Commission Culture
                   </label>
                   <textarea
+                    id={`${fieldId}-complements`}
                     rows={2}
                     value={complements}
-                    onChange={(e) => setComplements(e.target.value)}
+                    onChange={(e) => updateDecision({complements: e.target.value})}
                     placeholder="Préciser les justificatifs ou réductions budgétaires demandées..."
-                    disabled={!canWrite}
+                    disabled={busy}
                     className="border border-border rounded p-2 text-sm bg-background"
+                    maxLength={2000}
                     required
                   />
                 </div>
               )}
 
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold">Avis motivé de la Commission Finances</label>
+                <label htmlFor={`${fieldId}-motivation`} className="text-xs font-semibold">Avis motivé de la Commission Finances</label>
                 <textarea
+                  id={`${fieldId}-motivation`}
                   rows={3}
                   value={motivation}
-                  onChange={(e) => setMotivation(e.target.value)}
+                  onChange={(e) => updateDecision({motivation: e.target.value})}
                   placeholder="Motivation détaillée de la commission..."
-                  disabled={!canWrite}
+                  disabled={busy}
                   className="border border-border rounded p-2 text-sm bg-background"
+                  maxLength={5000}
                   required
                 />
               </div>
 
               {canWrite && (
                 <div className="flex justify-end gap-2 mt-2">
-                  <Button type="submit" disabled={busy}>
+                  <Button type="submit" disabled={busy||!decisionReady}>
                     <ShieldCheck size={16} className="mr-1" />
                     {busy ? 'Enregistrement…' : 'Enregistrer la décision d’arbitrage'}
                   </Button>

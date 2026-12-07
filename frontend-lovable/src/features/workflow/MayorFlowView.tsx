@@ -67,7 +67,8 @@ function WorkflowExamples({canSimulate,canDraft}:{canSimulate:boolean;canDraft:b
   const visibleDossiers=dossiers.filter(dossier=>commission.allowedDossierIds.includes(dossier.id)
     || (canSimulate&&dossier.commissionId===activeCommissionId&&dossier.id.startsWith('SIM-')));
   const requested=params.get('dossier');
-  const dossierId=visibleDossiers.find(dossier=>dossier.id===requested)?.id??visibleDossiers[0]?.id??'';
+  const requestedDossier=visibleDossiers.find(dossier=>dossier.id===requested);
+  const dossierId=requestedDossier?.id??visibleDossiers[0]?.id??'';
   const launchRequested=canSimulate&&params.get('launch')==='1';
   const [launchOpen,setLaunchOpen]=useState(launchRequested);
 
@@ -87,6 +88,14 @@ function WorkflowExamples({canSimulate,canDraft}:{canSimulate:boolean;canDraft:b
     setLaunchOpen(false);
     openSection('validation',newDossier.id);
     toast.info('Circuit ajouté à la recette locale.');
+  }
+
+  if(activeTab!=='concepteur'&&requested&&!requestedDossier) {
+    return <main className="content workflow-unavailable">
+      <h1>Circuit indisponible pour ce profil</h1>
+      <p>Changez de personne ou ouvrez la liste des circuits de ce profil.</p>
+      <div><Button asChild><a href={workflowLink(activeTab)}>Voir les circuits de ce profil</a></Button></div>
+    </main>;
   }
 
   const Surface = activeTab === 'concepteur' ? 'div' : 'main';
