@@ -33,10 +33,10 @@ export function MemberInvitationForm({onChanged}:{onChanged:()=>Promise<unknown>
   <DialogContent>
    <DialogHeader>
     <DialogTitle>Inviter un membre</DialogTitle>
-    <DialogDescription>La personne recevra un lien valable 24 heures pour choisir son mot de passe et configurer la double authentification. Vous pourrez ensuite confirmer ses accès.</DialogDescription>
+    <DialogDescription>La personne a 24 heures pour vérifier son email, choisir son mot de passe et configurer la double authentification. Pour renvoyer un lien expiré, utilisez la même adresse.</DialogDescription>
    </DialogHeader>
    {sent
-    ?<><p role="status">Invitation envoyée. Le compte figure parmi les membres à autoriser.</p><DialogFooter><Button type="button" onClick={()=>{setOpen(false);setSent(false);}}>Terminer</Button></DialogFooter></>
+    ?<><p role="status">Lien d’activation envoyé. Retrouvez le compte et ses droits dans Membres.</p><DialogFooter><Button type="button" onClick={()=>{setOpen(false);setSent(false);}}>Terminer</Button></DialogFooter></>
     :<form onSubmit={invite} className="space-y-4">
      <label className="block">Prénom<input className="block w-full" name="given_name" autoComplete="given-name" maxLength={80} required/></label>
      <label className="block">Nom<input className="block w-full" name="family_name" autoComplete="family-name" maxLength={80} required/></label>

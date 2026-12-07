@@ -85,6 +85,7 @@ class KeycloakInvitations:
             })
             if response.status_code not in {201, 409}:
                 raise ValueError("Invalid identity response")
+            actions = ACTIVATION_ACTIONS
             if response.status_code == 201:
                 location = urlsplit(response.headers.get("location", "").rstrip("/"))
                 if (location.scheme != "https" or location.netloc not in self.user_origins or location.query
@@ -98,10 +99,19 @@ class KeycloakInvitations:
                         and matches[0].get("email", "").lower() == email
                         and matches[0].get("attributes", {}).get("mandat_invitation") == [marker]):
                     raise DomainError("conflict", "Cette adresse est déjà liée à un compte. Utilisez la demande d’accès existante.")
-                subject = str(UUID(matches[0]["id"]))
+                existing = matches[0]
+                subject = str(UUID(existing["id"]))
+                required = existing.get("requiredActions") or []
+                if not isinstance(required, list):
+                    raise ValueError("Invalid identity response")
+                actions = [action for action in ACTIVATION_ACTIONS if action != "VERIFY_EMAIL" and action in required]
+                if existing.get("emailVerified") is not True:
+                    actions.insert(0, "VERIFY_EMAIL")
+                if not actions:
+                    raise DomainError("conflict", "Ce compte a terminé son activation. Il peut se connecter avec son mot de passe et son code de double authentification.")
             remember(subject)
             send = http.put(f"{self.users}/{subject}/execute-actions-email", headers=headers,
-                            params={"lifespan": ACTIVATION_TTL}, json=ACTIVATION_ACTIONS)
+                            params={"lifespan": ACTIVATION_TTL}, json=actions)
             if send.status_code != 204:
                 raise ValueError("Invitation delivery not accepted")
         except (httpx.HTTPError, KeyError, TypeError, ValueError, AttributeError):
@@ -168,10 +178,6 @@ def register_member_invitation(app, repo, tenant, actor, identity, login, govern
                     raise DomainError("conflict", "Attendez deux minutes avant de demander un nouvel envoi.")
                 if previous and previous["verified_at"] is not None:
                     raise DomainError("conflict", "Ce compte a déjà configuré sa connexion. Utilisez la gestion de ses accès.")
-                if previous and previous["subject"]:
-                    member = identity.get_active(identity.actor_id(provider.issuer, previous["subject"]))
-                    if member:
-                        raise DomainError("conflict", "Ce compte a déjà accès à l’espace.")
                 marker = previous["marker"] if previous else secrets.token_urlsafe(27)
                 if previous and previous["issuer"] != provider.issuer:
                     raise DomainError("conflict", "Le fournisseur de cette invitation a changé.")

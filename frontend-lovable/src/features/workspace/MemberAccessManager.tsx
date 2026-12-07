@@ -79,7 +79,12 @@ function MemberRow({member,canManage,api,reload,onChanged}:{member:AccessMember;
  }
  const storedRole=accessRoleLabels[member.role as MemberRole]||member.role_label||'Accès partagé';
  return <article className="access-member" aria-labelledby={id}>
-  <div className="access-member-identity"><h3 id={id}>{member.display_name}{member.is_current&&<small>Votre compte</small>}</h3>{member.email&&<p>{member.email}</p>}<p>{storedRole}{member.active===false?' · Accès désactivé':member.active===true?' · Accès autorisé':''}</p></div>
+  <div className="access-member-identity">
+   <h3 id={id}>{member.display_name}{member.is_current&&<small>Votre compte</small>}</h3>
+   {member.email&&<p>{member.email}</p>}
+   <p>{storedRole}{member.active===false?' · Accès désactivé':member.active===true?' · Droits autorisés':''}</p>
+   {member.kind==='institutional_identity'&&member.identity_verified===false&&<p>Première connexion en attente</p>}
+  </div>
   {canManage?<form className="access-member-form" onSubmit={event=>{event.preventDefault();void save();}} aria-busy={busy}>
    <div className="access-role-field"><label htmlFor={`${id}-role`}>Rôle de {member.display_name}</label><select id={`${id}-role`} value={draft.role} onChange={event=>setDraft(previous=>({...previous,role:event.target.value as MemberRole}))} disabled={busy}>{(['reader','editor','admin'] as const).map(role=><option key={role} value={role}>{accessRoleLabels[role]}</option>)}</select></div>
    <label className="access-check"><input type="checkbox" checked={draft.active} onChange={event=>setDraft(previous=>({...previous,active:event.target.checked}))} disabled={busy}/>Autoriser la connexion de {member.display_name}</label>

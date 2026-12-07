@@ -32,6 +32,7 @@ MUNICIPAL_INTRODUCTION = re.compile(
     r"^(?:la\s+commune(?:\s+à\s+configurer)?\s+est|(?:nous\s+)?configurons)\s+",
     re.I,
 )
+FICTITIOUS_OPENING = re.compile(r"^([^.,!?\r\n]{1,140}),\s+((?:une\s+)?commune\s+fictive\b.*)", re.I | re.S)
 
 
 class RevisionInput(BaseModel):
@@ -189,8 +190,14 @@ class MunicipalEnrollment:
         fictional = False
         if not start["commune"] and not body.commune_code:
             introduction = MUNICIPAL_INTRODUCTION.match(text)
-            if introduction:
-                parts = re.split(r"(?<=[.!?])\s+|[\r\n]+", text[introduction.end():], maxsplit=1)
+            declaration = text[introduction.end():] if introduction else text
+            fictitious_opening = FICTITIOUS_OPENING.match(declaration)
+            if fictitious_opening:
+                municipality, context = fictitious_opening.groups()
+                municipality = municipality.strip()
+                fictional = True
+            elif introduction:
+                parts = re.split(r"(?<=[.!?])\s+|[\r\n]+", declaration, maxsplit=1)
                 municipality = parts[0].strip().rstrip(".!?")
                 context = parts[1] if len(parts) == 2 else ""
                 fictional = bool(re.search(r"\bcommune fictive\b", normalized(context)))

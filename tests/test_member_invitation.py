@@ -37,7 +37,7 @@ def trial(monkeypatch, tmp_path):
     provider_class = KeycloakInvitations
     subject = str(uuid4())
     users = "https://identity.example/admin/realms/town/users"
-    state = {"calls": [], "created": None, "delivery": 204}
+    state = {"calls": [], "created": None, "delivery": 204, "sent_actions": []}
 
     def keycloak(request):
         state["calls"].append((request.method, request.url.path))
@@ -61,7 +61,7 @@ def trial(monkeypatch, tmp_path):
             return httpx.Response(200, json=[state["created"]])
         assert request.url.path.endswith(f"/{subject}/execute-actions-email")
         assert request.url.params["lifespan"] == str(ACTIVATION_TTL)
-        assert json.loads(request.content) == ACTIVATION_ACTIONS
+        state["sent_actions"].append(json.loads(request.content))
         return httpx.Response(state["delivery"])
 
     with httpx.Client(transport=httpx.MockTransport(keycloak)) as transport:
@@ -90,6 +90,7 @@ def test_admin_invites_an_account_without_a_password_or_workspace_access(trial):
     sent = client.post(ROUTE, json=INVITE, headers=HEADERS)
     assert sent.status_code == 201
     assert sent.json() == {"status": "sent", "expires_in": ACTIVATION_TTL}
+    assert state["sent_actions"] == [ACTIVATION_ACTIONS]
     member_id = app.state.identities.actor_id(ISSUER, subject)
     roster = client.get("/api/v1/organization/members").json()
     assert roster["capabilities"]["invitations"] is True
@@ -103,6 +104,11 @@ def test_admin_invites_an_account_without_a_password_or_workspace_access(trial):
     roster = client.get("/api/v1/organization/members").json()
     member = next(item for item in roster["items"] if item["id"] == member_id)
     assert member["identity_verified"] and not member["active"]
+    with app.state.repo._transaction() as db:
+        db.execute("UPDATE member_invitations SET attempted_at=?", (time.time() - 180,))
+    calls = len(state["calls"])
+    assert client.post(ROUTE, json=INVITE, headers=HEADERS).status_code == 409
+    assert len(state["calls"]) == calls
 
 
 def test_unconfirmed_delivery_retries_only_the_account_created_by_this_invitation(trial):
@@ -117,6 +123,37 @@ def test_unconfirmed_delivery_retries_only_the_account_created_by_this_invitatio
     state["delivery"] = 204
     assert client.post(ROUTE, json=INVITE, headers=HEADERS).status_code == 201
     assert sum(path.endswith("/execute-actions-email") for _, path in state["calls"]) == 2
+
+
+def test_prepared_permissions_do_not_block_resending_unfinished_activation(trial):
+    app, client, actors, subject, state = trial
+    use_member(app, client, actors["admin"])
+    assert client.post(ROUTE, json=INVITE, headers=HEADERS).status_code == 201
+    member_id = app.state.identities.actor_id(ISSUER, subject)
+    grant = client.patch("/api/v1/organization/members/" + member_id,
+                         json={"active": True, "role": "editor", "expected_revision": 0}, headers=HEADERS)
+    assert grant.status_code == 200
+    with app.state.repo._transaction() as db:
+        db.execute("UPDATE member_invitations SET attempted_at=?", (time.time() - 180,))
+    state["created"].update(emailVerified=True, requiredActions=["UPDATE_PASSWORD", "CONFIGURE_TOTP"])
+    resent = client.post(ROUTE, json=INVITE, headers=HEADERS)
+    assert resent.status_code == 201
+    assert state["sent_actions"] == [ACTIVATION_ACTIONS, ["UPDATE_PASSWORD", "CONFIGURE_TOTP"]]
+    member = app.state.identities.get_active(member_id)
+    assert member["role"] == "editor" and member["revision"] == 1
+
+
+def test_completed_keycloak_activation_is_not_reissued_while_local_proof_is_pending(trial):
+    app, client, actors, _, state = trial
+    use_member(app, client, actors["admin"])
+    assert client.post(ROUTE, json=INVITE, headers=HEADERS).status_code == 201
+    state["created"].update(emailVerified=True, requiredActions=[])
+    with app.state.repo._transaction() as db:
+        assert db.execute("SELECT verified_at FROM member_invitations").fetchone()[0] is None
+        db.execute("UPDATE member_invitations SET attempted_at=?", (time.time() - 180,))
+    result = client.post(ROUTE, json=INVITE, headers=HEADERS)
+    assert result.status_code == 409 and result.json()["error"]["code"] == "conflict"
+    assert state["sent_actions"] == [ACTIVATION_ACTIONS]
 
 
 def test_preexisting_identity_cannot_be_taken_over_by_an_invite(trial):

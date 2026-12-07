@@ -249,7 +249,11 @@ def test_table_relations_preserve_workbook_source_locators():
     assert results["accueil"]["preferred"] == "Mairie"
 
 
-def test_private_enrollment_is_scoped_to_active_administrators_and_their_own_draft(tmp_path, monkeypatch):
+@pytest.mark.parametrize("opening", [
+    "La commune à configurer est Montdes-Aulnes. C’est une commune fictive, sans code INSEE ni site officiel.",
+    "Montdes-Aulnes, commune fictive sans code INSEE ni site officiel.",
+])
+def test_private_enrollment_is_scoped_to_active_administrators_and_their_own_draft(tmp_path, monkeypatch, opening):
     from travaux import enrollment_sources
     from travaux.auth import SessionStore
     from travaux.identity import IdentityStore
@@ -292,7 +296,7 @@ def test_private_enrollment_is_scoped_to_active_administrators_and_their_own_dra
     assert {"role": "user", "text": "Réponse interne de la collectivité"} in state["messages"]
     assert service.get(other)["revision"] == 0
     briefing = (
-        "La commune à configurer est Montdes-Aulnes. C’est une commune fictive, sans code INSEE ni site officiel.\n"
+        opening + "\n"
         "Le Service Culture dépend de la Direction générale des services. "
         "Les Finances rendent un avis sur le budget de la fête."
     )

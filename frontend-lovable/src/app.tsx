@@ -12,7 +12,7 @@ import {Projects} from './features/workspace/Projects';
 import {ProjectDetail} from './features/workspace/ProjectDetail';
 import {Mail} from './features/workspace/Mail';
 import {Settings} from './features/workspace/Settings';
-import {FirstConnectionGuide} from './features/workspace/FirstConnectionGuide';
+import {ResumeReviewAfterSignIn} from './features/workspace/ResumeReviewAfterSignIn';
 import {preservePanels} from './features/workspace/panel-lifecycle';
 import {ReviewPage,LegacySummaryRedirect,AllActions} from './features/workspace/ServicePages';
 import '@fontsource-variable/dm-sans';
@@ -46,7 +46,7 @@ function Root(){
   <Suspense fallback={<main className="content"><p role="status">Ouverture de votre espace…</p></main>}>
    <WorkspaceProvider><OrganizationModulesProvider><ValidationDossiersProvider>
     <AuthGate>
-     <FirstConnectionGuide/>
+     <ResumeReviewAfterSignIn/>
      <Shell><div id="main-content" tabIndex={-1}>
       <Suspense fallback={<main className="content"><p role="status">Ouverture de la page…</p></main>}><Outlet/></Suspense>
      </div></Shell>
