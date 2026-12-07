@@ -32,7 +32,7 @@ export interface EnrollmentState {
   revision: number;
   stage: 'interview' | 'review' | 'published';
   messages: Array<{role:'assistant' | 'user'; text:string}>;
-  commune: {name:string; code?:string | null} | null;
+  commune: {name:string; code?:string | null; fictional?:boolean} | null;
   commune_choices: Array<{name:string; code:string; department?:string | null}>;
   sources: EnrollmentSource[];
   items: EnrollmentItem[];

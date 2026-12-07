@@ -483,8 +483,14 @@ export function ArbitrationPanel() {
               </div>
 
               {canWrite && (
-                <div className="flex justify-end gap-2 mt-2">
-                  <Button type="submit" disabled={busy||!decisionReady}>
+                <div className="flex flex-wrap justify-end gap-2 mt-2">
+                  {opinion&&!decisionReady&&<p id={`${fieldId}-decision-fields`} className="w-full text-xs text-muted-foreground">
+                    {needsComplements
+                      ? 'Indiquez les compléments demandés et le motif de votre demande.'
+                      : 'Indiquez le motif de l’avis et la référence de la délibération.'}
+                  </p>}
+                  <Button type="submit" disabled={busy||!decisionReady}
+                    aria-describedby={opinion&&!decisionReady?`${fieldId}-decision-fields`:undefined}>
                     <ShieldCheck size={16} className="mr-1" />
                     {busy ? 'Enregistrement…' : 'Enregistrer la décision d’arbitrage'}
                   </Button>

@@ -3,6 +3,7 @@ export interface PlanningAction extends NativeAction {start?:string;progress?:nu
 export interface CalendarEvent {id:string;title:string;start:string;end:string;all_day:boolean;calendar_name:string;project_id:string;status:string;source_url:string}
 export interface GanttTask {id:string;name:string;start:string;end:string;progress:number;dependencies:string[];custom_class:string}
 export function validDay(value:unknown):value is string;
+export function parseCivilDayInput(value:string):string|null;
 export function dayFromGanttDate(value:unknown):string;
 export function initialPlanningMonth(hash:string,today?:Date,groups?:Parameters<typeof timelineOverview>[0],preferDemoSchedules?:boolean):string;
 export function initialPlanningView(hash:string,narrow:boolean):'list'|'timeline';

@@ -281,7 +281,9 @@ def test_private_enrollment_is_scoped_to_active_administrators_and_their_own_dra
         "id": "geo:05001", "kind": "web", "title": "Commune fictive", "excerpt": "Code INSEE 05001",
     }])
     entered = "Saint-Clair"
-    state = service.message(creator, MessageInput(revision=0, text=entered))
+    state = service.message(creator, MessageInput(
+        revision=0, text=f"La commune est {entered}. La DGS coordonne l’enrôlement.",
+    ))
     assert state["research"] == "unavailable"
     state = service.message(creator, MessageInput(revision=state["revision"], text="Réponse interne de la collectivité"))
     state = service.research(creator, RevisionInput(revision=state["revision"]))
@@ -289,6 +291,18 @@ def test_private_enrollment_is_scoped_to_active_administrators_and_their_own_dra
     assert state["commune"]["code"] == "05001" and state["research"] == "ready"
     assert {"role": "user", "text": "Réponse interne de la collectivité"} in state["messages"]
     assert service.get(other)["revision"] == 0
+    briefing = (
+        "La commune à configurer est Montdes-Aulnes. C’est une commune fictive, sans code INSEE ni site officiel.\n"
+        "Le Service Culture dépend de la Direction générale des services. "
+        "Les Finances rendent un avis sur le budget de la fête."
+    )
+    fictitious = service.message(other, MessageInput(revision=0, text=briefing))
+    assert fictitious["commune"]["name"] == "Montdes-Aulnes"
+    assert fictitious["research"] == "unavailable"
+    assert any("Le Service Culture dépend" in item["excerpt"] for item in fictitious["sources"])
+    fictitious = service.research(other, RevisionInput(revision=fictitious["revision"]))
+    assert fictitious["commune"]["code"] is None
+    assert calls == [entered, entered]
     with pytest.raises(DomainError, match="réservé"):
         service.get({**creator, "tenant_id": "elsewhere"})
     repo.close()

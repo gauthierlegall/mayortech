@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dayFromGanttDate,initialPlanningMonth,validDay,scheduleOf,schedulePatch,scheduleFormPatch,ganttTasks,calendarEventsOf,safeCalendarUrl,monthWindow,shiftMonth,timelinePlacement} from './planning-model.mjs';
+import {dayFromGanttDate,initialPlanningMonth,validDay,parseCivilDayInput,scheduleOf,schedulePatch,scheduleFormPatch,ganttTasks,calendarEventsOf,safeCalendarUrl,monthWindow,shiftMonth,timelinePlacement} from './planning-model.mjs';
+
+test('action date entry accepts optional French dates, mobile digits and pasted ISO without changing calendar days',()=>{
+ assert.equal(parseCivilDayInput('  '),'');
+ assert.equal(parseCivilDayInput(' 18/12/2026 '),'2026-12-18');
+ assert.equal(parseCivilDayInput('8/2/2027'),'2027-02-08');
+ assert.equal(parseCivilDayInput('18122026'),'2026-12-18');
+ assert.equal(parseCivilDayInput('2026-12-18'),'2026-12-18');
+ assert.equal(parseCivilDayInput('29/02/2028'),'2028-02-29');
+ for(const invalid of ['12/18/2026','31/02/2026','29/02/2026','01/01/0000','18/12/26','2026-12-18T00:00:00Z'])
+  assert.equal(parseCivilDayInput(invalid),null);
+});
 
 test('planning links open the requested civil month and ignore invalid dates',()=>{
  const today=new Date(2027,3,18);

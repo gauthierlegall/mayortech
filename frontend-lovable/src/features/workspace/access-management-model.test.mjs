@@ -45,8 +45,20 @@ test('saved identity DTO actor_id is normalized and a changed session cannot pub
 
 test('project access rejects mismatched project and absent revision rather than inventing zero',()=>{
  assert.equal(access.projectAccessDto(dossier,'project-a').revision,4);
+ assert.equal(access.projectAccessDto({...dossier,administrators_have_access:false},'project-a').administrators_have_access,false);
  assert.throws(()=>access.projectAccessDto(dossier,'project-b'));
  assert.throws(()=>access.projectAccessDto({...dossier,revision:undefined},'project-a'));
+ assert.throws(()=>access.projectAccessDto({...dossier,administrators_have_access:undefined},'project-a'));
+});
+
+test('dossier roster lists every active admin only when the dossier grants inherited access',()=>{
+ const direct={id:'creator',role:'admin',display_name:'Alix',active:true};
+ const other={id:'other',role:'admin',display_name:'Nora',active:true};
+ const inactive={id:'inactive',role:'admin',display_name:'Inactif',active:false};
+ const members=[direct,other,inactive,member];
+ const items=members.filter(item=>item!==other);
+ assert.deepEqual(access.projectAdministratorRoster({...dossier,items},members),[direct,other]);
+ assert.deepEqual(access.projectAdministratorRoster({...dossier,items,administrators_have_access:false},members),[direct]);
 });
 
 test('only active non-admin members receive explicit dossier grants',()=>{

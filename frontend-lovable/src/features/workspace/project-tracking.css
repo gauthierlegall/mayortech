@@ -134,6 +134,7 @@
   .review-page .review-detail { margin-top: 10px; }
 }
 @media (max-width: 600px) {
+  .form-stack.action-create-form { gap: 12px; }
   .projects-search { max-width: none; flex-basis: 100%; }
   .projects-toolbar select { flex: 1 1 120px; }
   .projects-workbench .project-list .project-row { padding: 10px 12px; }

@@ -1,6 +1,14 @@
 export function validDay(value){
  return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
 }
+
+export function parseCivilDayInput(value){
+ const text=value.trim();
+ if(!text)return '';
+ const french=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text)||/^(\d{2})(\d{2})(\d{4})$/.exec(text);
+ const iso=french?`${french[3]}-${french[2].padStart(2,'0')}-${french[1].padStart(2,'0')}`:text;
+ return validDay(iso)&&!iso.startsWith('0000-')?iso:null;
+}
 export function dayFromGanttDate(value){
  if(!(value instanceof Date)||!Number.isFinite(value.getTime()))return '';
  return `${String(value.getFullYear()).padStart(4,'0')}-${String(value.getMonth()+1).padStart(2,'0')}-${String(value.getDate()).padStart(2,'0')}`;

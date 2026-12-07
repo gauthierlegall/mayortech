@@ -32,11 +32,14 @@ def register_member_routes(app, repo, tenant, actor, settings, *, members, gover
 
     def access(project_id, current):
         admin(current)
-        access_scope(repo, current).require_project(project_id)
         with repo._lock:
+            access_scope(repo, current).require_project(project_id)
+            project = repo._db.execute("SELECT commission_id, visibility FROM projects WHERE tenant_id=? AND id=?",
+                                       (tenant, project_id)).fetchone()
+            admin_inherited = (project["commission_id"] or "commission-3") == "commission-3" and project["visibility"] != "restricted"
             version = repo._db.execute("SELECT revision FROM project_acl_versions WHERE tenant_id=? AND project_id=?", (tenant, project_id)).fetchone()
             rows = repo._db.execute("SELECT m.actor_id AS id,m.display_name,m.role FROM project_grants g JOIN identity_members m ON m.tenant_id=g.tenant_id AND m.actor_id=g.actor_id WHERE g.tenant_id=? AND g.project_id=? AND m.active=1 ORDER BY m.display_name,m.actor_id", (tenant, project_id)).fetchall()
-        return {"project_id": project_id, "revision": version[0] if version else 0, "items": [dict(row) for row in rows], "administrators_have_access": True}
+        return {"project_id": project_id, "revision": version[0] if version else 0, "items": [dict(row) for row in rows], "administrators_have_access": admin_inherited}
 
     @app.patch("/api/v1/organization/members/{member_id}")
     def update_member(member_id: str, body: MemberAccess, current=Depends(actor)):

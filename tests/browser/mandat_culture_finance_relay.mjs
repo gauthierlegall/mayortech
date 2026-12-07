@@ -97,8 +97,11 @@ try {
   report.checks.push('Un avis commence vide et ne reprend aucune saisie d’un autre dossier.');
 
   await form.getByRole('radio',{name:'Demande de compléments'}).check();
+  const missingDecisionFields = form.getByText('Indiquez les compléments demandés et le motif de votre demande.');
+  await missingDecisionFields.waitFor();
   await form.getByLabel('Compléments demandés à la Commission Culture').fill('Revoir le coût du scénario en salle.');
   await motivation.fill('Les frais de régie doivent être confirmés.');
+  await missingDecisionFields.waitFor({state:'hidden'});
   assert.equal(await reference.count(),0);
   await form.getByRole('button',{name:'Enregistrer la décision d’arbitrage'}).click();
   await finance.getByRole('region',{name:'Décision financière'}).waitFor();

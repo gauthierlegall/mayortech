@@ -15,7 +15,7 @@ import {getCommissionConfig} from './commissionConfig';
 import {ElectedWorkspaceLayout} from './ElectedWorkspaceLayout';
 import {demoPeople,DemoPersonSelect} from './DemoPersonSelect';
 import {MandatMonogram} from '@/components/MandatMonogram';
-import {usesMunicipalExamples,workspaceOrganizationName,workspaceDisplayName} from './workspace-presentation.mjs';
+import {usesMunicipalExamples,workspaceAggregateProfileLabel,workspaceOrganizationName,workspaceDisplayName} from './workspace-presentation.mjs';
 import {workflowNavigationHref,workflowSection,workflowSections} from '../workflow/workflow-navigation.mjs';
 import {workflowPresentation} from '../workflow/workflow-presentation.mjs';
 import {useValidationDossiers} from '../workflow/validation/validationStore';
@@ -39,6 +39,8 @@ export function Shell({children}:{children:ReactNode}){
  const person=people.find(item=>item.id===activeCommissionId);
  const organizationName=workspaceOrganizationName(session,state.organization,organization).replace(/^Ville de /i,'');
  const profileName=workspaceDisplayName(session,person?.name||commissionCfg.fullName||commissionCfg.greetingName,state.members)||'Votre compte';
+ const aggregateProfileLabel=workspaceAggregateProfileLabel(session,bootstrap?.role,commissions.length>0);
+ const selectedProfileLabel=activeCommissionId==='all'?aggregateProfileLabel:activeCommission?.name||'Profil de travail';
  const profileInitials=profileName.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toLocaleUpperCase('fr');
  const visibleCommissions=commissions.filter(c=>{
   const req=commissionModules[c.id];
@@ -179,7 +181,7 @@ export function Shell({children}:{children:ReactNode}){
       onChange={e=>void changeProfile(e.target.value)}
       className="w-full text-xs font-medium bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] py-1.5 px-2 text-[#171614] cursor-pointer focus:outline-none focus:border-[#16379E]"
      >
-      <option value="all">Direction Générale</option>
+      <option value="all">{aggregateProfileLabel}</option>
       {isExample&&<option value="elu-maire">Camille Rivel · Maire</option>}
       {visibleCommissions.map(c=>{const cfg=getCommissionConfig(c.id);return <option key={c.id} value={c.id}>{cfg?.shortName || c.name}</option>;})}
      </select>
@@ -262,7 +264,7 @@ export function Shell({children}:{children:ReactNode}){
     <div className="absolute bottom-full left-2 right-2 mb-2 bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] p-2 z-50 text-xs space-y-1 animate-in fade-in duration-100">
      <div className="px-2 py-1.5 border-b border-[#DDD7CB] mb-1">
       <p className="font-medium text-[#171614] truncate">{profileName}</p>
-      <p className="text-[10px] text-[#706B62] truncate">{activeCommission?.name||'Profil de travail'}</p>
+      <p className="text-[10px] text-[#706B62] truncate">{selectedProfileLabel}</p>
      </div>
      {session?.demo && session?.auth_required !== true && (
       <div className="flex items-center gap-2 p-2 text-[#706B62] text-[11px]">
@@ -289,7 +291,7 @@ export function Shell({children}:{children:ReactNode}){
     </span>
     <div className="min-w-0 flex-1">
      <strong className="text-xs font-medium text-[#171614] block truncate">{profileName}</strong>
-     <small className="text-[10px] text-[#706B62] block truncate">{isExample?(commissionCfg.poleSublabel||commissionCfg.shortName):(activeCommission?.name||'Profil de travail')}</small>
+     <small className="text-[10px] text-[#706B62] block truncate">{isExample?(commissionCfg.poleSublabel||commissionCfg.shortName):selectedProfileLabel}</small>
     </div>
     <ChevronDown size={14} className={`text-[#706B62] shrink-0 transition-transform ${isUserMenuOpen ? 'rotate-180' : ''}`} strokeWidth={1.4} />
    </button>

@@ -39,13 +39,17 @@ export async function persistMemberAccess(api,member,draft,assertCurrent=()=>{})
  return saved;
 }
 export function projectAccessDto(raw,projectId){
- if(!object(raw)||raw.project_id!==projectId||!revision(raw.revision)||!Array.isArray(raw.items)||raw.administrators_have_access!==true)throw invalid();
+ if(!object(raw)||raw.project_id!==projectId||!revision(raw.revision)||!Array.isArray(raw.items)||typeof raw.administrators_have_access!=='boolean')throw invalid();
  if(raw.items.some(item=>!object(item)||typeof item.id!=='string'||!item.id||typeof item.display_name!=='string'||!ROLES.includes(item.role))||new Set(raw.items.map(item=>item.id)).size!==raw.items.length)throw invalid();
  return raw;
 }
+export function projectAdministratorRoster(access,members){
+ const granted=new Set(access.items.filter(item=>item.role==='admin').map(item=>item.id));
+ return members.filter(member=>member.active===true&&member.role==='admin'&&(access.administrators_have_access||granted.has(member.id)));
+}
 export function projectGrantPayload(access,member,allowed){
  projectAccessDto(access,access.project_id);
- if(member.active!==true||!['editor','reader'].includes(member.role)||typeof allowed!=='boolean')throw Error('Choisissez un membre actif, lecteur ou éditeur. Les administrateurs disposent déjà de tous les dossiers.');
+ if(member.active!==true||!['editor','reader'].includes(member.role)||typeof allowed!=='boolean')throw Error('Choisissez un membre actif avec le rôle lecteur ou éditeur.');
  return {allowed,expected_revision:access.revision};
 }
 export async function persistProjectAccess(api,access,member,allowed,assertCurrent=()=>{}){

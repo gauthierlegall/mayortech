@@ -10,7 +10,7 @@ import './access-management.css';
 export type MemberRole='admin'|'editor'|'reader';
 export interface AccessMember {id:string;display_name:string;role:string;role_label?:string;active:boolean|null;revision:number|null;identity_verified?:boolean;kind?:string;email?:string;is_current?:boolean}
 export interface MembersCatalog {items:AccessMember[];can_manage:boolean;capabilities?:{identity_provider?:boolean;member_management?:boolean;invitations?:boolean}}
-const explain:Record<MemberRole,string>={admin:'Gère l’espace et accède à tous les dossiers.',editor:'Modifie les dossiers qui lui sont attribués.',reader:'Consulte les dossiers qui lui sont attribués.'};
+const explain:Record<MemberRole,string>={admin:'Gère l’espace et les accès des dossiers qu’il peut consulter.',editor:'Modifie les dossiers qui lui sont attribués.',reader:'Consulte les dossiers qui lui sont attribués.'};
 const message=(failure:unknown)=>failure instanceof Error?failure.message:'Les accès ne peuvent pas être modifiés. Votre saisie reste disponible.';
 const draftOf=(member:AccessMember)=>({role:member.role as MemberRole,active:member.active===true});
 

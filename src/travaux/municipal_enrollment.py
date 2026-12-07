@@ -28,6 +28,10 @@ QUESTION_BY_TOPIC = {
 UNKNOWN = {"je ne sais pas", "je sais pas", "passer", "plus tard", "a confirmer"}
 INSEE = r"(?:\d{5}|2[AB]\d{3})"
 UNAVAILABLE = "La recherche publique est indisponible. Vous pouvez continuer l’entretien ou la relancer."
+MUNICIPAL_INTRODUCTION = re.compile(
+    r"^(?:la\s+commune(?:\s+à\s+configurer)?\s+est|(?:nous\s+)?configurons)\s+",
+    re.I,
+)
 
 
 class RevisionInput(BaseModel):
@@ -181,23 +185,31 @@ class MunicipalEnrollment:
         self._assert_revision(start, body.revision)
         self._assert_editable(start)
         choices = None
+        municipality, context = text, ""
+        fictional = False
         if not start["commune"] and not body.commune_code:
+            introduction = MUNICIPAL_INTRODUCTION.match(text)
+            if introduction:
+                parts = re.split(r"(?<=[.!?])\s+|[\r\n]+", text[introduction.end():], maxsplit=1)
+                municipality = parts[0].strip().rstrip(".!?")
+                context = parts[1] if len(parts) == 2 else ""
+                fictional = bool(re.search(r"\bcommune fictive\b", normalized(context)))
             if not start["commune_choices"]:
-                choices = self._find_commune(text)
+                choices = [] if fictional else self._find_commune(municipality)
         with self.repo._transaction() as db:
             state = self._state(db, current)
             self._assert_revision(state, body.revision)
             self._assert_editable(state)
             self._append(state, "user", text)
             if not state["commune"] or (body.commune_code and state["commune_choices"] and not state["commune"].get("code")):
-                self._municipality_reply(state, text, body.commune_code, choices)
+                self._municipality_reply(state, municipality, body.commune_code, choices, context=context, fictional=fictional)
             elif body.commune_code:
                 raise DomainError("invalid_input", "La commune de cet entretien est déjà sélectionnée.")
             else:
                 self._interview_reply(state, text)
             return self._save(db, current, state)
 
-    def _municipality_reply(self, state, text, code, choices):
+    def _municipality_reply(self, state, text, code, choices, *, context="", fictional=False):
         matched = state["commune_choices"]
         entered_code = code or (text.upper() if re.fullmatch(INSEE, text.upper()) else None)
         selected = next((entry for entry in matched if entry["code"] == entered_code), None) if entered_code else None
@@ -215,11 +227,15 @@ class MunicipalEnrollment:
                 self._append(state, "assistant", "Indiquez le nom de la commune ou un code INSEE pour continuer.")
                 return
             selected = {"name": text, "code": None}
+            if fictional:
+                selected["fictional"] = True
         already_started = state["commune"] is not None
         state["commune"] = selected or choices[0]
         state["commune_choices"] = []
         state["research"] = "pending" if state["commune"].get("code") or self.settings.mode == "demo" else "unavailable"
         self._source(state, "answer", "Commune indiquée pendant l’entretien", state["commune"]["name"])
+        if context:
+            self._source(state, "answer", "Contexte fourni en ouverture", context)
         status = (" La recherche publique peut commencer pendant notre échange." if state["research"] == "pending"
                   else " Je garde ce nom pour l’entretien. Les informations publiques restent à vérifier.")
         follow_up = "Reprenons là où nous en étions." if already_started else QUESTION_BY_TOPIC["services"]
@@ -288,6 +304,8 @@ class MunicipalEnrollment:
         commune = start["commune"]
         if not commune:
             raise DomainError("invalid_state", "Choisissez la commune avant la recherche publique.")
+        if commune.get("fictional"):
+            return _show(start)
         original_commune = commune
         choices = []
         if not commune.get("code") and self.settings.mode != "demo":

@@ -29,3 +29,8 @@ export function workspaceDisplayName(session, demoName, members) {
  const member = actor?.actor_id ? members.find(row=>row.id === actor.actor_id) : undefined;
  return text(session?.account?.display_name) || text(actor?.display_name) || text(member?.name);
 }
+
+export function workspaceAggregateProfileLabel(session,role,hasCommissions) {
+ if (session?.auth_required !== true || role === 'admin') return 'Direction Générale';
+ return hasCommissions ? 'Tous mes dossiers' : 'Dossiers attribués';
+}

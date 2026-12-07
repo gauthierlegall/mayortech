@@ -796,7 +796,8 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
               </div>
               <div className="reservation-field">
                 <label htmlFor={`${fieldId}-budget-exercise`}>Exercice</label>
-                <input id={`${fieldId}-budget-exercise`} name="exercise" type="number" required min={2020} max={2050} defaultValue={budgetToRevise?.exercise} />
+                <input id={`${fieldId}-budget-exercise`} name="exercise" type="number" required min={2020} max={2050}
+                  defaultValue={budgetToRevise?.exercise ?? new Intl.DateTimeFormat('fr-FR',{year:'numeric',timeZone:'Europe/Paris'}).format(new Date())} />
               </div>
               {budgetToRevise ? budgetToRevise.variants.map((variant, index) =>
                 <BudgetVariantFields key={variant.id} fieldId={fieldId} index={index + 1} legend={['Première variante','Deuxième variante'][index] ?? `Variante ${index + 1}`} previous={variant} />

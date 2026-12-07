@@ -132,7 +132,7 @@ export function MunicipalEnrollmentEditor({onPublished}:{onPublished:()=>Promise
   const published = state.stage === 'published';
   const documents = state.sources.filter(source => source.kind === 'document');
   const researching = researchLoading || (state.research === 'pending' && !researchError);
-  const researchFailed = state.research === 'unavailable' || Boolean(researchError);
+  const researchFailed = !state.commune?.fictional && (state.research === 'unavailable' || Boolean(researchError));
   const publicCount = state.sources.filter(source => source.kind === 'web').length;
   const canRetryResearch = !published && !researching && (researchFailed ||
     (state.research === 'ready' && state.commune?.code && publicCount < 3));

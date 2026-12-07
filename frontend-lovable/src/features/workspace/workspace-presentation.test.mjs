@@ -5,7 +5,7 @@ import * as presentation from './workspace-presentation.mjs';
 import {initialPlanningMonth} from './planning-model.mjs';
 import {demoAgendaDate} from './agenda-period.mjs';
 
-const {workspaceOrganizationName,workspaceDisplayName}=presentation;
+const {workspaceOrganizationName,workspaceDisplayName,workspaceAggregateProfileLabel}=presentation;
 
 const fixture = {demo:true,auth_required:false,actor:{tenant_id:'demo'}};
 const protectedSession = {demo:true,auth_required:true,actor:{tenant_id:'private',actor_id:'agent'},account:{display_name:'Agent habilité'}};
@@ -20,6 +20,17 @@ test('the private workspace keeps the authorized organization and active member'
  assert.equal(workspaceOrganizationName(protectedSession,'',{tenant_id:'public',name:'Organisation périmée'}),'Votre collectivité');
  assert.equal(workspaceDisplayName(protectedSession,'Laurence Bernard',[]),'Agent habilité');
  assert.equal(workspaceDisplayName({auth_required:true,actor:{actor_id:'agent'}},'Laurence Bernard',[{id:'agent',name:'Agent habilité'}]),'Agent habilité');
+});
+
+test('a private member sees a profile label that describes their dossiers', () => {
+ assert.equal(workspaceAggregateProfileLabel(protectedSession,'reader',false),'Dossiers attribués');
+ assert.equal(workspaceAggregateProfileLabel(protectedSession,'editor',false),'Dossiers attribués');
+ assert.equal(workspaceAggregateProfileLabel(protectedSession,'editor',true),'Tous mes dossiers');
+});
+
+test('the aggregate profile remains Direction Générale for the example and administrators', () => {
+ assert.equal(workspaceAggregateProfileLabel({...fixture,public_demo:true},'visitor',true),'Direction Générale');
+ assert.equal(workspaceAggregateProfileLabel(protectedSession,'admin',false),'Direction Générale');
 });
 
 test('the public Mandat scenario has a shared date within its planning period', () => {

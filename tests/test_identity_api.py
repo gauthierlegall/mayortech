@@ -98,6 +98,7 @@ def test_restricted_creation_grants_only_its_creator_until_explicitly_shared(pri
     opened = client.get(path)
     assert opened.status_code == 200 and opened.json()["can_edit"] is True
     baseline = client.get(path + "/access").json()
+    assert baseline["administrators_have_access"] is False
     assert [item["id"] for item in baseline["items"]] == [creator["actor_id"]]
 
     ordinary = client.post("/api/v1/projects", json={
@@ -105,7 +106,9 @@ def test_restricted_creation_grants_only_its_creator_until_explicitly_shared(pri
     }, headers=headers())
     assert ordinary.status_code == 201
     ordinary_id = ordinary.json()["id"]
-    assert client.get("/api/v1/projects/" + ordinary_id + "/access").json()["items"] == []
+    ordinary_access = client.get("/api/v1/projects/" + ordinary_id + "/access").json()
+    assert ordinary_access["items"] == []
+    assert ordinary_access["administrators_have_access"] is True
 
     reader = sign_in(app, client, "restricted-reader", "reader")
     assert client.get(path).status_code == 404
@@ -119,11 +122,29 @@ def test_restricted_creation_grants_only_its_creator_until_explicitly_shared(pri
     sign_in(app, client, "restricted-creator", "admin")
     shared = client.put(share_path, json=share, headers=headers())
     assert shared.status_code == 200
+    assert shared.json()["administrators_have_access"] is False
     assert {item["id"] for item in shared.json()["items"]} == {creator["actor_id"], reader["actor_id"]}
     sign_in(app, client, "restricted-reader", "reader")
     assert [item["id"] for item in client.get("/api/v1/projects").json()] == [project_id]
     assert client.get(path).json()["can_edit"] is False
     assert client.get("/api/v1/projects/" + ordinary_id).status_code == 404
+    sign_in(app, client, "other-admin", "admin")
+    assert client.get(path).status_code == 404
+
+
+def test_standard_culture_does_not_inherit_the_travaux_admin_policy(private):
+    app, client = private
+    admin = sign_in(app, client, "culture-admin", "admin")
+    app.state.commissions.set_member_commission_role(
+        "town-a", "commission-4", admin["actor_id"], "editor", updated_by=admin["actor_id"],
+    )
+    project = app.state.repo.create_project(
+        "town-a", "CUL-RECETTE-01", "Fête des lanternes", commission_id="commission-4", visibility="standard",
+    )
+    path = "/api/v1/projects/" + project["id"] + "/access"
+    response = client.get(path)
+    assert response.status_code == 200
+    assert response.json()["administrators_have_access"] is False
     sign_in(app, client, "other-admin", "admin")
     assert client.get(path).status_code == 404
 

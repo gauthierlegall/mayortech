@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {useEffect,useId,useMemo,useRef,useState,type FormEvent} from 'react';
 import {Plus,List,Columns3,Search,MessageSquare,RefreshCw,ChartGantt} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
@@ -9,6 +9,7 @@ import {loadNativeActions,changeNativeAction,createNativeAction,flushNativeActio
 import {preservePanels,registerPreserver} from './panel-lifecycle';
 import {isPlanningTrial,planningTrialEvent,readPlanningActions} from './planning-persistence';
 import {useActionParticipantNames} from './use-action-participant-names';
+import {parseCivilDayInput} from './planning-model.mjs';
 import './project-tracking.css';
 
 const readActionId=()=>new URLSearchParams(location.hash.split('?')[1]||'').get('action');
@@ -23,6 +24,8 @@ export function Actions({projectId,canEditProject=true,showPlanning=false}:{proj
  const [source,setSource]=useState<{id:string;focus:HTMLElement}|null>(null);
  const [requestedAction,setRequestedAction]=useState(readActionId);
  const [createProjectId,setCreateProjectId]=useState<string>(''),[createOwner,setCreateOwner]=useState<string>('');
+ const [createDateError,setCreateDateError]=useState<{field:'start'|'due';message:string}|null>(null);
+ const createDateHint=useId(),createDateAlert=useId();
  const createOwners=useActionParticipantNames(api,createProjectId,create&&canWrite);
  const editParticipants=useActionParticipantNames(api,selected?.projectId||'',Boolean(selected)&&canWrite);
  const [filtersOpen,setFiltersOpen]=useState(()=>!window.matchMedia('(max-width:640px)').matches);
@@ -53,6 +56,27 @@ export function Actions({projectId,canEditProject=true,showPlanning=false}:{proj
  const states=[...new Set([...statuses,...visibleItems.map(action=>action.status).filter(Boolean)])];
  const chooseView=(value:string)=>{setView(value);const [path,query='']=location.hash.split('?');const params=new URLSearchParams(query);params.set('view',value);history.replaceState(null,'',`${path}?${params}`);};
  async function change(action:NativeAction,patch:Record<string,string>){if(!canWrite||pending.current||!ids.includes(action.projectId))return false;pending.current=true;setBusy(true);setError('');try{await changeNativeAction(api,action,patch);refreshRows();return true;}catch(failure){setError(failure instanceof Error?failure.message:'La modification n’a pas pu être enregistrée.');return false;}finally{pending.current=false;if(alive.current)setBusy(false);}}
+ async function createAction(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  if(pending.current)return;
+  if(!ids.includes(createProjectId)){setError('Choisissez un chantier autorisé.');return;}
+  const form=event.currentTarget,data=new FormData(form);
+  const startDate=parseCivilDayInput(String(data.get('start')||''));
+  const dueDate=parseCivilDayInput(String(data.get('due')||''));
+  function invalidDate(field:'start'|'due',message:string){
+   setCreateDateError({field,message});
+   form.querySelector<HTMLInputElement>(`input[name="${field}"]`)?.focus();
+  }
+  if(startDate===null)return invalidDate('start','Saisissez une date de début valide au format JJ/MM/AAAA.');
+  if(dueDate===null)return invalidDate('due','Saisissez une échéance valide au format JJ/MM/AAAA.');
+  if(startDate&&dueDate&&startDate>dueDate)return invalidDate('due','L’échéance doit être le même jour ou après le début.');
+  pending.current=true;setBusy(true);setError('');
+  try{
+   await createNativeAction(api,createProjectId,{title:String(data.get('title')),description:String(data.get('description')||''),owner:createOwner.trim(),startDate,dueDate,priority:String(data.get('priority')||'Normale'),status:'À faire'});
+   refreshRows();setCreate(false);void refresh();
+  }catch(failure){setError(failure instanceof Error?failure.message:'L’action n’a pas pu être créée.');}
+  finally{pending.current=false;setBusy(false);}
+ }
  const open=(action:NativeAction,trigger:HTMLElement|null=null)=>{opener.current=trigger;setSelected(action);setEdit({title:action.title,description:action.description,status:action.status||'À faire',owner:action.owner,startDate:action.start||'',dueDate:action.due,priority:action.priority||'Normale'});};
  useEffect(()=>{const update=()=>setRequestedAction(readActionId());window.addEventListener('hashchange',update);return()=>window.removeEventListener('hashchange',update);},[]);
  useEffect(()=>{
@@ -78,7 +102,7 @@ export function Actions({projectId,canEditProject=true,showPlanning=false}:{proj
  {!projectId&&<div className="page-heading"><div><h1>Actions</h1></div></div>}
  <div className="action-list-heading">
   <h2>{actionLabel}</h2>
-  {canWrite&&ids.length>0&&<Button onClick={()=>{setCreateProjectId(projectId||'');setCreateOwner('');setError('');setCreate(true);}} size="sm"><Plus/>Créer une action</Button>}
+  {canWrite&&ids.length>0&&<Button onClick={()=>{setCreateProjectId(projectId||'');setCreateOwner('');setCreateDateError(null);setError('');setCreate(true);}} size="sm"><Plus/>Créer une action</Button>}
  </div>
  <div className="filterbar wrap action-list-tools">
   <div className="search-field"><Search size={16}/><input aria-label="Rechercher une action" placeholder="Rechercher une action…" value={search} onChange={event=>setSearch(event.target.value)}/></div>
@@ -144,7 +168,33 @@ export function Actions({projectId,canEditProject=true,showPlanning=false}:{proj
   </DialogContent>
  </Dialog>
  <SourcePreview api={api} sourceId={activeSource?.id??null} returnFocus={activeSource?.focus??null} onClose={()=>setSource(null)}/>
- <Dialog open={create} onOpenChange={open=>{if(!busy)setCreate(open);}}><DialogContent><DialogTitle>Créer une action</DialogTitle><DialogDescription>Une même action dans toutes les vues.</DialogDescription><form className="form-stack" onSubmit={async event=>{event.preventDefault();if(!ids.includes(createProjectId)){setError('Choisissez un chantier autorisé.');return;}const data=new FormData(event.currentTarget);pending.current=true;setBusy(true);setError('');try{await createNativeAction(api,createProjectId,{title:String(data.get('title')),description:String(data.get('description')||''),owner:createOwner.trim(),dueDate:String(data.get('due')||''),priority:String(data.get('priority')||'Normale'),status:'À faire'});refreshRows();setCreate(false);void refresh();}catch(failure){setError(failure instanceof Error?failure.message:'L’action n’a pas pu être créée.');}finally{pending.current=false;setBusy(false);}}}><label>Titre<input name="title" required maxLength={500}/></label><label>Chantier<select name="project" required value={createProjectId} disabled={Boolean(projectId)} onChange={e=>{setCreateProjectId(e.target.value);setCreateOwner('');}}>{!projectId&&<option value="" disabled>Choisir un chantier…</option>}{state.projects.filter(project=>!projectId||project.id===projectId).map(project=><option key={project.id} value={project.id}>{project.title}</option>)}</select></label><label>Responsable de suivi<input name="owner" list="create-action-owners" value={createOwner} maxLength={200} placeholder="Participant, service ou contact externe" disabled={!createProjectId} onChange={e=>setCreateOwner(e.target.value)}/></label><label>Échéance<input type="date" name="due"/></label><label>Priorité<select name="priority"><option>Normale</option><option>Haute</option><option>Basse</option></select></label><label>Description<textarea name="description" maxLength={4000}/></label>{error&&<p className="form-error" role="alert">{error}</p>}<Button type="submit" disabled={busy}><Plus/>{busy?'Création…':'Créer l’action'}</Button></form></DialogContent></Dialog>
+ <Dialog open={create} onOpenChange={open=>{if(!busy)setCreate(open);}}>
+  <DialogContent>
+   <DialogTitle>Créer une action</DialogTitle>
+   <DialogDescription>Une même action dans toutes les vues.</DialogDescription>
+   <form className="form-stack action-create-form" onSubmit={createAction}>
+    <label>Titre<input name="title" required maxLength={500}/></label>
+    <label>Chantier<select name="project" required value={createProjectId} disabled={Boolean(projectId)} onChange={e=>{setCreateProjectId(e.target.value);setCreateOwner('');}}>{!projectId&&<option value="" disabled>Choisir un chantier…</option>}{state.projects.filter(project=>!projectId||project.id===projectId).map(project=><option key={project.id} value={project.id}>{project.title}</option>)}</select></label>
+    <label>Responsable de suivi<input name="owner" list="create-action-owners" value={createOwner} maxLength={200} placeholder="Participant, service ou contact externe" disabled={!createProjectId} onChange={e=>setCreateOwner(e.target.value)}/></label>
+    <div>
+     <div className="grid grid-cols-2 gap-3">
+      {([['start','Début'],['due','Échéance']] as const).map(([field,label])=>{
+       const invalid=createDateError?.field===field;
+       return <label key={field}>{label}<input type="text" name={field} inputMode="numeric" placeholder="jj/mm/aaaa" maxLength={12}
+        aria-invalid={invalid||undefined} aria-describedby={invalid?`${createDateHint} ${createDateAlert}`:createDateHint}
+        onChange={()=>setCreateDateError(null)}/></label>;
+      })}
+     </div>
+     <p id={createDateHint} className="mt-1 text-xs text-muted-foreground">Dates facultatives, au format JJ/MM/AAAA.</p>
+     {createDateError&&<p id={createDateAlert} className="form-error" role="alert">{createDateError.message}</p>}
+    </div>
+    <label>Priorité<select name="priority"><option>Normale</option><option>Haute</option><option>Basse</option></select></label>
+    <label>Description<textarea name="description" maxLength={4000}/></label>
+    {error&&<p className="form-error" role="alert">{error}</p>}
+    <Button type="submit" disabled={busy}><Plus/>{busy?'Création…':'Créer l’action'}</Button>
+   </form>
+  </DialogContent>
+ </Dialog>
  <datalist id="create-action-owners">{createOwners.map(value=><option key={value} value={value}/>)}</datalist>
  <datalist id="edit-action-owners">{editOwners.map(value=><option key={value} value={value}/>)}</datalist>
  <datalist id="action-owners">{owners.map(value=><option key={value} value={value}/>)}</datalist>
