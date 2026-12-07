@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from travaux.api import create_app
 from travaux.config import Settings
+from travaux.domain import DomainError
 
 
 @pytest.fixture
@@ -81,3 +82,70 @@ def test_project_access_change_is_explicit_audited_and_version_checked(private):
     assert changed.status_code == 200 and any(item["id"] == member["actor_id"] for item in changed.json()["items"])
     assert client.put(path+"/"+member["actor_id"], json={"allowed": False, "expected_revision": baseline["revision"]}, headers=headers()).status_code == 409
     assert app.state.repo._db.execute("SELECT count(*) FROM identity_audit WHERE action='project.access.changed'").fetchone()[0] == 1
+
+
+def test_restricted_creation_grants_only_its_creator_until_explicitly_shared(private):
+    app, client = private
+    creator = sign_in(app, client, "restricted-creator", "admin")
+    response = client.post("/api/v1/projects", json={
+        "reference": "TRV-RECETTE-01", "name": "Passerelle des Aulnes",
+        "visibility": "restricted", "commission_id": "commission-3",
+        "location": "Place des Aulnes",
+    }, headers=headers())
+    assert response.status_code == 201
+    project_id = response.json()["id"]
+    path = "/api/v1/projects/" + project_id
+    opened = client.get(path)
+    assert opened.status_code == 200 and opened.json()["can_edit"] is True
+    baseline = client.get(path + "/access").json()
+    assert [item["id"] for item in baseline["items"]] == [creator["actor_id"]]
+
+    ordinary = client.post("/api/v1/projects", json={
+        "reference": "TRV-RECETTE-02", "name": "Étude de l’atelier",
+    }, headers=headers())
+    assert ordinary.status_code == 201
+    ordinary_id = ordinary.json()["id"]
+    assert client.get("/api/v1/projects/" + ordinary_id + "/access").json()["items"] == []
+
+    reader = sign_in(app, client, "restricted-reader", "reader")
+    assert client.get(path).status_code == 404
+    sign_in(app, client, "other-admin", "admin")
+    assert client.get(path).status_code == 404
+    assert client.get(path + "/access").status_code == 404
+    share_path = path + "/access/" + reader["actor_id"]
+    share = {"allowed": True, "expected_revision": baseline["revision"]}
+    assert client.put(share_path, json=share, headers=headers()).status_code == 404
+
+    sign_in(app, client, "restricted-creator", "admin")
+    shared = client.put(share_path, json=share, headers=headers())
+    assert shared.status_code == 200
+    assert {item["id"] for item in shared.json()["items"]} == {creator["actor_id"], reader["actor_id"]}
+    sign_in(app, client, "restricted-reader", "reader")
+    assert [item["id"] for item in client.get("/api/v1/projects").json()] == [project_id]
+    assert client.get(path).json()["can_edit"] is False
+    assert client.get("/api/v1/projects/" + ordinary_id).status_code == 404
+    sign_in(app, client, "other-admin", "admin")
+    assert client.get(path).status_code == 404
+
+
+def test_restricted_creation_rolls_back_the_dossier_and_grant_together(private, monkeypatch):
+    app, client = private
+    creator = sign_in(app, client, "restricted-creator", "admin")
+    repo = app.state.repo
+
+    def reject_note(tenant, project_id, _text, *, actor_id):
+        grant = repo._db.execute("SELECT actor_id FROM project_grants WHERE tenant_id=? AND project_id=?",
+                                 (tenant, project_id)).fetchone()
+        assert grant["actor_id"] == actor_id
+        raise DomainError("invalid_input", "Échec simulé de la note de création.")
+
+    monkeypatch.setattr(repo, "add_note", reject_note)
+    response = client.post("/api/v1/projects", json={
+        "reference": "TRV-RECETTE-ANNULATION", "name": "Passerelle des Aulnes",
+        "visibility": "restricted", "location": "Place des Aulnes",
+    }, headers=headers())
+    assert response.status_code == 422
+    assert response.json()["error"]["message"] == "Échec simulé de la note de création."
+    assert all(project["reference"] != "TRV-RECETTE-ANNULATION" for project in repo.list_projects("town-a"))
+    assert repo._db.execute("SELECT 1 FROM project_grants WHERE tenant_id=? AND actor_id=?",
+                            ("town-a", creator["actor_id"])).fetchone() is None

@@ -904,16 +904,10 @@ def create_app(settings: Settings | None = None):
 
     @app.post("/api/v1/projects", status_code=201)
     def create_project(body: ProjectInput, current=Depends(actor)):
-        scope = access_scope(repo, current)
-        comm_id = body.commission_id or "commission-3"
-        caps = scope.commission_capabilities(comm_id)
-        if not scope.all_projects and not caps["can_edit"]:
-            raise DomainError(
-                "forbidden",
-                "La création d’un dossier exige un administrateur ou les droits d'édition dans cette commission.",
-            )
         from .project_creation import create_with_profile
-        return create_with_profile(repo, tenant, current["actor_id"], **body.model_dump())
+        return create_with_profile(
+            repo, tenant, current["actor_id"], scope=access_scope(repo, current), **body.model_dump()
+        )
 
     @app.get("/api/v1/projects/{project_id}")
     def project(project_id: str, current=Depends(actor)):

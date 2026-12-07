@@ -1,6 +1,6 @@
 """Initial form values become explicit human statements with exact evidence."""
 
-from .domain import DomainError, normalize_value, require_text
+from .domain import DomainError, normalize_value, require_text, utc_now
 
 
 def create_with_profile(
@@ -18,6 +18,7 @@ def create_with_profile(
     commission_id="commission-3",
     specialization="travaux",
     visibility="standard",
+    scope=None,
 ):
     values = {
         "location": (location, "Localisation", "text"),
@@ -33,6 +34,13 @@ def create_with_profile(
         if value:
             prepared.append((field, normalize_value(kind, value), label, kind))
     with repo._transaction() as db:
+        if scope is not None and not (
+            scope.all_projects or scope.commission_capabilities(commission_id or "commission-3")["can_edit"]
+        ):
+            raise DomainError(
+                "forbidden",
+                "La création d’un dossier exige un administrateur ou les droits d'édition dans cette commission.",
+            )
         existing = db.execute(
             "SELECT id FROM projects WHERE tenant_id=? AND reference=? COLLATE NOCASE",
             (tenant, reference.strip()),
@@ -52,6 +60,15 @@ def create_with_profile(
             specialization=specialization,
             visibility=visibility,
         )
+        if scope is not None and scope.restricted and project["visibility"] == "restricted":
+            granted = db.execute(
+                """INSERT INTO project_grants (tenant_id,actor_id,project_id,granted_by,created_at)
+                   SELECT tenant_id, actor_id, ?, actor_id, ? FROM identity_members
+                   WHERE tenant_id=? AND actor_id=? AND active=1 AND role IN ('admin','editor')""",
+                (project["id"], utc_now(), tenant, actor),
+            )
+            if granted.rowcount != 1:
+                raise DomainError("forbidden", "Le compte créateur doit être actif dans cette organisation.")
         if prepared:
             text = "Informations renseignées lors de la création du chantier.\n" + "\n".join(
                 f"{label} : {value}" for _, value, label, _ in prepared
