@@ -31,6 +31,9 @@ try {
     const session = await (await page.request.get(origin + '/api/v1/session')).json();
     assert.equal(session.authenticated, true);
     assert.equal(session.actor?.tenant_id, 'keravel-finances-audit-local');
+    const postpone = page.getByText('Configurer plus tard',{exact:true});
+    await postpone.waitFor({state:'visible', timeout:3000}).catch(()=>{});
+    if (await postpone.isVisible()) await postpone.click();
     return page;
   };
 
@@ -135,6 +138,18 @@ try {
   await culture.getByText('Arbitrage rendu',{exact:true}).waitFor();
   await culture.getByText('DEL-RECETTE-01',{exact:false}).first().waitFor();
   await shot(culture,'1920-culture-avis-rendu');
+  const receipt = culture.locator('.transmission-card');
+  assert.equal(await receipt.getByText('Circuit Finances · Montdes-Aulnes',{exact:true}).count(),1,
+    'Le circuit affiche la collectivité active.');
+  assert.equal(await receipt.getByText(/Décidé par Nora Barvel le/).count(),1,
+    'La décision mentionne la personne si son nom est dans l’annuaire autorisé.');
+  assert.equal(await receipt.getByText(/oidc:/).count(),0);
+  await culture.route('**/api/v1/organization/members', route => route.fulfill({json:{items:[]}}));
+  await culture.reload();
+  await receipt.getByText(/Décidé par la Commission Finances le/).waitFor();
+  assert.equal(await receipt.getByText(/oidc:/).count(),0,
+    'La décision revient au service lorsque le nom de la personne n’est plus disponible.');
+  await shot(culture,'1920-culture-avis-service');
   report.checks.push('L’avis final motivé et sa référence apparaissent dans le dossier Culture après actualisation.');
   assert.deepEqual(report.pageErrors,[]);
   report.ok=true;

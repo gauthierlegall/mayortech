@@ -18,6 +18,8 @@ import {
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogTitle, DialogDescription} from '@/components/ui/dialog';
 import {useWorkspace} from '../workspace/context';
+import {useOrganizationModules} from '../workspace/organization-modules-context';
+import {workspaceOrganizationName} from '../workspace/workspace-presentation.mjs';
 import './culture.css';
 
 export interface Room {
@@ -187,7 +189,9 @@ function toParisIso(dateStr: string, timeStr: string): string {
 }
 
 export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite: boolean}) {
-  const {api} = useWorkspace();
+  const {api, session, state} = useWorkspace();
+  const {organization} = useOrganizationModules();
+  const organizationName = workspaceOrganizationName(session, state.organization, organization);
   const fieldId = useId();
 
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -198,6 +202,7 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
   const [budgetSheet, setBudgetSheet] = useState<BudgetSheet | null>(null);
   const [budgetUnavailable, setBudgetUnavailable] = useState(false);
   const [transmission, setTransmission] = useState<FinanceTransmission | null>(null);
+  const decisionAuthor = state.members.find(member => member.id === transmission?.decided_by)?.name || 'la Commission Finances';
   const [transmissionUnavailable, setTransmissionUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
   const canReserve = canWrite && !loading && !roomsUnavailable && !reservationsUnavailable;
@@ -455,7 +460,7 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
           <div className="flex items-center justify-between gap-4 flex-wrap pb-3 border-b border-border">
             <div className="flex items-center gap-2">
               <Landmark size={20} className="text-primary" />
-              <strong>Circuit Finances Keravel-sur-Rive</strong>
+              <strong>Circuit Finances · {organizationName}</strong>
               <span className={`transmission-status-pill ${transmission.status}`}>
                 {transmission.status === 'transmis' && 'Transmis · En attente d’arbitrage'}
                 {transmission.status === 'complements_requis' && 'Compléments requis par Finances'}
@@ -503,9 +508,9 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
                     <strong>Motivation :</strong> {transmission.decision_motivation}
                   </p>
                 )}
-                {transmission.decided_by && (
+                {transmission.decided_at && (
                   <span className="text-[11px] text-muted-foreground mt-1">
-                    Décidé par {transmission.decided_by} le {parseDateTimeFr(transmission.decided_at || '')}
+                    Décidé par {decisionAuthor} le {parseDateTimeFr(transmission.decided_at)}
                   </span>
                 )}
               </div>

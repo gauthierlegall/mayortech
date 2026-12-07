@@ -98,6 +98,33 @@ def test_review_persists_publishes_only_confirmed_items_and_keeps_rights_separat
     assert published_enrollment(repo, "town")["items"] == published["published_items"]
 
 
+def test_review_and_publication_activate_the_culture_module(enrollment, monkeypatch):
+    client, repo, service = enrollment
+    monkeypatch.setattr(service, "_find_commune", lambda _text: [])
+    state = client.get(BASE).json()
+    for answer in (
+        "Montdes-Aulnes",
+        "La Culture organise les événements et les réservations des associations.",
+        "Le Service Culture dépend de la Direction générale des services.",
+        "Le Service Culture instruit les réservations, la DGS valide.",
+        "Limiter la modification du dossier de la fête au Service Culture.",
+    ):
+        state = post(client, "/messages", state, text=answer)
+    state = post(client, "/research", state)
+    state = post(client, "/draft", state)
+    assert state["commune"]["name"] == "Montdes-Aulnes"
+    culture = [item for item in state["items"] if item.get("module_key") == "culture_associations"]
+    assert len(culture) == 1
+    modules = OrganizationModulesRepository(repo)
+    assert not modules.is_module_enabled("town", "culture_associations")
+    for item in state["items"]:
+        state = review(client, state, item["id"])
+    published = post(client, "/publish", state)
+    assert culture[0]["id"] in {item["id"] for item in published["published_items"]}
+    assert modules.is_module_enabled("town", "culture_associations")
+    assert modules.is_module_enabled("town", "finances_m57")
+
+
 def test_review_is_revision_bound_and_reopens_only_dependent_confirmations(enrollment):
     client, _, _ = enrollment
     state = post(client, "/draft", interview(client))

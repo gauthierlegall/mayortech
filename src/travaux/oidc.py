@@ -219,6 +219,8 @@ class OIDCService:
             # A native enrollment/recovery may complete without executing the
             # OTP authenticator. Only a fresh signed MFA flow can issue access.
             raise DomainError("identity_mfa_required", "Confirmez votre connexion avec votre mot de passe et votre code de double authentification.")
+        from .member_invitation import verify_invited_login
+        verify_invited_login(self.repo, self.settings.tenant_id, self.configuration.issuer, claims)
         if allow_onboarding and claims.get("email_verified") is True and isinstance(claims.get("email"), str):
             # Provision only contact metadata attested by the verified IdP.
             # Existing members remain unchanged; no browser claim assigns a role.

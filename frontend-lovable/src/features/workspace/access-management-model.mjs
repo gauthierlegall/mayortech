@@ -65,3 +65,24 @@ export function canCreateProject(bootstrap){
 export async function refreshAccessState(reload,refresh){
  try{return await reload();}finally{await refresh();}
 }
+
+export function commissionAccessDto(raw,commissionId){
+ if(!object(raw)||!commissionId||raw.commission_id!==commissionId||!revision(raw.revision)||!Array.isArray(raw.items))throw invalid();
+ if(raw.items.some(item=>!object(item)||typeof item.id!=='string'||!item.id||!ROLES.includes(item.role))||new Set(raw.items.map(item=>item.id)).size!==raw.items.length)throw invalid();
+ return raw;
+}
+
+export async function persistCommissionAssignment(api,roster,member,role,assertCurrent=()=>{}){
+ const current=commissionAccessDto(roster,roster.commission_id);
+ const previous=current.items.find(item=>item.id===member.id)?.role??'none';
+ if(member.active!==true||typeof member.id!=='string'||!member.id||!ROLES.includes(member.role))throw invalid();
+ if(role===previous||(!ROLES.includes(role)&&role!=='none')||(member.role==='reader'&&role!=='reader'&&role!=='none'))throw invalid();
+ assertCurrent();
+ const saved=role==='none'
+  ?await api.deleteCommissionMember(current.commission_id,member.id,current.revision)
+  :await api.saveCommissionMember(current.commission_id,member.id,{role,expected_revision:current.revision});
+ assertCurrent();
+ if(!object(saved)||saved.commission_id!==current.commission_id||saved.actor_id!==member.id||
+    saved.revision!==current.revision+1||(role==='none'?saved.removed!==true:saved.role!==role))throw invalid();
+ return saved;
+}

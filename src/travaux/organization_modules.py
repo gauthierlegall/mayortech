@@ -97,6 +97,15 @@ MODULES_CATALOG = [
         "icon": "Coins",
     },
     {
+        "key": "culture_associations",
+        "name": "Culture, sport et associations",
+        "description": "Dossiers événementiels, réservation de salles et préparation des budgets pour arbitrage",
+        "category": "metier",
+        "locked": False,
+        "circuits": ["Arbitrage budgétaire"],
+        "icon": "CalendarDays",
+    },
+    {
         "key": "conseil_seances",
         "name": "Séances du Conseil & Délibérations",
         "description": "Ordre du jour, gestion des présences/quorum, et télétransmission des délibérations",
@@ -190,6 +199,7 @@ PRESETS = {
             "travaux_terrain",
             "enfance_ccas",
             "finances_m57",
+            "culture_associations",
             "conseil_seances",
             "messagerie_eml",
             "ai_assistant",

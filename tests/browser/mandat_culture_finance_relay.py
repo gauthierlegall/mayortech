@@ -50,6 +50,11 @@ def fixture(path: Path, origin: str):
                         tenant_id=TENANT, public_origin=origin, allowed_hosts=("127.0.0.1",))
     app = create_app(settings)
     app.state.organization_modules_repo.update_modules(TENANT, ALL_MODULE_KEYS)
+    admin = app.state.identities.provision("https://identite.recette.invalid", "admin", "Alix Mornel", "admin")
+    app.state.governance.update_organization(
+        {"actor_id": admin["actor_id"], "tenant_id": TENANT},
+        "Montdes-Aulnes", "Direction générale des services", 0,
+    )
     repo = app.state.repo
     actors = {}
     for subject, commission, role in (
@@ -57,7 +62,8 @@ def fixture(path: Path, origin: str):
         ("finance", "commission-1", "editor"),
         ("reader", "commission-1", "reader"),
     ):
-        member = app.state.identities.provision("https://identite.recette.invalid", subject, subject, role)
+        name = "Nora Barvel" if subject == "finance" else subject
+        member = app.state.identities.provision("https://identite.recette.invalid", subject, name, role)
         actors[subject] = member["actor_id"]
         app.state.commissions.set_member_commission_role(TENANT, commission, member["actor_id"], role, updated_by="recette")
 

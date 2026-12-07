@@ -52,7 +52,8 @@ class OrganizationPatch(BaseModel):
 class GovernanceService:
     def identity_capabilities(self):
         individual = self.settings.auth_mode == 'oidc'
-        return {'identity_provider': individual, 'member_management': individual, 'invitations': False}
+        return {'identity_provider': individual, 'member_management': individual,
+                'invitations': individual and getattr(self, 'member_invitations_available', False)}
 
     def __init__(self, repository, tenant_id, settings):
         self.repo, self.tenant_id, self.settings = repository, tenant_id, settings
@@ -150,14 +151,17 @@ class GovernanceService:
     def members(self, actor):
         self.require_authorized(actor, "members", "read")
         if self.settings.auth_mode == "oidc":
+            from .member_invitation import pending_invited_subjects
             admin = self.current_role(actor) == "admin"
+            pending = pending_invited_subjects(self.repo, self.tenant_id)
             items = []
             for member in self.identity.list_members(include_inactive=admin):
                 item = {"id": member["actor_id"], "display_name": member["display_name"], "role": member["role"], "role_label": ROLE_NAMES[member["role"]], "active": member["active"], "revision": member["revision"], "kind": "institutional_identity", "identity_verified": True, "is_current": member["actor_id"] == actor["actor_id"]}
+                item["identity_verified"] = (member["issuer"], member["subject"]) not in pending
                 if admin:
                     item.update(issuer=member["issuer"], subject=member["subject"], email=member["email"])
                 items.append(item)
-            return {"items": items, "total": len(items), "can_manage": admin, "capabilities": {"identity_provider": True, "member_management": True, "invitations": False}}
+            return {"items": items, "total": len(items), "can_manage": admin, "capabilities": self.identity_capabilities()}
         public = self.settings.mode == "public_demo"
         role = self.current_role(actor)
         return {"items": [{"id": actor["actor_id"], "display_name": "Visiteur" if public else "Opérateur de cet espace",

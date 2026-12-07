@@ -32,6 +32,7 @@ export const api = {
   startMailOAuth:(provider,payload={})=>send(`/integrations/oauth/${id(provider)}/start`,payload),
   resetMailSync:(connectionId,payload)=>send(`/integrations/connections/${id(connectionId)}/reset-mail-sync`,payload),
   saveMemberAccess:(memberId,payload)=>send(`/organization/members/${id(memberId)}`,payload,'PATCH'),
+  inviteMember:payload=>send('/organization/invitations',payload),
   projectAccess:projectId=>request(`/projects/${id(projectId)}/access`),
   saveProjectAccess:(projectId,memberId,payload)=>send(`/projects/${id(projectId)}/access/${id(memberId)}`,payload,'PUT'),
   bootstrap:()=>request('/bootstrap'),

@@ -175,15 +175,23 @@ def prepare_outline(state, model_items, allowed_modules):
                           [answer_ids.get("services"), *relevant["source_ids"]],
                           dependencies=[relevant["id"]], module_key=key))
 
-    works = next((row for row in local if row.get("module_key") == "travaux_terrain"), None)
-    first_module = next((row for row in local if row["group"] == "modules"), None)
-    pilot = works or first_module
+    available_modules = {row["module_key"]: row for row in local if row["group"] == "modules"}
+    works = available_modules.get("travaux_terrain")
+    culture = available_modules.get("culture_associations")
+    finance = available_modules.get("finances_m57")
+    pilot = works or next(iter(available_modules.values()), None)
     process_source = next((source for source in sources if source["id"] == answer_ids.get("workflow")), {})
     route = "Préparation → Validation → Suivi. Ce circuit reste à préparer dans l’éditeur."
     if process_source.get("excerpt"):
         route += " Organisation décrite : " + process_source["excerpt"][:350]
     local.append(item("workflow:first", "workflows", "Demande d’intervention" if works else "Circuit de validation du service",
                       route, [answer_ids.get("workflow")], dependencies=[pilot["id"] if pilot else root["id"]]))
+    if culture and finance:
+        local.append(item("workflow:budget-arbitration", "workflows", "Arbitrage du budget Culture par Finances",
+                          "Culture transmet la fiche budgétaire. Finances rend un avis ou demande un complément. "
+                          "Culture peut soumettre une version révisée et retrouver l’avis dans le dossier.",
+                          [answer_ids.get("workflow"), *culture["source_ids"], *finance["source_ids"]],
+                          dependencies=[culture["id"], finance["id"]]))
     access = next((source for source in sources if source["id"] == answer_ids.get("access")), {})
     scope = "Travaux" if works else "son service"
     detail = f"L’agent peut mettre à jour les dossiers attribués dans {scope}. Les autres services et les pièces sensibles restent hors périmètre."
@@ -191,9 +199,16 @@ def prepare_outline(state, model_items, allowed_modules):
         detail += " Besoin exprimé : " + access["excerpt"][:350]
     local.append(item("access:agent", "access", "Profil agent du service", detail, [answer_ids.get("access")],
                       dependencies=[pilot["id"] if pilot else root["id"]]))
-    local.append(item("access:reader", "access", "Profil élu en consultation",
-                      f"Lecture des dossiers autorisés dans {scope}. Les actes de signature et le passage à d’autres services requièrent une autorisation distincte.",
-                      [answer_ids.get("access")], dependencies=[pilot["id"] if pilot else root["id"]]))
+    for service, module, description in (
+        ("Culture", culture, "Préparer les événements et les budgets des dossiers Culture attribués, puis transmettre les demandes d’arbitrage."),
+        ("Finances", finance, "Examiner les instantanés budgétaires transmis à Finances. Les dossiers d’origine gardent leurs propres habilitations."),
+    ):
+        if module:
+            local.append(item("access:editor:" + service, "access", "Profil éditeur " + service, description,
+                              [answer_ids.get("access"), *module["source_ids"]], dependencies=[module["id"]]))
+    local.append(item("access:reader", "access", "Profil lecteur sur dossiers attribués",
+                      "Consulter uniquement les dossiers partagés avec la personne. Les décisions et les modifications restent réservées aux profils habilités.",
+                      [answer_ids.get("access")], dependencies=[root["id"]]))
     return local
 
 

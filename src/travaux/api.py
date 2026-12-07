@@ -207,6 +207,8 @@ def request_permission(method: str, path: str):
             return "organization", "write"
         if count == 1 and method == "POST":
             return "organization", "write"
+        if count == 2 and tail[1] == "invitations" and method == "POST":
+            return "organization", "write"
         if count == 3 and tail[1] == "members" and method == "PATCH":
             return "organization", "write"
         if count == 1 and (read or method == "PATCH"):
@@ -516,6 +518,8 @@ def create_app(settings: Settings | None = None):
     app.state.account_onboarding = register_account_onboarding_routes(app, repo, settings, sessions, identities)
     from .identity_routes import register_member_routes
     register_member_routes(app, repo, tenant, actor, settings, members=identities, governance=app.state.governance)
+    from .member_invitation import register_member_invitation
+    register_member_invitation(app, repo, tenant, actor, identities, app.state.identity_login, app.state.governance)
     register_commission_routes(app, repo, tenant, actor, settings, commissions=commissions, governance=app.state.governance)
     register_municipal_directory_routes(app, repo, tenant, actor, municipal_directory, settings=settings, sessions=sessions)
     register_organigram_routes(app, repo, tenant, actor, organigram)

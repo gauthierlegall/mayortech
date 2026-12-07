@@ -20,7 +20,7 @@ const commissionModules:Record<string,string[]>={
  'commission-1':['finances_m57'],
  'commission-2':['enfance_ccas'],
  'commission-3':['urbanisme_ads','travaux_terrain'],
- 'commission-4':['conseil_seances'],
+ 'commission-4':['culture_associations','conseil_seances'],
 };
 
 export function WorkProfileChoice(){

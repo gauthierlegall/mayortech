@@ -80,3 +80,39 @@ test('context refresh still runs after self-revocation makes member reload fail'
  await assert.rejects(()=>access.refreshAccessState(async()=>{calls.push('members');throw Error('session revoked');},async()=>{calls.push('context');}),/session revoked/);
  assert.deepEqual(calls,['members','context']);
 });
+
+test('commission rosters require a matching identity and a current revision',()=>{
+ const roster={commission_id:'commission-1',revision:4,items:[]};
+ assert.equal(access.commissionAccessDto(roster,'commission-1').revision,4);
+ assert.throws(()=>access.commissionAccessDto(roster,'commission-4'));
+ assert.throws(()=>access.commissionAccessDto({...roster,revision:undefined},'commission-1'));
+});
+
+test('commission assignment and removal use the selected active member and the roster revision',async()=>{
+ const roster={commission_id:'commission-1',revision:4,items:[]};
+ const active={...member,active:true,role:'editor'};
+ const calls=[];
+ const api={
+  async saveCommissionMember(commission,id,body){calls.push([commission,id,body]);return{commission_id:commission,actor_id:id,role:body.role,revision:5};},
+  async deleteCommissionMember(commission,id,revision){calls.push([commission,id,revision]);return{commission_id:commission,actor_id:id,removed:true,revision:6};},
+ };
+ assert.equal((await access.persistCommissionAssignment(api,roster,active,'editor')).revision,5);
+ const saved={...roster,revision:5,items:[{id:active.id,role:'editor'}]};
+ assert.equal((await access.persistCommissionAssignment(api,saved,active,'none')).revision,6);
+ assert.deepEqual(calls,[
+  ['commission-1','member-a',{role:'editor',expected_revision:4}],
+  ['commission-1','member-a',5],
+ ]);
+ await assert.rejects(()=>access.persistCommissionAssignment(api,roster,member,'reader'));
+ await assert.rejects(()=>access.persistCommissionAssignment(api,roster,{...active,role:'reader'},'editor'));
+ assert.equal(calls.length,2);
+});
+
+test('a stale commission assignment is never retried automatically',async()=>{
+ const roster={commission_id:'commission-1',revision:4,items:[]};
+ const conflict=Object.assign(Error('Révision modifiée'),{detail:{code:'stale_revision'}});
+ let calls=0;
+ const api={async saveCommissionMember(){calls++;throw conflict;}};
+ await assert.rejects(()=>access.persistCommissionAssignment(api,roster,{...member,active:true},'reader'),error=>error===conflict);
+ assert.equal(calls,1);
+});

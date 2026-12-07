@@ -3,6 +3,8 @@ import {RefreshCw} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {useWorkspace} from './context';
 import {accessRoleLabels,canManageMembers,memberCatalog,persistMemberAccess,rebaseMemberDraft,refreshAccessState} from './access-management-model.mjs';
+import {CommissionAccessManager} from './CommissionAccessManager';
+import {MemberInvitationForm} from './MemberInvitationForm';
 import './access-management.css';
 
 export type MemberRole='admin'|'editor'|'reader';
@@ -30,10 +32,17 @@ function MembersEditor(){
  const changed=async()=>{await refreshAccessState(load,refresh);};
  const canManage=canManageMembers(catalog,bootstrap?.permissions);
  return <div className="access-management" aria-busy={loading}>
-  <div className="access-heading"><div><h2>Membres de l’organisation</h2><p>{canManage?'Autorisez les comptes professionnels et choisissez leur rôle dans l’espace.':'Les membres et leurs rôles dans cet espace.'}</p></div><Button variant="outline" size="sm" disabled={loading} onClick={()=>void load().catch(()=>{})}><RefreshCw size={15}/>Actualiser la liste</Button></div>
+  <div className="access-heading">
+   <div><h2>Membres de l’organisation</h2><p>{canManage?'Autorisez les comptes professionnels et choisissez leur rôle dans l’espace.':'Les membres et leurs rôles dans cet espace.'}</p></div>
+   <div className="mt-3 flex flex-wrap gap-2 sm:mt-0">
+    {canManage&&catalog?.capabilities?.invitations&&<MemberInvitationForm onChanged={load}/>}
+    {canManage&&catalog&&<CommissionAccessManager members={catalog.items} onChanged={changed}/>}
+    <Button variant="outline" size="sm" disabled={loading} onClick={()=>void load().catch(()=>{})}><RefreshCw size={15}/>Actualiser la liste</Button>
+   </div>
+  </div>
   {loading&&!catalog&&<p role="status">Chargement des membres…</p>}
   {error&&<p className="form-error" role="alert">{error}</p>}
-  {catalog?.capabilities?.identity_provider===true&&<p className="access-help">Les comptes apparaissent après une connexion professionnelle. L’accès reste désactivé jusqu’à l’autorisation d’un administrateur. Aucun courriel d’invitation n’est envoyé depuis cet écran.</p>}
+  {catalog?.capabilities?.identity_provider===true&&<p className="access-help">L’accès reste désactivé jusqu’à l’autorisation d’un administrateur.{catalog.capabilities.invitations?' Vous pouvez inviter un membre pour lui permettre de configurer sa connexion.':' Les comptes apparaissent après leur première connexion.'}</p>}
   {catalog?.capabilities?.identity_provider===false&&<p className="access-help">Cet espace utilise un accès partagé. La gestion de comptes individuels exige la connexion professionnelle de la collectivité.</p>}
   <div className="access-member-list">{catalog?.items.map(member=><MemberRow key={member.id} member={member} canManage={canManage} api={api} reload={load} onChanged={changed}/>)}</div>
   {catalog&&!catalog.items.length&&<p>Aucun compte n’a encore demandé d’accès.</p>}

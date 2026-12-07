@@ -1,4 +1,5 @@
 import {Fragment,useEffect,useRef,useState,type ReactNode,type FormEvent} from 'react';
+import {useRouterState} from '@tanstack/react-router';
 import {Button} from '@/components/ui/button';
 import {useWorkspace} from './context';
 import {authFailureMessage,authPresentation,beginProfessionalLogin,PRO_AUTH_ERROR,PRO_AUTH_PENDING} from './pro-auth-client.mjs';
@@ -8,7 +9,7 @@ import {workspaceIdentity} from './workspace-scope.mjs';
 import {WorkProfileChoice} from './WorkProfileChoice';
 import {rememberReviewReturn} from './auth-portal-model.mjs';
 
-function AuthenticatedGate({children, hash}: {children: ReactNode; hash: string}) {
+function AuthenticatedGate({children, isExplicitProfilesRoute}: {children: ReactNode; isExplicitProfilesRoute: boolean}) {
   const {session,api,refresh,workProfileLoading}=useWorkspace();
   const [password,setPassword]=useState(''),[pending,setPending]=useState(false),[intent,setIntent]=useState<'login'|'signup'>('login'),[error,setError]=useState(()=>authFailureMessage(typeof window==='undefined'?'':window.location.hash));
   const inFlight=useRef(false);
@@ -20,7 +21,6 @@ function AuthenticatedGate({children, hash}: {children: ReactNode; hash: string}
     }
   },[session?.authenticated,session?.auth_required,auth.method]);
   if(requiresOrganization(session))return <OrganizationJoin/>;
-  const isExplicitProfilesRoute = hash === '#/profils' || hash.startsWith('#/profils?');
   if(session?.authenticated===true && isExplicitProfilesRoute) return <WorkProfileChoice key={workspaceIdentity(session)}/>;
   if(session?.authenticated===true&&workProfileLoading)return <main className="content auth-gate"><p role="status">Ouverture de votre profil de travail…</p></main>;
   if(session?.authenticated===true)return <Fragment key={workspaceIdentity(session)}>{children}</Fragment>;
@@ -68,6 +68,6 @@ function AuthenticatedGate({children, hash}: {children: ReactNode; hash: string}
 
 /** Authentication stays on the server; this component never stores credentials. */
 export function AuthGate({children}:{children:ReactNode}){
-  const hash = typeof window === 'undefined' ? '' : window.location.hash;
-  return <AuthenticatedGate hash={hash}>{children}</AuthenticatedGate>;
+  const isExplicitProfilesRoute=useRouterState({select:state=>state.location.pathname==='/profils'});
+  return <AuthenticatedGate isExplicitProfilesRoute={isExplicitProfilesRoute}>{children}</AuthenticatedGate>;
 }
