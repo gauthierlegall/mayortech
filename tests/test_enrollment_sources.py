@@ -213,6 +213,36 @@ def test_xlsx_sparse_cells_and_literal_separators_preserve_hierarchy_columns():
     assert list(table_relations(result["excerpt"])) == [("Culture | Médiathèque", "DGS")]
 
 
+def test_organigramme_bullets_preserve_dgs_reporting_lines_and_document_evidence():
+    from travaux.enrollment_outline import prepare_outline
+    from travaux.enrollment_sources import extract_source
+
+    document = extract_source("montdes-aulnes-organigramme.txt", (
+        "Direction générale des services (DGS) — Alix Mornel.\n\n"
+        "Services rattachés à la DGS\n\n"
+        "• Culture et vie associative — Iris Solen, responsable Culture.\n"
+        "• Finances et commande publique — Nora Barvel, responsable Finances.\n"
+        "• Travaux et patrimoine — Sami Le Noret, responsable Travaux.\n\n"
+        "Lecture restreinte\n"
+        "• Lou Arvor — Lectrice invitée pour le compte rendu de la passerelle.\n"
+    ).encode())
+    state = {"commune": {"name": "Montdes-Aulnes"}, "sources": [document], "_answers": {}}
+    modules = {"culture_associations", "finances_m57", "travaux_terrain"}
+
+    proposals = prepare_outline(state, None, modules)
+
+    structure = {item["label"]: item for item in proposals if item["group"] == "structure"}
+    expected_children = {"Culture et vie associative", "Finances et commande publique", "Travaux et patrimoine"}
+    assert set(structure) == {"Mairie de Montdes-Aulnes", "Direction générale des services", *expected_children}
+    dgs = structure["Direction générale des services"]["id"]
+    for label in expected_children:
+        assert structure[label]["parent_id"] == dgs
+        assert structure[label]["source_ids"] == [document["id"]]
+    assert {item["module_key"] for item in proposals if item["group"] == "modules"} == modules
+    assert all(item["decision"] == "pending" for item in proposals)
+    assert all("Lou Arvor" not in item["detail"] for item in proposals if item["group"] == "access")
+
+
 def test_model_sees_only_official_sources_and_returns_local_draft_ids():
     from travaux.enrollment_sources import propose_items
 

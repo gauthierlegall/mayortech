@@ -58,6 +58,27 @@ def text_relations(text):
                 yield child, parent
 
 
+def document_list_relations(text):
+    heading = re.compile(r"^services rattachés\s+(?:à la |au |aux |à )(.+)$", re.I)
+    bullet = re.compile(r"^[•*–-]\s+(.+)$")
+    parent = ""
+    started = False
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if match := heading.fullmatch(line):
+            parent = clean_label(match[1])
+            if normalized(parent) == "dgs":
+                parent = "Direction générale des services"
+            started = False
+        elif parent and (match := bullet.fullmatch(line)):
+            started = True
+            child = clean_label(re.split(r"\s+[—–-]\s+", match[1], maxsplit=1)[0])
+            if child:
+                yield child, parent
+        elif line or started:
+            parent = ""
+
+
 def table_relations(text):
     sheets = {}
     for line in text.splitlines()[:70]:
@@ -96,6 +117,7 @@ def relations(sources):
         pairs = list(text_relations(excerpt))
         if source["kind"] == "document":
             pairs += list(table_relations(excerpt))
+            pairs += list(document_list_relations(excerpt))
         for label, parent in pairs:
             key = normalized(label)
             if key == normalized(parent):
