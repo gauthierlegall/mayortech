@@ -1,7 +1,7 @@
 import {useEffect,useState,lazy,Suspense} from 'react';
 import {cachedNativeActions,loadNativeActions,type NativeAction} from './native-actions';
 import {Link} from '@tanstack/react-router';
-import {Plus,Search,LayoutGrid,List,ArrowUpRight,CalendarDays,HardHat,ArrowRight,Landmark,MapPin,FolderOpen,CheckSquare,GraduationCap,ScrollText} from 'lucide-react';
+import {Plus,Search,LayoutGrid,List,ArrowUpRight,CalendarDays,HardHat,ArrowRight,Landmark,MapPin,FolderOpen,CheckSquare,GraduationCap,ScrollText,Download} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import {useWorkspace} from './context';
@@ -33,7 +33,7 @@ export function Projects(){
  const {hasModule}=useOrganizationModules();
  const [nativeRows,setNativeRows]=useState<NativeAction[]>(()=>cachedNativeActions(state.projects.map(project=>project.id))),[nativeState,setNativeState]=useState<'loading'|'ready'|'error'>('loading');
  const canWrite=bootstrap?.permissions?.workspace?.write===true;
- useEffect(()=>{let alive=true;const ids=state.projects.map(project=>project.id);const update=()=>{if(alive)setNativeRows(cachedNativeActions(ids));};setNativeState('loading');void loadNativeActions(api,ids,canWrite,[...new Set(state.actions.map(action=>action.projectId))]).then(()=>{update();if(alive)setNativeState('ready');}).catch(()=>{if(alive)setNativeState('error');});window.addEventListener('travaux:native-actions',update);return()=>{alive=false;window.removeEventListener('travaux:native-actions',update);};},[api,canWrite,state.projects.map(project=>project.id).join('|'),state.actions.map(action=>action.id).join('|')]);const [search,setSearch]=useState(''),[filter,setFilter]=useState('Tous les chantiers'),[view,setView]=useState('list'),[create,setCreate]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ useEffect(()=>{let alive=true;const ids=state.projects.map(project=>project.id);const update=()=>{if(alive)setNativeRows(cachedNativeActions(ids));};setNativeState('loading');void loadNativeActions(api,ids,canWrite,[...new Set(state.actions.map(action=>action.projectId))]).then(()=>{update();if(alive)setNativeState('ready');}).catch(()=>{if(alive)setNativeState('error');});window.addEventListener('travaux:native-actions',update);return()=>{alive=false;window.removeEventListener('travaux:native-actions',update);};},[api,canWrite,state.projects.map(project=>project.id).join('|'),state.actions.map(action=>action.id).join('|')]); const [search,setSearch]=useState(''),[filter,setFilter]=useState('Tous les chantiers'),[view,setView]=useState('list'),[create,setCreate]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [tabSelection,setTabSelection]=useState(()=>({commissionId:activeCommissionId,view:requestedView()})),[switching,setSwitching]=useState(false);
  const [projectOwner,setProjectOwner]=useState(''),[sort,setSort]=useState<'usual'|'ascending'|'descending'>('usual');
  const presentation=presentationForCommission(activeCommissionId);
@@ -54,6 +54,22 @@ export function Projects(){
  const itemName=isUrbanisme?'chantier':'dossier',itemNames=isUrbanisme?'chantiers':'dossiers';
  const canCreate=session?.public_demo!==true&&canCreateProject(bootstrap);
  const projects=state.projects.filter(p=>[p.title,p.ref,p.location,p.owner,p.company,p.requester,p.category,p.priority].filter(Boolean).join(' ').toLocaleLowerCase('fr').includes(search.trim().toLocaleLowerCase('fr'))&&(filter==='Tous les chantiers'||p.status===filter)&&(projectOwner==='unassigned'?!p.owner:!projectOwner||projectOwner===`owner:${p.owner}`));
+ const exportCsv=()=>{
+  const escapeCsv=(val:unknown)=>`"${String(val??'').replace(/"/g,'""')}"`;
+  const rows=[['Référence','Titre','Statut','Responsable','Échéance'].join(';')];
+  for(const p of projects){
+   rows.push([escapeCsv(p.ref),escapeCsv(p.title),escapeCsv(p.status),escapeCsv(p.owner||'À attribuer'),escapeCsv(p.deadline||p.delivery||'')].join(';'));
+  }
+  const blob=new Blob(['\uFEFF'+rows.join('\r\n')],{type:'text/csv;charset=utf-8;'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url;
+  a.download=`dossiers-${new Date().toISOString().slice(0,10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+ };
  const owners=[...new Set(state.projects.map(project=>project.owner).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fr'));
  if(sort!=='usual')projects.sort((a,b)=>{
   const first=a.deadline||a.delivery,second=b.deadline||b.delivery;
@@ -94,6 +110,9 @@ export function Projects(){
     <Button variant={view==='list'?'secondary':'ghost'} size="sm" aria-pressed={view==='list'} onClick={()=>setView('list')}><List size={15} aria-hidden="true"/>Liste</Button>
     <Button variant={view==='grid'?'secondary':'ghost'} size="sm" aria-pressed={view==='grid'} onClick={()=>setView('grid')}><LayoutGrid size={15} aria-hidden="true"/>Fiches</Button>
    </div>
+   <Button type="button" variant="outline" size="sm" onClick={exportCsv} className="text-xs border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-[#171614]">
+    <Download size={14} aria-hidden="true"/><span>Exporter CSV</span>
+   </Button>
    <WorkbookImport/>
    {canCreate&&<Button size="sm" onClick={()=>setCreate(true)}><Plus size={16}/><span>Nouveau</span></Button>}
   </div>

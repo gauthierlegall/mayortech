@@ -15,6 +15,7 @@ import {
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogTitle, DialogDescription} from '@/components/ui/dialog';
 import {useWorkspace} from '../workspace/context';
+import {usesMunicipalExamples} from '../workspace/workspace-presentation.mjs';
 import {CANTEEN_BRACKETS_INFO, getBracketForQF} from './SchoolCampaignPanel';
 import './school.css';
 
@@ -31,8 +32,9 @@ export interface SocialAidRecord {
 }
 
 export function SocialAidPanel({projectId}: {projectId: string}) {
-  const {api, bootstrap} = useWorkspace();
-  const canWrite = bootstrap?.permissions?.workspace?.write !== false;
+  const {api, bootstrap, session} = useWorkspace();
+  const isExample = usesMunicipalExamples(session);
+  const canWrite = session?.public_demo !== true && bootstrap?.permissions?.workspace?.write === true;
 
   const [records, setRecords] = useState<SocialAidRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -42,10 +44,10 @@ export function SocialAidPanel({projectId}: {projectId: string}) {
   // Dialog state
   const [dialogOpen, setDialogOpen] = useState(false);
   const [aidType, setAidType] = useState('secours_urgence');
-  const [confRef, setConfRef] = useState('CCAS-DEMO-2027-');
+  const [confRef, setConfRef] = useState(isExample ? 'CCAS-DEMO-2027-' : '');
   const [amountEuros, setAmountEuros] = useState(150);
   const [decision, setDecision] = useState<'accorde' | 'refuse' | 'ajourne'>('accorde');
-  const [delibRef, setDelibRef] = useState('DELIB-CCAS-2027-01');
+  const [delibRef, setDelibRef] = useState(isExample ? 'DELIB-CCAS-2027-01' : '');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -190,15 +192,12 @@ export function SocialAidPanel({projectId}: {projectId: string}) {
         )}
       </div>
 
-      {/* Simulator Mini-Card */}
-      <div className="border border-[#DDD7CB] bg-[#FCFBF8] rounded-[4px] p-4 space-y-3">
-        <div className="flex items-center justify-between pb-2 border-b border-[#DDD7CB]">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[#171614]">
-            Vérificateur d’éligibilité tarification sociale cantine
-          </h3>
-          <span className="text-xs text-[#706B62]">Restauration scolaire Keravel-sur-Rive</span>
-        </div>
-        <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+      {/* Simulator Mini-Card (folded to keep CCAS view focused) */}
+      <details className="border border-[#DDD7CB] bg-[#FCFBF8] rounded-[4px] px-4 py-3">
+        <summary className="text-xs font-semibold text-[#4D4942] hover:text-[#171614] cursor-pointer">
+          Vérificateur rapide d’éligibilité cantine (QF CAF)
+        </summary>
+        <div className="pt-3 mt-3 border-t border-[#DDD7CB] flex flex-col sm:flex-row sm:items-center gap-4">
           <div className="flex items-center gap-2">
             <label htmlFor="quick-qf" className="text-xs font-medium text-[#706B62] shrink-0">
               QF foyer (€) :
@@ -220,7 +219,7 @@ export function SocialAidPanel({projectId}: {projectId: string}) {
             <span className="font-mono font-bold text-[#171614]">Reste à charge : {bracketInfo.rate}</span>
           </div>
         </div>
-      </div>
+      </details>
 
       {/* Dialog: Create Aid */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -298,7 +297,7 @@ export function SocialAidPanel({projectId}: {projectId: string}) {
               <Button variant="ghost" onClick={() => setDialogOpen(false)}>
                 Annuler
               </Button>
-              <Button onClick={handleCreateAid} disabled={submitting || !confRef}>
+              <Button onClick={handleCreateAid} disabled={submitting || !confRef} className="bg-[#171614] hover:bg-[#33312E] text-[#FCFBF8]">
                 <Plus size={15} className="mr-1" />
                 {submitting ? 'Enregistrement…' : 'Enregistrer la décision'}
               </Button>

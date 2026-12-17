@@ -398,6 +398,10 @@ def register_commission_routes(app, repo, tenant, actor, settings, *, commission
     def list_commission_members_route(commission_id: str, current=Depends(actor)):
         require_org_read(current)
         comm = commissions.get_commission(tenant, commission_id)
+        scope = access_scope(repo, current)
+        is_admin = current.get("role") == "admin"
+        if scope.restricted and not is_admin and not scope.commission_capabilities(comm["id"]).get("can_read", False):
+            raise DomainError("forbidden", "Accès réservé aux membres habilités de cette commission.")
         with repo._lock:
             rows = repo._db.execute(
                 """SELECT cm.commission_id, cm.actor_id AS id, cm.role, cm.created_at, cm.updated_at,
@@ -412,11 +416,15 @@ def register_commission_routes(app, repo, tenant, actor, settings, *, commission
                 "SELECT revision FROM commission_acl_versions WHERE tenant_id=? AND commission_id=?",
                 (tenant, comm["id"]),
             ).fetchone()
+        items = [
+            dict(r) if (not scope.restricted or is_admin) else {k: v for k, v in dict(r).items() if k != "email"}
+            for r in rows
+        ]
         return {
             "commission_id": comm["id"],
             "revision": rev["revision"] if rev else 0,
-            "items": [dict(r) for r in rows],
-            "total": len(rows),
+            "items": items,
+            "total": len(items),
         }
 
     @app.put("/api/v1/commissions/{commission_id}/members/{member_id}")

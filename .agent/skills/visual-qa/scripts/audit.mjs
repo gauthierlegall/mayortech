@@ -151,8 +151,22 @@ async function runAudit() {
       console.log(`[Visual-QA Accessibilité] 0 violation critique ou sérieuse WCAG 2.1 AA détectée !`);
     }
   } catch (axeErr) {
-    console.warn(`[Visual-QA Accessibilité] Scan axe-core avertissement :`, axeErr.message);
+    errors.push(`[Visual-QA Accessibilité] Échec de l'analyse axe-core : ${axeErr.message}`);
   }
+
+  // Verify core routes on Desktop for overflow
+  const coreRoutes = ['#/', '#/dossiers', '#/workflows', '#/parametres'];
+  const baseHref = targetUrl.split('#')[0];
+  for (const hashRoute of coreRoutes) {
+    await pageDesktop.goto(`${baseHref}${hashRoute}`, { waitUntil: 'networkidle', timeout: 30000 });
+    await pageDesktop.waitForTimeout(400);
+    const routeOverflow = await pageDesktop.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    if (routeOverflow) {
+      errors.push(`Débordement horizontal détecté sur Desktop (${hashRoute}).`);
+    }
+  }
+  await pageDesktop.goto(`${baseHref}#/workflows`, { waitUntil: 'networkidle', timeout: 30000 });
+  await pageDesktop.waitForTimeout(400);
 
   // Capture Desktop
   await pageDesktop.screenshot({ path: desktopImg, fullPage: false });
@@ -175,15 +189,17 @@ async function runAudit() {
     }
   });
 
-  await pageMobile.goto(`${targetUrl}#/workflows`, { waitUntil: 'networkidle', timeout: 30000 });
-  await pageMobile.waitForTimeout(800);
-
-  // Assertion: Mobile horizontal overflow
-  const mobileOverflow = await pageMobile.evaluate(() => {
-    return document.documentElement.scrollWidth > window.innerWidth;
+  pageMobile.on('pageerror', (err) => {
+    errors.push(`[Page Error - Mobile] ${err.message}`);
   });
-  if (mobileOverflow) {
-    errors.push('Débordement horizontal détecté sur Mobile (scrollWidth > innerWidth).');
+
+  for (const hashRoute of coreRoutes) {
+    await pageMobile.goto(`${baseHref}${hashRoute}`, { waitUntil: 'networkidle', timeout: 30000 });
+    await pageMobile.waitForTimeout(400);
+    const mobileRouteOverflow = await pageMobile.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    if (mobileRouteOverflow) {
+      errors.push(`Débordement horizontal détecté sur Mobile (${hashRoute}).`);
+    }
   }
 
   // Capture Mobile

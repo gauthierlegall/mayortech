@@ -206,14 +206,42 @@ class PromptToBpmnEngine:
         if not start_nodes and node_map:
             start_nodes = [next(iter(node_map))]
 
-        ranks: Dict[str, int] = {}
-        queue = deque([(nid, 0) for nid in start_nodes])
-        while queue:
-            curr, r = queue.popleft()
-            if curr not in ranks or r > ranks[curr]:
-                ranks[curr] = r
-                for nxt in adj[curr]:
-                    queue.append((nxt, r + 1))
+        # Break back-edges with DFS before longest-path rank assignment so cyclic graphs converge cleanly
+        visited: set[str] = set()
+        on_stack: set[str] = set()
+        dag_adj: Dict[str, List[str]] = defaultdict(list)
+
+        def _build_dag(nid: str) -> None:
+            visited.add(nid)
+            on_stack.add(nid)
+            for nxt in adj[nid]:
+                if nxt in on_stack or nxt not in node_map:
+                    continue
+                dag_adj[nid].append(nxt)
+                if nxt not in visited:
+                    _build_dag(nxt)
+            on_stack.remove(nid)
+
+        for nid in list(start_nodes) + list(node_map.keys()):
+            if nid in node_map and nid not in visited:
+                _build_dag(nid)
+
+        dag_in_degree: Dict[str, int] = {nid: 0 for nid in node_map}
+        for targets in dag_adj.values():
+            for dst in targets:
+                if dst in dag_in_degree:
+                    dag_in_degree[dst] += 1
+
+        ranks: Dict[str, int] = {nid: 0 for nid, deg in dag_in_degree.items() if deg == 0}
+        topo_q = deque([nid for nid, deg in dag_in_degree.items() if deg == 0])
+        while topo_q:
+            curr = topo_q.popleft()
+            curr_rank = ranks.get(curr, 0)
+            for nxt in dag_adj[curr]:
+                ranks[nxt] = max(ranks.get(nxt, 0), curr_rank + 1)
+                dag_in_degree[nxt] -= 1
+                if dag_in_degree[nxt] == 0:
+                    topo_q.append(nxt)
 
         # Assign remaining unranked nodes
         max_r = max(ranks.values()) if ranks else 0

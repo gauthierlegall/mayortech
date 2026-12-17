@@ -374,9 +374,10 @@ class Repository:
         db.execute("UPDATE summaries SET stale=1,status=CASE WHEN status IN ('draft','needs_review') THEN 'stale' ELSE status END "
                    'WHERE tenant_id=? AND project_id=?', (tenant, project_id))
 
-    def review_candidate(self, tenant_id, candidate_id, decision, actor_id='demo', expected_revision=None):
+    def review_candidate(self, tenant_id, candidate_id, decision, actor_id='demo', expected_revision=None, reason=''):
         if decision not in ('accept', 'reject', 'replace'):
             raise DomainError('invalid_input', 'Décision accept, reject ou replace attendue.')
+        reason_text = require_text(reason, 'reason', maximum=2000, empty=True).strip() if reason else ''
         with self._transaction() as db:
             candidate = self._candidate(db, tenant_id, candidate_id)
             project = self._one(db, 'projects', tenant_id, candidate['project_id'])
@@ -398,8 +399,10 @@ class Repository:
                                'WHERE tenant_id=? AND id=?', (tenant_id, conflict_id))
             db.execute('UPDATE candidates SET status=?,reviewed_by=?,reviewed_at=? WHERE tenant_id=? AND id=?',
                        (desired, actor_id, now, tenant_id, candidate_id))
-            self._event(db, tenant_id, candidate['project_id'], actor_id, 'candidate.' + desired,
-                        {'candidate_id': candidate_id, 'decision': decision, 'supersedes': candidate['conflict_with'] if decision == 'replace' else []})
+            event_payload = {'candidate_id': candidate_id, 'decision': decision, 'supersedes': candidate['conflict_with'] if decision == 'replace' else []}
+            if reason_text:
+                event_payload['reason'] = reason_text
+            self._event(db, tenant_id, candidate['project_id'], actor_id, 'candidate.' + desired, event_payload)
             return self._candidate(db, tenant_id, candidate_id)
 
     def add_note(self, tenant_id, project_id, content, actor_id='demo', origin='human'):

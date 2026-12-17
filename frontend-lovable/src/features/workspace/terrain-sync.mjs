@@ -22,3 +22,31 @@ export async function submitTerrainQueue(drafts, write, isCurrent, acknowledge) 
  }
  return count;
 }
+
+export function terrainQueueStorageKey(tenantId = '', actorId = '') {
+ if (typeof tenantId !== 'string' || !tenantId || typeof actorId !== 'string' || !actorId) return null;
+ return `mandat:terrain-queue:${tenantId}:${actorId}`;
+}
+
+export function loadTerrainQueue(storage, key) {
+ if (!storage || !key) return [];
+ try {
+  const raw = storage.getItem(key);
+  if (!raw) return [];
+  const parsed = JSON.parse(raw);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter(
+   item => item && typeof item === 'object' && typeof item.client_id === 'string' && typeof item.project_id === 'string' && typeof item.detail === 'string',
+  );
+ } catch {
+  return [];
+ }
+}
+
+export function saveTerrainQueue(storage, key, items) {
+ if (!storage || !key) return;
+ try {
+  if (!Array.isArray(items) || items.length === 0) storage.removeItem(key);
+  else storage.setItem(key, JSON.stringify(items));
+ } catch {}
+}

@@ -79,12 +79,22 @@ def register_intelligence_routes(
         if not workflow_engine or not hasattr(workflow_engine, "get_instance"):
             raise DomainError("not_found", f"Instance de workflow {workflow_id} introuvable.")
 
-        inst = workflow_engine.get_instance(workflow_id, tenant_id=tenant)
+        inst = None
+        try:
+            inst = workflow_engine.get_instance(workflow_id, tenant_id=tenant)
+        except DomainError as exc:
+            if exc.code != "not_found":
+                raise
+        if not inst and hasattr(workflow_engine, "list_instances"):
+            for candidate in workflow_engine.list_instances(tenant_id=tenant):
+                if candidate.get("business_key") == workflow_id:
+                    inst = workflow_engine.get_instance(candidate["id"], tenant_id=tenant)
+                    break
         if not inst:
             raise DomainError("not_found", f"Instance de workflow {workflow_id} introuvable.")
 
         # Vérification CCAS
-        if inst.get("definition_commission") == "commission-2":
+        if inst.get("definition_commission") in {"commission-2", "comm_solidarites_enfance", "enfance_sociale"}:
             scope = access_scope(repo, current)
             if not scope.commission_capabilities("commission-2").get("can_read"):
                 raise DomainError("forbidden", "Accès refusé au dossier de preuve confidentiel CCAS.")
@@ -99,7 +109,7 @@ def register_intelligence_routes(
 
         audit_trail = []
         if hasattr(workflow_engine, "get_instance_audit_trail"):
-            real_audit = workflow_engine.get_instance_audit_trail(workflow_id, tenant_id=tenant)
+            real_audit = workflow_engine.get_instance_audit_trail(inst["id"], tenant_id=tenant)
             for a in real_audit:
                 audit_trail.append(
                     {
@@ -162,7 +172,7 @@ def register_intelligence_routes(
         require_local_portal()
         settings = getattr(app.state, "settings", None)
         secret = get_magic_link_secret(settings)
-        token = generate_magic_token("PC-2026-042", tenant, secret)
+        token = generate_magic_token("PC-2026-042", tenant, secret, purpose="public_suivi")
         return {
             "token": token,
             "ref": "PC-2026-042",

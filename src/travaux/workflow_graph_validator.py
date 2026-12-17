@@ -62,6 +62,51 @@ class WorkflowGraphValidator:
             if not reachable_ends:
                 errors.append("Aucun EndEvent n'est atteignable depuis le StartEvent.")
 
+            # Reverse reachability: every reachable node must have a path to an EndEvent
+            if end_nodes:
+                rev_adj: Dict[str, List[str]] = {nid: [] for nid in node_ids}
+                for e in edges:
+                    if e["sourceRef"] in node_ids and e["targetRef"] in rev_adj:
+                        rev_adj[e["targetRef"]].append(e["sourceRef"])
+                can_reach_end = set()
+                rev_q = deque([e["id"] for e in end_nodes])
+                while rev_q:
+                    curr = rev_q.popleft()
+                    if curr not in can_reach_end:
+                        can_reach_end.add(curr)
+                        for prev in rev_adj.get(curr, []):
+                            if prev not in can_reach_end:
+                                rev_q.append(prev)
+                dead_ends = sorted(n for n in (visited - can_reach_end))
+                if dead_ends:
+                    errors.append(f"Impasse(s) sans chemin vers un EndEvent : {', '.join(dead_ends)}.")
+
+        # 5. Gateway-only cycle detection (human userTask loops are permitted)
+        gateway_ids = {
+            n["id"]
+            for n in nodes
+            if n.get("type") in {"exclusiveGateway", "parallelGateway", "inclusiveGateway"}
+        }
+        if gateway_ids:
+            gw_adj: Dict[str, List[str]] = {gid: [] for gid in gateway_ids}
+            for e in edges:
+                if e["sourceRef"] in gateway_ids and e["targetRef"] in gateway_ids:
+                    gw_adj[e["sourceRef"]].append(e["targetRef"])
+            state: Dict[str, int] = {}
+
+            def _has_gw_cycle(gid: str) -> bool:
+                state[gid] = 1
+                for nxt in gw_adj.get(gid, []):
+                    if state.get(nxt) == 1:
+                        return True
+                    if state.get(nxt, 0) == 0 and _has_gw_cycle(nxt):
+                        return True
+                state[gid] = 2
+                return False
+
+            if any(state.get(gid, 0) == 0 and _has_gw_cycle(gid) for gid in gateway_ids):
+                errors.append("Boucle infinie détectée entre passerelles (sans tâche humaine).")
+
         return len(errors) == 0, errors
 
     @staticmethod

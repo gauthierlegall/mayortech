@@ -61,13 +61,13 @@
 
 .transmission-list-item:hover {
   border-color: var(--ring);
-  background: var(--accent, #f0f9ff);
+  background: #ECE7DC;
 }
 
 .transmission-list-item.selected {
-  border-color: #0284c7;
-  background: #f0f9ff;
-  box-shadow: 0 0 0 1px #0284c7;
+  border-color: #171614;
+  background: #ECE7DC;
+  box-shadow: 0 0 0 1px #171614;
 }
 
 .transmission-detail-card {
@@ -99,8 +99,8 @@
 }
 
 .variant-card.recommended {
-  border-color: #0284c7;
-  background: #f0f9ff;
+  border-color: #171614;
+  background: #FCFBF8;
 }
 
 .variant-card-title {

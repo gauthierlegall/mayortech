@@ -10,7 +10,15 @@ def rotate_connector_secrets(repo, settings, *, workers_paused=False):
         raise DomainError("forbidden", "Arrêtez les services qui écrivent les secrets avant leur rotation.")
     vault = SecretVault(settings)
     # Fixed table/column names only. No caller-supplied SQL identifier.
-    targets = [("connector_connections", "secret_ciphertext"), ("identity_flows", "secret_ciphertext"), ("mail_oauth_flows", "secret_ciphertext"), ("cloud_mail_checkpoints", "cursor_ciphertext")]
+    targets = [
+        ("connector_connections", "secret_ciphertext"),
+        ("identity_flows", "secret_ciphertext"),
+        ("mail_oauth_flows", "secret_ciphertext"),
+        ("cloud_mail_checkpoints", "cursor_ciphertext"),
+        ("telegram_config", "secret_ciphertext"),
+        ("telegram_incoming", "payload_ciphertext"),
+        ("telegram_outbox", "payload_ciphertext"),
+    ]
     rotated = 0
     with repo._transaction() as db:
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}

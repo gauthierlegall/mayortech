@@ -11,6 +11,11 @@ export function applyWorkspaceAppearance(value:Appearance=getWorkspaceAppearance
  const palette=workspacePalettes.find(item=>item.id===value.color)??workspacePalettes[0]!;
  document.documentElement.dataset.palette=palette.id;
  document.documentElement.dataset.density=value.density;
+ document.documentElement.style.setProperty('--accent', palette.soft);
+ document.documentElement.style.setProperty('--accent-foreground', palette.accent);
+ document.documentElement.style.setProperty('--accent-ink', palette.accent);
+ document.documentElement.style.setProperty('--accent-soft', palette.soft);
+ document.documentElement.style.setProperty('--accent-hover', palette.hover);
  if (value.density === 'comfortable') {
   document.documentElement.style.setProperty('--row-py', '0.625rem');
   document.documentElement.style.setProperty('--card-p', '1.25rem');

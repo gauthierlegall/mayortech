@@ -67,8 +67,8 @@ export function Actions({projectId,canEditProject=true,showPlanning=false}:{proj
    setCreateDateError({field,message});
    form.querySelector<HTMLInputElement>(`input[name="${field}"]`)?.focus();
   }
-  if(startDate===null)return invalidDate('start','Saisissez une date de début valide au format JJ/MM/AAAA.');
-  if(dueDate===null)return invalidDate('due','Saisissez une échéance valide au format JJ/MM/AAAA.');
+  if(startDate===null)return invalidDate('start','Saisissez une date de début valide.');
+  if(dueDate===null)return invalidDate('due','Saisissez une échéance valide.');
   if(startDate&&dueDate&&startDate>dueDate)return invalidDate('due','L’échéance doit être le même jour ou après le début.');
   pending.current=true;setBusy(true);setError('');
   try{
@@ -180,12 +180,12 @@ export function Actions({projectId,canEditProject=true,showPlanning=false}:{proj
      <div className="grid grid-cols-2 gap-3">
       {([['start','Début'],['due','Échéance']] as const).map(([field,label])=>{
        const invalid=createDateError?.field===field;
-       return <label key={field}>{label}<input type="text" name={field} inputMode="numeric" placeholder="jj/mm/aaaa" maxLength={12}
+       return <label key={field}>{label}<input type="date" name={field}
         aria-invalid={invalid||undefined} aria-describedby={invalid?`${createDateHint} ${createDateAlert}`:createDateHint}
         onChange={()=>setCreateDateError(null)}/></label>;
       })}
      </div>
-     <p id={createDateHint} className="mt-1 text-xs text-muted-foreground">Dates facultatives, au format JJ/MM/AAAA.</p>
+     <p id={createDateHint} className="mt-1 text-xs text-muted-foreground">Dates facultatives.</p>
      {createDateError&&<p id={createDateAlert} className="form-error" role="alert">{createDateError.message}</p>}
     </div>
     <label>Priorité<select name="priority"><option>Normale</option><option>Haute</option><option>Basse</option></select></label>

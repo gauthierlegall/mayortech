@@ -172,43 +172,24 @@ export function GeoMap({
       <div className="geomap-header">
         <div className="geomap-title-group">
           <h3>
-            <Compass size={20} className="text-sky-500" />
+            <Compass size={20} className="text-[#171614]" />
             Cartographie du territoire · {organizationName}
           </h3>
           <p>Visualisation spatiale des ouvrages portuaires, parcelles d'urbanisme et chantiers.</p>
         </div>
 
         <div className="geomap-controls">
-          <div className="geomap-filters" role="group" aria-label="Filtres cartographiques">
-            <button
-              className={`geomap-filter-btn ${filterType === 'all' ? 'active' : ''}`}
-              aria-pressed={filterType === 'all'}
-              onClick={() => setFilterType('all')}
-            >
-              Tous ({features.length})
-            </button>
-            <button
-              className={`geomap-filter-btn ${filterType === 'port_ouvrage' ? 'active' : ''}`}
-              aria-pressed={filterType === 'port_ouvrage'}
-              onClick={() => setFilterType('port_ouvrage')}
-            >
-              Ports ({features.filter(f => f.properties.feature_type === 'port_ouvrage').length})
-            </button>
-            <button
-              className={`geomap-filter-btn ${filterType === 'parcelle' ? 'active' : ''}`}
-              aria-pressed={filterType === 'parcelle'}
-              onClick={() => setFilterType('parcelle')}
-            >
-              Urbanisme ({features.filter(f => f.properties.feature_type === 'parcelle').length})
-            </button>
-            <button
-              className={`geomap-filter-btn ${filterType === 'chantier_travaux' ? 'active' : ''}`}
-              aria-pressed={filterType === 'chantier_travaux'}
-              onClick={() => setFilterType('chantier_travaux')}
-            >
-              Chantiers ({features.filter(f => f.properties.feature_type === 'chantier_travaux').length})
-            </button>
-          </div>
+          <select
+            aria-label="Filtrer par catégorie"
+            value={filterType}
+            onChange={(e) => setFilterType(e.target.value)}
+            className="h-8 text-xs bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] px-2.5 text-[#171614] cursor-pointer"
+          >
+            <option value="all">Tous ({features.length})</option>
+            <option value="port_ouvrage">Ports ({features.filter(f => f.properties.feature_type === 'port_ouvrage').length})</option>
+            <option value="parcelle">Urbanisme ({features.filter(f => f.properties.feature_type === 'parcelle').length})</option>
+            <option value="chantier_travaux">Chantiers ({features.filter(f => f.properties.feature_type === 'chantier_travaux').length})</option>
+          </select>
 
           <div className="flex gap-1">
             <Button

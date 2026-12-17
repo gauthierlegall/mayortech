@@ -113,7 +113,7 @@
 }
 
 .geomap-hud strong {
-  color: #16379E;
+  color: #171614;
 }
 
 .geomap-legend {
@@ -176,6 +176,12 @@
 .geo-pin-pulse {
   animation: pinPulse 2s infinite ease-out;
   transform-origin: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .geo-pin-pulse {
+    animation: none;
+  }
 }
 
 @keyframes pinPulse {

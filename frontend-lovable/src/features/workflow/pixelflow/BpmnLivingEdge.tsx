@@ -124,6 +124,10 @@ export const BpmnLivingEdge: React.FC<EdgeProps> = ({
 
   const strokeColor = isActive ? colorMeta.stroke : isCompleted ? '#10b981' : '#CBD5E1';
   const strokeWidth = isActive ? 2.5 : isCompleted ? 2 : 1.75;
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   return (
     <>
@@ -137,13 +141,13 @@ export const BpmnLivingEdge: React.FC<EdgeProps> = ({
           stroke: strokeColor,
           strokeWidth,
           strokeDasharray: isActive ? '6 4' : undefined,
-          animation: isActive ? 'flowDash 1.2s linear infinite' : undefined,
+          animation: isActive && !prefersReducedMotion ? 'flowDash 1.2s linear infinite' : undefined,
           transition: 'stroke 0.3s ease, stroke-width 0.3s ease',
         }}
       />
 
       {/* Travelling Light Bead along the SVG path */}
-      {isActive && (
+      {isActive && !prefersReducedMotion && (
         <circle r="4" fill="#ffffff" stroke={colorMeta.stroke} strokeWidth="2.5">
           <animateMotion
             dur="1.4s"

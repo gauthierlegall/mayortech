@@ -122,7 +122,7 @@ export function DossierFlow({
 }) {
   const [inspectedId, setInspectedId] = useState<string | null>(null);
   const inspected = dossier.steps.find(step => step.id === inspectedId);
-  return <section className="p-4 sm:p-6" aria-labelledby="dossier-flow-title">
+  return <section className="relative p-4 sm:p-6" aria-labelledby="dossier-flow-title">
     <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 id="dossier-flow-title" className="text-lg font-semibold">{dossier.title}</h1>

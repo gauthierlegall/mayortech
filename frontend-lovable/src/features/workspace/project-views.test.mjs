@@ -30,4 +30,5 @@ test('project specialization only exposes the matching panel', () => {
   assert.deepEqual(social.filter(id => !publicCommon.includes(id)), ['social']);
   const culture = projectViewIds({commission_id:'commission-4', specialization:'culture'}, 'commission-4', enabled);
   assert.deepEqual(culture.filter(id => !publicCommon.includes(id)), ['culture']);
+  assert.deepEqual(projectViewIds({commission_id:'commission-4', specialization:'culture'}, 'commission-4', () => false), publicCommon);
 });

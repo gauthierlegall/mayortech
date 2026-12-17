@@ -199,11 +199,12 @@ class NotificationService:
 
     def _visible_clause(self, current):
         scope = access_scope(self.repo, current)
-        if scope.all_projects:
+        if not scope.restricted:
             return '1=1', []
         clause, args = scope.project_clause('project_id')
         source_clause, source_args = scope.source_clause('acl_candidate.source_id')
-        return '('+clause+") AND (candidate_id IS NULL OR EXISTS (SELECT 1 FROM candidates acl_candidate WHERE acl_candidate.tenant_id=user_notifications.tenant_id AND acl_candidate.id=user_notifications.candidate_id AND "+source_clause+'))', [*args, *source_args]
+        proj_cond = f'(project_id IS NULL OR {clause})' if scope.all_projects else f'({clause})'
+        return proj_cond + " AND (candidate_id IS NULL OR EXISTS (SELECT 1 FROM candidates acl_candidate WHERE acl_candidate.tenant_id=user_notifications.tenant_id AND acl_candidate.id=user_notifications.candidate_id AND " + source_clause + '))', [*args, *source_args]
 
     def list(self, tenant, current, owner_scope, *, refresh=True):
         identity = ConversationService._identity(tenant, current, owner_scope)

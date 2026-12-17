@@ -4,6 +4,7 @@ import {Check,Palette,Building2,Users,Plug,ShieldCheck,History,RefreshCw,LayoutG
 import {Button} from '@/components/ui/button';
 import {useWorkspace} from './context';
 import {applyWorkspaceAppearance,getWorkspaceAppearance,saveWorkspaceAppearance,workspacePalettes} from './appearance-adapter';
+import {AccessibilityDrawer} from './AccessibilityDrawer';
 import {SourcePreview} from './SourcePreview';
 import {OrganizationModulesSettings} from './OrganizationModulesSettings';
 import {ConnectorsSettings} from './ConnectorsSettings';
@@ -100,7 +101,7 @@ export function Settings(){
                  : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100/70 border border-transparent'
              }`}
            >
-             <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#171614]' : 'text-stone-400'}`} />
+             <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#171614]' : 'text-[#57534E]'}`} />
              <span className="truncate">{item.name}</span>
            </button>
          );
@@ -111,7 +112,7 @@ export function Settings(){
      <section className="flex-1 p-5 md:p-6 overflow-y-auto" aria-label={tabs.find(item=>item.id===tab)?.name} aria-busy={loading}>
       {loading&&<p role="status" className="text-xs text-stone-500">Chargement…</p>}
       {error&&<div className="source-callout" role="alert"><p>{error}</p><Button variant="outline" onClick={()=>setRetry(value=>value+1)}><RefreshCw/>Réessayer</Button></div>}
-      {tab==='appearance'&&<><h2>Couleur d’accent</h2><p>La couleur de votre espace de travail, sur cet appareil.</p><div className="palette-options">{workspacePalettes.map(p=><Button key={p.id} variant="outline" className={`palette-choice${appearance.color===p.id?' selected':''}`} aria-pressed={appearance.color===p.id} onClick={()=>changeAppearance({color:p.id})}><span className="swatch" style={{backgroundColor:p.accent} as CSSProperties} aria-hidden="true"/>{p.name}{appearance.color===p.id&&<Check aria-hidden="true"/>}</Button>)}</div><h2 className="mt-10">Espacement</h2><fieldset className="settings-density density-options"><legend className="sr-only">Espacement de l’interface</legend>{[{id:'compact',name:'Compact'},{id:'comfortable',name:'Confortable'}].map(item=><label key={item.id}><input type="radio" name="density" value={item.id} checked={appearance.density===item.id} onChange={()=>changeAppearance({density:item.id as 'compact'|'comfortable'})}/>{item.name}</label>)}</fieldset><p className="settings-note" role="status">Les changements s’appliquent immédiatement et sont conservés sur cet appareil.</p></>}
+      {tab==='appearance'&&<><h2>Couleur d’accent</h2><p>La couleur de votre espace de travail, sur cet appareil.</p><div className="palette-options">{workspacePalettes.map(p=><Button key={p.id} variant="outline" className={`palette-choice${appearance.color===p.id?' selected':''}`} aria-pressed={appearance.color===p.id} onClick={()=>changeAppearance({color:p.id})}><span className="swatch" style={{backgroundColor:p.accent} as CSSProperties} aria-hidden="true"/>{p.name}{appearance.color===p.id&&<Check aria-hidden="true"/>}</Button>)}</div><h2 className="mt-10">Espacement</h2><fieldset className="settings-density density-options"><legend className="sr-only">Espacement de l’interface</legend>{[{id:'compact',name:'Compact'},{id:'comfortable',name:'Confortable'}].map(item=><label key={item.id}><input type="radio" name="density" value={item.id} checked={appearance.density===item.id} onChange={()=>changeAppearance({density:item.id as 'compact'|'comfortable'})}/>{item.name}</label>)}</fieldset><div className="mt-8 pt-6 border-t border-stone-200 space-y-2"><h2>Accessibilité & Confort visuel</h2><p className="text-xs text-stone-600">Taille du texte, contraste élevé, espacement et animations réduites sur cet appareil.</p><AccessibilityDrawer/></div><p className="settings-note" role="status">Les changements s’appliquent immédiatement et sont conservés sur cet appareil.</p></>}
       {tab==='enrolement'&&<StructureEnrolementSettings/>}
       {tab==='modules'&&<OrganizationModulesSettings/>}
       {tab==='connexions'&&<ConnectorsSettings/>}

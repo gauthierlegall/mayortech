@@ -1,12 +1,11 @@
 import {Link,useLocation} from '@tanstack/react-router';
-import {Mail,HardHat,Settings,Star,PanelLeftClose,PanelLeftOpen,Landmark,Menu,X,ChevronDown,FlaskConical,CalendarDays,ChartNoAxesGantt,ClipboardCheck,Plus,UserCheck,CheckCircle2,Sun,Search,MessageSquare,FileText,Coins,Users,Heart,Building2,MapPin,Network} from 'lucide-react';
+import {Mail,HardHat,Settings,Star,PanelLeftClose,PanelLeftOpen,Landmark,Menu,X,ChevronDown,FlaskConical,CalendarDays,ChartNoAxesGantt,ClipboardCheck,Plus,UserCheck,CheckCircle2,Sun,Search,FileText,Coins,Users,Heart,Building2,MapPin,Network,Sparkles} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {useWorkspace} from './context';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {getAppearance} from '../../../../web/appearance.js';
 import {applyWorkspaceAppearance} from './appearance-adapter';
 import {AssistantWidget} from './AssistantWidget';
-import {openAssistant} from './assistant-events';
 import {OUTLOOK_MAIL_URL} from './outlook-links';
 import {WorkspaceLogout} from './WorkspaceLogout';
 import {useOrganizationModules} from './organization-modules-context';
@@ -16,6 +15,8 @@ import {ElectedWorkspaceLayout} from './ElectedWorkspaceLayout';
 import {demoPeople,DemoPersonSelect} from './DemoPersonSelect';
 import {MandatMonogram} from '@/components/MandatMonogram';
 import {usesMunicipalExamples,workspaceAggregateProfileLabel,workspaceOrganizationName,workspaceDisplayName} from './workspace-presentation.mjs';
+import {AppLauncherMenu} from './AppLauncherMenu';
+import {initAccessibilityPreferences} from './AccessibilityDrawer';
 import {workflowNavigationHref,workflowSection,workflowSections} from '../workflow/workflow-navigation.mjs';
 import {workflowPresentation} from '../workflow/workflow-presentation.mjs';
 import {useValidationDossiers} from '../workflow/validation/validationStore';
@@ -50,11 +51,27 @@ export function Shell({children}:{children:ReactNode}){
  const [isOrgMenuOpen,setIsOrgMenuOpen]=useState(false);
  const [isUserMenuOpen,setIsUserMenuOpen]=useState(false);
  const [isPaletteOpen,setIsPaletteOpen]=useState(false);
+ const orgMenuRef=useRef<HTMLDivElement>(null);
+ const userMenuRef=useRef<HTMLDivElement>(null);
  useEffect(()=>{
   const open=()=>setIsPaletteOpen(true);
   window.addEventListener('mayortech:open-palette',open);
   return()=>window.removeEventListener('mayortech:open-palette',open);
  },[]);
+ useEffect(()=>{
+  if(!isOrgMenuOpen&&!isUserMenuOpen)return;
+  const onDown=(e:MouseEvent)=>{
+   const target=e.target as Node|null;
+   if(isOrgMenuOpen&&orgMenuRef.current&&!orgMenuRef.current.contains(target))setIsOrgMenuOpen(false);
+   if(isUserMenuOpen&&userMenuRef.current&&!userMenuRef.current.contains(target))setIsUserMenuOpen(false);
+  };
+  const onKey=(e:KeyboardEvent)=>{
+   if(e.key==='Escape'){setIsOrgMenuOpen(false);setIsUserMenuOpen(false);}
+  };
+  document.addEventListener('mousedown',onDown);
+  window.addEventListener('keydown',onKey);
+  return()=>{document.removeEventListener('mousedown',onDown);window.removeEventListener('keydown',onKey);};
+ },[isOrgMenuOpen,isUserMenuOpen]);
  const viewLocation=useLocation(),path=viewLocation.pathname;
  const circuitSection=workflowSection(path,viewLocation.searchStr);
  const showWorkflows=workflowPresentation(session,bootstrap?.access)!=='unavailable';
@@ -87,7 +104,7 @@ export function Shell({children}:{children:ReactNode}){
  const profileStatus=pendingPerson&&pendingPerson.id!==activeCommissionId?`Ouverture de l’espace de ${pendingPerson.name}…`:'';
  const routeProject=/^\/(?:chantiers|project)\/([^/]+)/.exec(path)?.[1];const currentProjectId=state.projects.find(project=>project.id===routeProject||project.ref===routeProject)?.id;
  const mailbox=path==='/messagerie'||path.startsWith('/mail');
- useEffect(()=>{applyWorkspaceAppearance();},[]);
+ useEffect(()=>{applyWorkspaceAppearance();initAccessibilityPreferences();},[]);
  useEffect(()=>{setMobileOpen(false);window.scrollTo({top:0});},[viewLocation.href]);
  useEffect(()=>{const handler=()=>setAppearance(getAppearance());window.addEventListener('travaux:appearance',handler);return()=>window.removeEventListener('travaux:appearance',handler);},[]);
  useEffect(()=>{const mq=window.matchMedia('(max-width:640px)');const update=()=>{if(aside.current)aside.current.inert=mq.matches&&!mobileOpen;};update();mq.addEventListener('change',update);return()=>mq.removeEventListener('change',update);},[mobileOpen]);
@@ -118,7 +135,7 @@ export function Shell({children}:{children:ReactNode}){
   (window as any).__mandat_set_profile=(id:string)=>changeProfile(id);
   return ()=>{delete (window as any).__mandat_set_profile;};
  },[activeCommissionId,profilePending,activeCircuitSection,viewLocation.searchStr,dossiers]);
- if(path.startsWith('/quick-sign')||path.startsWith('/suivi-public')||path.startsWith('/registre-public')){return <div className="min-h-screen bg-[#F7F7F5] p-0">{children}</div>;}
+ if(path.startsWith('/quick-sign')||path.startsWith('/suivi-public')||path.startsWith('/suivi/')||path.startsWith('/registre-public')){return <div className="min-h-screen bg-[#F7F7F5] p-0">{children}</div>;}
  const dossierLabel=commissionCfg.hasChantiers?'Chantiers':'Dossiers';
  const showPlanning=hasModule('travaux_terrain')&&(commissionCfg.hasChantiers||activeCommissionId==='all'||activeCommissionId==='elu-maire');
  const personControl=publicDemo?<DemoPersonSelect people={people} value={activeCommissionId} busy={profilePending} compact={isMobileViewport} onChange={changeProfile}/>:undefined;
@@ -144,16 +161,17 @@ export function Shell({children}:{children:ReactNode}){
   <Button className="close-mobile" variant="ghost" size="icon" aria-label="Fermer la navigation" onClick={()=>{setMobileOpen(false);requestAnimationFrame(()=>menu.current?.focus());}}><X/></Button>
   
   {/* Compact Brand Header with Clickable Commune Subtitle */}
-  <div className="px-3 pt-4 pb-2.5 border-b border-[#DDD7CB] relative">
+  <div ref={orgMenuRef} className="px-3 pt-4 pb-2.5 border-b border-[#DDD7CB] relative">
    <Link to="/" aria-label="Mandat. - Accueil" className={`brand !p-0 !text-xl !gap-2.5 mb-1 ${railCollapsed ? "justify-center" : ""}`}>
     <MandatMonogram size={30} />
-    {!railCollapsed && <span className="brand-title font-serif font-medium text-[20px] tracking-tight text-[#171614]">Mandat<span className="brand-dot text-[#16379E]">.</span></span>}
+    {!railCollapsed && <span className="brand-title font-serif font-medium text-[20px] tracking-tight text-[#171614]">Mandat<span className="brand-dot text-[#172947]">.</span></span>}
    </Link>
    {!railCollapsed && (
     <button
      type="button"
+     aria-expanded={isOrgMenuOpen}
      onClick={()=>setIsOrgMenuOpen(!isOrgMenuOpen)}
-     className="w-full text-left flex items-center justify-between text-[11px] font-medium text-[#706B62] hover:text-[#171614] transition-colors py-0.5 cursor-pointer select-none truncate"
+     className="w-full text-left flex items-center justify-between text-[11px] font-medium text-[#706B62] hover:text-[#171614] transition-colors py-0.5 cursor-pointer truncate"
      title={organizationName}
     >
      <span className="whitespace-nowrap font-medium text-[#4D4942]">{organizationName}</span>
@@ -179,7 +197,7 @@ export function Shell({children}:{children:ReactNode}){
       value={activeCommissionId}
       disabled={profilePending}
       onChange={e=>void changeProfile(e.target.value)}
-      className="w-full text-xs font-medium bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] py-1.5 px-2 text-[#171614] cursor-pointer focus:outline-none focus:border-[#16379E]"
+      className="w-full text-xs font-medium bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] py-1.5 px-2 text-[#171614] cursor-pointer focus:outline-none focus:border-[#171614]"
      >
       <option value="all">{aggregateProfileLabel}</option>
       {isExample&&<option value="elu-maire">Camille Rivel · Maire</option>}
@@ -226,17 +244,35 @@ export function Shell({children}:{children:ReactNode}){
      <ClipboardCheck size={18} aria-hidden="true"/><span>Actions</span>
     </Link>}
     {showPlanning&&commissionCfg.hasChantiers&&<Link to="/terrain" className={path==='/terrain'?'active':''} aria-current={path==='/terrain'?'page':undefined} title="Suivi terrain">
-     <ClipboardCheck size={18} aria-hidden="true"/><span>Suivi terrain</span>
+     <MapPin size={18} aria-hidden="true"/><span>Suivi terrain</span>
     </Link>}
     <Link
       to="/agenda"
-      className={path==='/agenda'||path==='/seances'?'active':''}
-      aria-current={path==='/agenda'||path==='/seances'?'page':undefined}
+      className={path==='/agenda'?'active':''}
+      aria-current={path==='/agenda'?'page':undefined}
       title="Agenda"
     >
      <CalendarDays size={18}/>
      <span>Agenda</span>
     </Link>
+    {hasModule('conseil_seances')&&<Link
+      to="/seances"
+      className={path==='/seances'?'active':''}
+      aria-current={path==='/seances'?'page':undefined}
+      title="Séances du Conseil & Délais CGCT"
+    >
+     <Landmark size={18} aria-hidden="true"/>
+     <span>Conseil</span>
+    </Link>}
+    {hasModule('ai_assistant')&&<Link
+      to="/assistant"
+      className={path==='/assistant'?'active':''}
+      aria-current={path==='/assistant'?'page':undefined}
+      title="Copilote IA & Studio juridique"
+    >
+     <Sparkles size={18} aria-hidden="true"/>
+     <span>Copilote IA</span>
+    </Link>}
     <a href={OUTLOOK_MAIL_URL} target="_blank" rel="noopener noreferrer" title="Ouvrir Outlook dans un nouvel onglet">
      <Mail size={18}/><span>Outlook</span>
     </a>
@@ -247,7 +283,7 @@ export function Shell({children}:{children:ReactNode}){
   </div>
 
   {/* Compact Bottom: Settings + User Profile Card */}
-  <div className="sidebar-bottom pt-2 border-t border-[#DDD7CB] relative">
+  <div ref={userMenuRef} className="sidebar-bottom pt-2 border-t border-[#DDD7CB] relative">
    <Link
      to="/parametres"
      className={path.includes('parametres')||path.includes('settings')?'settings-link active':'settings-link'}
@@ -271,6 +307,12 @@ export function Shell({children}:{children:ReactNode}){
        <FlaskConical size={14} className="text-[#945A14]" strokeWidth={1.4} />
        <span>Mode démonstration</span>
       </div>
+     )}
+     {commissions.length>1&&(
+      <Link to="/profils" className="flex items-center gap-2 p-2 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium transition-colors" onClick={()=>setIsUserMenuOpen(false)}>
+       <UserCheck size={14} className="text-[#706B62]" aria-hidden="true" />
+       <span>Changer de profil</span>
+      </Link>
      )}
      <div className="border-t border-[#DDD7CB] pt-1">
       <WorkspaceLogout />
@@ -314,7 +356,7 @@ export function Shell({children}:{children:ReactNode}){
          {railCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
        </Button>
        {!activeCircuitSection&&<span className="text-xs font-medium text-[#171614] truncate">
-         {circuitSection?'Circuits':path==='/'||path==='/today'?'Accueil':path==='/organigramme'?'Organigramme':path.startsWith('/terrain')?'Suivi terrain':path==='/planning'?'Planning':path.startsWith('/agenda')||path.startsWith('/seances')?'Agenda':mailbox?'Messagerie':path==='/actions'?'Actions':path==='/assistant'?'Assistant':path.startsWith('/review')?'À vérifier':path.includes('parametres')||path.includes('settings')?'Paramètres':dossierLabel}
+         {circuitSection?'Circuits':path==='/'||path==='/today'?'Accueil':path==='/profils'?'Profils de travail':path==='/connexions'?'Connexions':path==='/connexion'?'Connexion':path==='/organigramme'?'Organigramme':path.startsWith('/terrain')?'Suivi terrain':path==='/planning'?'Planning':path.startsWith('/agenda')?'Agenda':path.startsWith('/seances')?'Conseil municipal':mailbox?'Messagerie':path==='/actions'?'Actions':path==='/assistant'?'Assistant':path.startsWith('/review')?'À vérifier':path.includes('parametres')||path.includes('settings')?'Paramètres':dossierLabel}
        </span>}
       </div>
 
@@ -324,6 +366,7 @@ export function Shell({children}:{children:ReactNode}){
 
       <div className="flex items-center gap-2 min-w-0 workflow-tools">
        {personControl}
+       <AppLauncherMenu/>
        <button
          type="button"
          onClick={()=>setIsPaletteOpen(true)}
@@ -346,9 +389,9 @@ export function Shell({children}:{children:ReactNode}){
   
   {/* Mobile Bottom Navigation */}
   <nav className="mobile-nav" aria-label="Navigation rapide">
-   <Link to="/"><Sun size={20}/><span>Accueil</span></Link>
+   <Link to="/" className={path==='/'||path==='/today'?'active':''} aria-current={path==='/'||path==='/today'?'page':undefined}><Sun size={20}/><span>Accueil</span></Link>
    {showPlanning?<a href="#/planning?view=gantt" className={path==='/planning'?'active':''} aria-current={path==='/planning'?'page':undefined}><ChartNoAxesGantt size={20}/><span>Planning</span></a>:showWorkflows&&<a href="#/workflows" className={activeCircuitSection?'active':''} aria-current={activeCircuitSection?'page':undefined}><CheckCircle2 size={20}/><span>Circuits</span></a>}
-   <Link to="/dossiers">{commissionCfg.hasChantiers ? <HardHat size={20}/> : <FileText size={20}/>}<span>{dossierLabel}</span></Link>
+   <Link to="/dossiers" className={path==='/dossiers'||path.startsWith('/chantiers')||path.startsWith('/project')?'active':''} aria-current={path==='/dossiers'||path.startsWith('/chantiers')||path.startsWith('/project')?'page':undefined}>{commissionCfg.hasChantiers ? <HardHat size={20}/> : <FileText size={20}/>}<span>{dossierLabel}</span></Link>
    <a href={OUTLOOK_MAIL_URL} target="_blank" rel="noopener noreferrer" aria-label="Ouvrir Outlook dans un nouvel onglet"><Mail size={20}/><span>Outlook</span></a>
   </nav>
  </div>

@@ -387,7 +387,7 @@ def setup_urbanisme_ports_routes(
     @app.get("/api/v1/geo/features")
     def get_geo_features_route(feature_type: Optional[str] = None, current=Depends(actor_dep)):
         scope = access_scope(repo, current)
-        if scope.all_projects:
+        if not scope.restricted:
             project_ids = None
         else:
             project_ids = list(scope.visible_project_ids)

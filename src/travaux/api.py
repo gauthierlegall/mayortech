@@ -94,6 +94,16 @@ class ProjectInput(Input):
     specialization: str = Field(default="travaux", max_length=100)
     visibility: str = Field(default="standard", max_length=50)
 
+    @model_validator(mode="after")
+    def validate_visibility(self):
+        normalized = (self.visibility or "standard").strip().lower()
+        if normalized == "public":
+            normalized = "standard"
+        if normalized not in {"standard", "restricted"}:
+            raise ValueError("Visibilité invalide : standard ou restricted attendu")
+        self.visibility = normalized
+        return self
+
 
 class PageState(Input):
     state_base64: str = Field(min_length=1, max_length=2_800_000)
@@ -174,7 +184,7 @@ def request_permission(method: str, path: str):
         if count == 2 and tail[1] == "organigramme" and read:
             return "organization", "read"
         if (count == 1 and read or
-            count == 2 and method == "POST" and tail[1] in {"messages", "documents", "research", "draft", "publish"} or
+            count == 2 and method == "POST" and tail[1] in {"messages", "documents", "research", "draft", "publish", "reopen"} or
             count == 3 and method == "PATCH" and tail[1] == "items"):
             return "organization", "write"
     if area == "projects" and count >= 3 and tail[2] == "action-collaboration":
@@ -471,11 +481,11 @@ def create_app(settings: Settings | None = None):
         perms = governance.permissions(current)
         if hasattr(app.state, "organization_modules_repo"):
             repo_mod = app.state.organization_modules_repo
-            req_path = request.url.path
+            req_path = request.url.path.rstrip("/")
             if not repo_mod.is_module_enabled(tenant, "messagerie_eml"):
                 if "mail" in perms:
                     perms["mail"] = {**perms["mail"], "read": False, "write": False}
-            if req_path.startswith("/api/v1/projects") and ("urbanisme" in req_path) and not repo_mod.is_module_enabled(tenant, "urbanisme_ads"):
+            if ((req_path.startswith("/api/v1/projects") and ("urbanisme" in req_path or req_path.endswith("/geo"))) or req_path.startswith("/api/v1/geo")) and not repo_mod.is_module_enabled(tenant, "urbanisme_ads"):
                 raise DomainError("forbidden", "Le module Urbanisme & PLU est désactivé pour cette collectivité.")
             if req_path.startswith("/api/v1/projects") and ("port-inspections" in req_path) and not repo_mod.is_module_enabled(tenant, "ports_littoral"):
                 raise DomainError("forbidden", "Le module Ports & Littoral est désactivé pour cette collectivité.")
@@ -483,12 +493,41 @@ def create_app(settings: Settings | None = None):
                 raise DomainError("forbidden", "Le module Enfance & CCAS est désactivé pour cette collectivité.")
             if (req_path.startswith("/api/v1/finance") or "/budget" in req_path or "/transmissions/finance" in req_path) and not repo_mod.is_module_enabled(tenant, "finances_m57"):
                 raise DomainError("forbidden", "Le module Finances M57 est désactivé pour cette collectivité.")
+            if (req_path.startswith("/api/v1/culture") or "/reservations" in req_path or "/event-details" in req_path) and not repo_mod.is_module_enabled(tenant, "culture_associations"):
+                raise DomainError("forbidden", "Le module Culture & Associations est désactivé pour cette collectivité.")
             if ("/field-reports" in req_path or "/terrain" in req_path) and not repo_mod.is_module_enabled(tenant, "travaux_terrain"):
                 raise DomainError("forbidden", "Le module Suivi Terrain est désactivé pour cette collectivité.")
             if (req_path.startswith("/api/v1/sessions") or req_path.startswith("/api/v1/instances") or req_path.startswith("/api/v1/council-sessions")) and not repo_mod.is_module_enabled(tenant, "conseil_seances"):
                 raise DomainError("forbidden", "Le module Séances du Conseil est désactivé pour cette collectivité.")
-            if req_path.startswith("/api/v1/mailbox") and not repo_mod.is_module_enabled(tenant, "messagerie_eml"):
+            if (
+                req_path.startswith("/api/v1/mailbox")
+                or req_path == "/api/v1/mail"
+                or req_path.startswith("/api/v1/mail/")
+                or req_path.startswith("/api/v1/imports")
+                or req_path.startswith("/api/v1/mail-backfills")
+                or req_path.startswith("/api/v1/integrations/oauth")
+                or req_path.endswith("/sync-mail")
+            ) and not repo_mod.is_module_enabled(tenant, "messagerie_eml"):
                 raise DomainError("forbidden", "Le module Messagerie municipale est désactivé pour cette collectivité.")
+            if (
+                req_path.startswith("/api/v1/conversations")
+                or req_path.startswith("/api/v1/assistant-changes")
+                or req_path.startswith("/api/v1/workflows/prompt")
+                or (req_path.startswith("/api/v1/projects/") and (req_path.endswith("/assistant") or req_path.endswith("/retrieval")))
+            ) and not repo_mod.is_module_enabled(tenant, "ai_assistant"):
+                raise DomainError("forbidden", "Le module Assistant IA est désactivé pour cette collectivité.")
+            if (req_path.startswith("/api/v1/notifications") or req_path.startswith("/api/v1/telegram")) and not repo_mod.is_module_enabled(tenant, "mobile_alerts"):
+                raise DomainError("forbidden", "Le module Alertes mobiles est désactivé pour cette collectivité.")
+            if (
+                req_path.startswith("/api/v1/connectors/parapheur")
+                or (req_path.startswith("/api/v1/council-sessions/") and req_path.endswith("/transmit-megalis"))
+            ) and not repo_mod.is_module_enabled(tenant, "connector_ctes"):
+                raise DomainError("forbidden", "Le connecteur Télétransmission @CTES est désactivé pour cette collectivité.")
+            if (
+                req_path.startswith("/api/v1/validation/")
+                or (req_path.startswith("/api/v1/projects/") and req_path.endswith("/signature-circuit"))
+            ) and not repo_mod.is_module_enabled(tenant, "connector_eidas"):
+                raise DomainError("forbidden", "Le module Parapheur eIDAS est désactivé pour cette collectivité.")
         return {**current, "role": governance.current_role(current), "permissions": perms}
 
     @app.exception_handler(DomainError)
@@ -989,7 +1028,7 @@ def create_app(settings: Settings | None = None):
             if body.decision != "accept" or not body.reason.strip():
                 raise DomainError("invalid_input", "Une correction exige une confirmation et un motif.")
             return decorate_candidate(repo.correct_candidate(tenant, candidate_id, body.corrected_value, body.reason, actor_id=current["actor_id"], expected_revision=body.expected_revision), current)
-        return decorate_candidate(repo.review_candidate(tenant, candidate_id, body.decision, actor_id=current["actor_id"], expected_revision=body.expected_revision), current)
+        return decorate_candidate(repo.review_candidate(tenant, candidate_id, body.decision, actor_id=current["actor_id"], expected_revision=body.expected_revision, reason=body.reason), current)
 
     @app.get("/api/v1/sources/{source_id}")
     def source(source_id: str, current=Depends(actor)):
@@ -1018,7 +1057,7 @@ def create_app(settings: Settings | None = None):
 
     @app.get("/api/v1/imports")
     def imports(current=Depends(actor)):
-        return {"sources": [s for s in repo.list_sources(tenant) if not s["metadata"].get("note_id")], "jobs": queue.list(tenant)}
+        return {"sources": [s for s in visible_sources(current) if not s["metadata"].get("note_id")], "jobs": queue.list(tenant)}
 
     @app.post("/api/v1/imports/eml", status_code=202)
     def import_eml(body: ImportMail, current=Depends(actor)):
@@ -1149,7 +1188,7 @@ def create_app(settings: Settings | None = None):
         @app.get("/demo.html")
         @app.get("/espace.html")
         def application_entry():
-            return FileResponse(web / "index.html")
+            return FileResponse(web / "index.html", headers={"Cache-Control": "no-store"})
     packaged_native = Path(__file__).resolve().parent / "native-editor"
     native_dist = packaged_native if packaged_native.is_dir() else Path(__file__).resolve().parents[2] / "native-editor" / "dist"
     if native_dist.is_dir():

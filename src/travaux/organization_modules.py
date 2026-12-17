@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 # -----------------------------------------------------------------------------
 # Catalogue Canonique des Modules MayorTech
@@ -224,6 +224,7 @@ ALL_MODULE_KEYS = [m["key"] for m in MODULES_CATALOG]
 # -----------------------------------------------------------------------------
 
 class OrganizationCreateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=2, max_length=200)
     insee_code: str = Field(default="", max_length=10)
     stratum: str = Field(default="3500-15000", max_length=50)
@@ -232,6 +233,7 @@ class OrganizationCreateInput(BaseModel):
 
 
 class OrganizationModulesUpdateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     enabled_modules: List[str] = Field(min_length=1)
 
 

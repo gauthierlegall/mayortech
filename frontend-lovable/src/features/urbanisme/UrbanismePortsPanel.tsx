@@ -18,6 +18,7 @@ import {
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogTitle, DialogDescription} from '@/components/ui/dialog';
 import {useWorkspace} from '../workspace/context';
+import {usesMunicipalExamples} from '../workspace/workspace-presentation.mjs';
 import {createNativeAction} from '../workspace/native-actions';
 import './urbanisme.css';
 
@@ -51,8 +52,9 @@ export interface PortInspection {
 }
 
 export function UrbanismePortsPanel({projectId}: {projectId: string}) {
-  const {api, bootstrap} = useWorkspace();
-  const canWrite = bootstrap?.permissions?.workspace?.write !== false;
+  const {api, bootstrap, session} = useWorkspace();
+  const isExample = usesMunicipalExamples(session);
+  const canWrite = session?.public_demo !== true && bootstrap?.permissions?.workspace?.write === true;
 
   const [loading, setLoading] = useState(true);
   const [savingUrbanisme, setSavingUrbanisme] = useState(false);
@@ -60,9 +62,9 @@ export function UrbanismePortsPanel({projectId}: {projectId: string}) {
   const [success, setSuccess] = useState('');
 
   // Urbanisme state
-  const [parcelRef, setParcelRef] = useState('Parcelle Exemple A-12');
+  const [parcelRef, setParcelRef] = useState(isExample ? 'Parcelle Exemple A-12' : '');
   const [requestType, setRequestType] = useState('permis_construire');
-  const [regulationSource, setRegulationSource] = useState('PLU Keravel-sur-Rive — Zone Ub (Centre-Bourg)');
+  const [regulationSource, setRegulationSource] = useState(isExample ? 'PLU Keravel-sur-Rive — Zone Ub (Centre-Bourg)' : '');
   const [adviceStatus, setAdviceStatus] = useState('en_cours');
   const [followUpDate, setFollowUpDate] = useState('2027-02-15');
   const [checklist, setChecklist] = useState<ChecklistItem[]>(DEFAULT_CHECKLIST);
@@ -70,9 +72,9 @@ export function UrbanismePortsPanel({projectId}: {projectId: string}) {
   // Port Inspections state
   const [inspections, setInspections] = useState<PortInspection[]>([]);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [newPortName, setNewPortName] = useState('Port des Roseaux');
-  const [newOuvrageType, setNewOuvrageType] = useState('Ponton plaisance');
-  const [newInspector, setNewInspector] = useState('Service Maritime Keravel-sur-Rive');
+  const [newPortName, setNewPortName] = useState(isExample ? 'Port des Roseaux' : '');
+  const [newOuvrageType, setNewOuvrageType] = useState(isExample ? 'Ponton plaisance' : '');
+  const [newInspector, setNewInspector] = useState(isExample ? 'Service Maritime Keravel-sur-Rive' : '');
   const [newInspectionDate, setNewInspectionDate] = useState(new Date().toISOString().split('T')[0]);
   const [newConditionRating, setNewConditionRating] = useState<'bon' | 'moyen' | 'degrade' | 'urgent'>('moyen');
   const [newObservations, setNewObservations] = useState('');
@@ -207,7 +209,7 @@ export function UrbanismePortsPanel({projectId}: {projectId: string}) {
       <div className="urbanisme-header">
         <div>
           <h2>
-            <MapPin className="text-sky-500" />
+            <MapPin className="text-[#171614]" />
             Urbanisme, Travaux & Ports — Keravel-sur-Rive
           </h2>
           <p>
@@ -231,7 +233,7 @@ export function UrbanismePortsPanel({projectId}: {projectId: string}) {
       )}
 
       {actionSuccess && (
-        <div className="p-3 bg-sky-50 border border-sky-200 text-sky-800 rounded-lg text-sm flex items-center gap-2">
+        <div className="p-3 bg-[#E8F2EC] border border-[#1E5A3B]/30 text-[#1E5A3B] rounded-lg text-sm flex items-center gap-2">
           <Hammer size={16} />
           {actionSuccess}
         </div>
@@ -242,7 +244,7 @@ export function UrbanismePortsPanel({projectId}: {projectId: string}) {
         <div className="urbanisme-card">
           <div className="urbanisme-card-title">
             <span>
-              <FileText size={18} className="text-emerald-500" />
+              <FileText size={18} className="text-[#1E5A3B]" />
               Instruction Droits du Sol & Cadastre
             </span>
             <span
@@ -307,7 +309,7 @@ export function UrbanismePortsPanel({projectId}: {projectId: string}) {
                   href="https://www.geoportail-urbanisme.gouv.fr"
                   target="_blank"
                   rel="noreferrer"
-                  className="text-xs text-sky-600 hover:underline flex items-center gap-1 whitespace-nowrap p-2 border border-slate-200 rounded"
+                  className="text-xs text-[#171614] hover:bg-[#ECE7DC] flex items-center gap-1 whitespace-nowrap p-2 border border-[#DDD7CB] bg-[#FCFBF8] rounded-[4px]"
                   title="Consulter le Géoportail de l'Urbanisme"
                 >
                   <ExternalLink size={13} /> Géoportail
@@ -395,7 +397,7 @@ export function UrbanismePortsPanel({projectId}: {projectId: string}) {
         <div className="urbanisme-card">
           <div className="urbanisme-card-title">
             <span>
-              <Anchor size={18} className="text-sky-500" />
+              <Anchor size={18} className="text-[#171614]" />
               Ouvrages Portuaires & Littoral
             </span>
             {canWrite && (
@@ -412,14 +414,9 @@ export function UrbanismePortsPanel({projectId}: {projectId: string}) {
 
           <div className="inspections-list">
             {inspections.length === 0 ? (
-              <div className="p-6 text-center text-slate-400 border border-dashed rounded-lg">
+              <div className="p-6 text-center text-[#706B62] border border-dashed border-[#DDD7CB] rounded-[4px]">
                 <Ship size={28} className="mx-auto mb-2 opacity-40" />
                 <p>Aucun rapport d'inspection enregistré pour ce site.</p>
-                {canWrite && (
-                  <Button size="sm" variant="ghost" className="mt-2" onClick={() => setDialogOpen(true)}>
-                    Créer la première inspection
-                  </Button>
-                )}
               </div>
             ) : (
               inspections.map(insp => (
@@ -454,7 +451,7 @@ export function UrbanismePortsPanel({projectId}: {projectId: string}) {
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="text-xs text-sky-700 hover:text-sky-900"
+                        className="text-xs text-[#171614] hover:bg-[#ECE7DC]"
                         onClick={() => handleCreateMaintenanceAction(insp)}
                         title="Créer une action de maintenance issue de ce constat"
                       >

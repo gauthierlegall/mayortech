@@ -6,6 +6,7 @@ import json
 import sqlite3
 import time
 import hashlib
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -306,12 +307,16 @@ class ConnectorRegistry:
         }
         self._init_db()
 
-    def _get_conn(self) -> sqlite3.Connection:
+    @contextmanager
+    def _get_conn(self):
         conn = sqlite3.connect(str(self.db_path), timeout=30.0)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL;")
-        conn.execute("PRAGMA busy_timeout=5000;")
-        return conn
+        try:
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA busy_timeout=5000;")
+            yield conn
+        finally:
+            conn.close()
 
     def _init_db(self):
         with self._get_conn() as conn:
@@ -467,12 +472,16 @@ class ConnectorRegistry:
         }
 
 
-_GLOBAL_REGISTRY: Optional[ConnectorRegistry] = None
+_REGISTRIES: Dict[str, ConnectorRegistry] = {}
 
 def get_connector_registry(db_path: Optional[Path | str] = None) -> ConnectorRegistry:
-    global _GLOBAL_REGISTRY
-    if _GLOBAL_REGISTRY is None:
-        if db_path is None:
-            raise ValueError("db_path requis pour initialiser le registre")
-        _GLOBAL_REGISTRY = ConnectorRegistry(db_path)
-    return _GLOBAL_REGISTRY
+    if db_path is None:
+        if len(_REGISTRIES) == 1:
+            return next(iter(_REGISTRIES.values()))
+        raise ValueError("db_path requis pour initialiser le registre")
+    key = str(Path(db_path).resolve())
+    registry = _REGISTRIES.get(key)
+    if registry is None:
+        registry = ConnectorRegistry(db_path)
+        _REGISTRIES[key] = registry
+    return registry

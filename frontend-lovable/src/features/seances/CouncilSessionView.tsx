@@ -26,6 +26,11 @@ import {
 import { Button } from '@/components/ui/button';
 import { useWorkspace } from '../workspace/context';
 import {formatDate} from '../workspace/model';
+import { LEGAL_CITATIONS } from '../workspace/legalCitations';
+import { LegalCitationBadge } from '../workspace/LegalCitationBadge';
+import { computeCouncilDeadlines, type CouncilStratum } from './council-deadlines.mjs';
+import { toast } from 'sonner';
+import { Copy, Sparkles } from 'lucide-react';
 
 interface ConvocationInfo {
   clear_days_required: number;
@@ -97,17 +102,41 @@ interface CouncilSessionDetail {
   attendances: CouncilAttendance[];
 }
 
+type SessionTab = 'convocation' | 'tenue' | 'publication' | 'delais';
+
+function readSessionTabFromHash(): SessionTab {
+  if (typeof window === 'undefined') return 'convocation';
+  const tab = new URLSearchParams(window.location.hash.split('?')[1] || '').get('tab');
+  if (tab === 'tenue' || tab === 'publication' || tab === 'delais') return tab;
+  return 'convocation';
+}
+
 export function CouncilSessionView() {
   const {api,bootstrap,session:workspaceSession,state}=useWorkspace();
   const isPublicDemo = workspaceSession?.public_demo === true;
   const canWrite = !isPublicDemo && bootstrap?.permissions?.workspace?.write === true;
 
-  const [activeTab, setActiveTab] = useState<'convocation' | 'tenue' | 'publication'>('convocation');
+  const [activeTab, setActiveTab] = useState<SessionTab>(readSessionTabFromHash);
   const [session, setSession] = useState<CouncilSessionDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>('');
   const [feedback, setFeedback] = useState<string>('');
   const [actionBusy, setActionBusy] = useState(false);
+
+  // CGCT deadline calculator & PV draft generator
+  const [calcDate, setCalcDate] = useState<string>('2026-12-22');
+  const [calcStratum, setCalcStratum] = useState<CouncilStratum>('gte_3500');
+  const [calcUrgent, setCalcUrgent] = useState<boolean>(false);
+  const [debateNotes, setDebateNotes] = useState<string>(
+    'Point 1 : Présentation du bilan énergétique des écoles et vote favorable unanime.\nPoint 2 : Débat sur les modalités de versement des subventions 2027 (pièces comptables exigées).'
+  );
+  const [generatedPvDraft, setGeneratedPvDraft] = useState<string>('');
+
+  useEffect(() => {
+    const syncTab = () => setActiveTab(readSessionTabFromHash());
+    window.addEventListener('hashchange', syncTab);
+    return () => window.removeEventListener('hashchange', syncTab);
+  }, []);
 
   // Quick voting form per item
   const [votingItemId, setVotingItemId] = useState<string | null>(null);
@@ -165,7 +194,14 @@ export function CouncilSessionView() {
       setError('');
       const list=await api.councilSessions();
       const first=Array.isArray(list?.items)?list.items[0]:null;
-      setSession(first?.id?await api.councilSession(first.id):null);
+      const detail = first?.id?await api.councilSession(first.id):null;
+      setSession(detail);
+      if (detail?.session_date && /^\d{4}-\d{2}-\d{2}/.test(detail.session_date)) {
+        setCalcDate(detail.session_date.slice(0, 10));
+      }
+      if (typeof detail?.population === 'number' && detail.population > 0) {
+        setCalcStratum(detail.population >= 3500 ? 'gte_3500' : 'lt_3500');
+      }
     } catch (e: any) {
       setError(e?.message || 'Erreur lors du chargement de la séance du conseil.');
     } finally {
@@ -318,32 +354,47 @@ export function CouncilSessionView() {
 
   return (
     <main className="content p-6 max-w-7xl mx-auto space-y-6" data-testid="council-session-view">
-      {/* 1. Header de séance - 2 lignes sobres + bouton outline */}
+      {/* 1. Header de séance - 2 lignes sobres + badge quorum + bouton outline */}
       <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4 sm:p-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="text-lg sm:text-xl font-serif font-normal text-[#171614] tracking-tight">
-              {session.title || 'Conseil municipal'} · {formatDate(session.session_date,'Date à préciser',true)}{session.session_time?' à '+session.session_time.replace(':','h'):''}
-            </h1>
+            <div className="flex items-center flex-wrap gap-2">
+              <h1 className="text-lg sm:text-xl font-serif font-normal text-[#171614] tracking-tight">
+                {session.title || 'Conseil municipal'} · {formatDate(session.session_date,'Date à préciser',true)}{session.session_time?' à '+session.session_time.replace(':','h'):''}
+              </h1>
+              <span
+                className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
+                  session.quorum_stats.quorum_reached
+                    ? 'bg-[#E8F2EC] text-[#1E5A3B] border-[#1E5A3B]/30'
+                    : 'bg-[#FAF3E7] text-[#945A14] border-[#945A14]/30'
+                }`}
+              >
+                {session.quorum_stats.quorum_reached
+                  ? `Quorum atteint (${session.quorum_stats.present_count}/${session.quorum_stats.total_members})`
+                  : `Quorum non atteint (${session.quorum_stats.present_count}/${session.quorum_stats.quorum_required} requis)`}
+              </span>
+            </div>
             <p className="text-xs text-[#706B62] font-medium mt-0.5">
               {[session.location,session.total_members?session.total_members+' élus':null,state.organization].filter(Boolean).join(' · ')}
             </p>
           </div>
 
           {!isPublicDemo && (
-            <a
-              href={`/api/v1/council-sessions/${encodeURIComponent(session.id)}/dossier-elus.pdf`}
-              download
-              data-testid="btn-generate-dossier-pdf"
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-[#171614] font-medium text-xs transition-colors cursor-pointer shrink-0"
-            >
-              <Download size={14} className="text-[#706B62]" />
-              <span>Dossier des élus (PDF)</span>
-            </a>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <a
+                href={`/api/v1/council-sessions/${encodeURIComponent(session.id)}/dossier-elus.pdf`}
+                download
+                data-testid="btn-generate-dossier-pdf"
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-[#171614] font-medium text-xs transition-colors cursor-pointer shrink-0"
+              >
+                <Download size={14} className="text-[#706B62]" />
+                <span>Dossier des élus (PDF)</span>
+              </a>
+            </div>
           )}
         </div>
 
-        {/* 3 Clean Civic Craft Tabs */}
+        {/* 4 Clean Civic Craft Tabs */}
         <div className="flex flex-wrap items-center gap-2 mt-5 pt-3 border-t border-[#DDD7CB]">
           <button
             type="button"
@@ -385,7 +436,20 @@ export function CouncilSessionView() {
             }`}
           >
             <ShieldCheck size={14} />
-            Procès-verbal
+            Procès-verbal & Actes
+          </button>
+          <button
+            type="button"
+            data-testid="tab-delais"
+            onClick={() => setActiveTab('delais')}
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-[4px] transition-colors cursor-pointer flex items-center gap-2 ${
+              activeTab === 'delais'
+                ? 'bg-[#171614] text-[#FCFBF8]'
+                : 'text-[#706B62] hover:text-[#171614] hover:bg-[#ECE7DC]'
+            }`}
+          >
+            <CalendarDays size={14} />
+            Calculateur délais CGCT
           </button>
         </div>
       </div>
@@ -489,7 +553,7 @@ export function CouncilSessionView() {
                       )}
                     </div>
 
-                    <h3 className="text-sm font-medium text-[#171614] leading-snug group-hover:text-[#16379E] transition-colors">
+                    <h3 className="text-sm font-medium text-[#171614] leading-snug group-hover:text-[#172947] transition-colors">
                       {item.title}
                     </h3>
 
@@ -503,7 +567,7 @@ export function CouncilSessionView() {
                           e.stopPropagation();
                           setSelectedItemForSheet(item);
                         }}
-                        className="text-[#16379E] hover:underline font-medium inline-flex items-center gap-1 cursor-pointer"
+                        className="text-[#171614] underline decoration-[#BFB7A8] hover:decoration-[#171614] font-medium inline-flex items-center gap-1 cursor-pointer"
                       >
                         <FileText size={12} />
                         <span>Note explicative de synthèse (art. L.2121-12 CGCT)</span>
@@ -612,7 +676,7 @@ export function CouncilSessionView() {
                 role="region"
                 aria-label="Présences et procurations du conseil"
                 tabIndex={0}
-                className="max-h-[520px] overflow-y-auto space-y-1.5 pr-1 divide-y divide-[#DDD7CB] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16379E]"
+                className="max-h-[520px] overflow-y-auto space-y-1.5 pr-1 divide-y divide-[#DDD7CB] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171614]"
               >
                 {session.attendances.map(att => (
                   <div
@@ -642,52 +706,36 @@ export function CouncilSessionView() {
                         </div>
                       )}
 
-                      {canWrite ? <>
-                      <button
-                        type="button"
-                        onClick={() => void handleAttendanceChange(att.member_name, 'present')}
-                        disabled={actionBusy}
-                        className={`px-2 py-1 rounded-[2px] text-[11px] font-medium transition-colors cursor-pointer ${
-                          att.status === 'present'
-                            ? 'bg-[#1E5A3B] text-[#FCFBF8] font-bold'
-                            : 'bg-[#FCFBF8] border border-[#DDD7CB] text-[#706B62] hover:bg-[#ECE7DC]'
-                        }`}
-                      >
-                        Présent
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const availableHolder = presentCouncilors.find(
-                            p => p.member_name !== att.member_name && !session.attendances.some(other => other.status === 'pouvoir' && other.proxy_to === p.member_name)
-                          );
-                          const holderName = availableHolder ? availableHolder.member_name : presentCouncilors[0]?.member_name;
-                          void handleAttendanceChange(att.member_name, 'pouvoir', holderName);
-                        }}
-                        disabled={actionBusy}
-                        className={`px-2 py-1 rounded-[2px] text-[11px] font-medium transition-colors cursor-pointer ${
-                          att.status === 'pouvoir'
-                            ? 'bg-[#945A14] text-[#FCFBF8] font-bold'
-                            : 'bg-[#FCFBF8] border border-[#DDD7CB] text-[#706B62] hover:bg-[#ECE7DC]'
-                        }`}
-                      >
-                        Pouvoir
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => void handleAttendanceChange(att.member_name, 'absent')}
-                        disabled={actionBusy}
-                        className={`px-2 py-1 rounded-[2px] text-[11px] font-medium transition-colors cursor-pointer ${
-                          att.status === 'absent'
-                            ? 'bg-[#171614] text-[#FCFBF8] font-bold'
-                            : 'bg-[#FCFBF8] border border-[#DDD7CB] text-[#706B62] hover:bg-[#ECE7DC]'
-                        }`}
-                      >
-                        Absent
-                      </button>
-                      </> : att.status !== 'pouvoir' && (
+                      {canWrite ? (
+                        <select
+                          aria-label={`Statut de ${att.member_name}`}
+                          value={att.status}
+                          disabled={actionBusy}
+                          onChange={(e) => {
+                            const nextStatus = e.target.value as 'present' | 'pouvoir' | 'absent';
+                            if (nextStatus === 'pouvoir') {
+                              const availableHolder = presentCouncilors.find(
+                                p => p.member_name !== att.member_name && !session.attendances.some(other => other.status === 'pouvoir' && other.proxy_to === p.member_name)
+                              );
+                              const holderName = availableHolder ? availableHolder.member_name : presentCouncilors[0]?.member_name;
+                              void handleAttendanceChange(att.member_name, 'pouvoir', holderName);
+                            } else {
+                              void handleAttendanceChange(att.member_name, nextStatus);
+                            }
+                          }}
+                          className={`h-7 px-2 rounded-[2px] border text-[11px] font-medium cursor-pointer transition-colors ${
+                            att.status === 'present'
+                              ? 'bg-[#E8F2EC] text-[#1E5A3B] border-[#1E5A3B]/35'
+                              : att.status === 'pouvoir'
+                              ? 'bg-[#FAF3E7] text-[#945A14] border-[#945A14]/35'
+                              : 'bg-[#F4F1EA] text-[#4D4942] border-[#DDD7CB]'
+                          }`}
+                        >
+                          <option value="present">Présent</option>
+                          <option value="pouvoir">Pouvoir</option>
+                          <option value="absent">Absent</option>
+                        </select>
+                      ) : att.status !== 'pouvoir' && (
                         <span className="px-2 py-1 text-[11px] font-medium text-[#171614]">
                           {att.status === 'present' ? 'Présent' : 'Absent'}
                         </span>
@@ -808,9 +856,9 @@ export function CouncilSessionView() {
                   </div>
                 </div>
 
-                {/* 1-Click presets */}
+                {/* 1-Click preset */}
                 <div className="flex items-center gap-2 pt-1 text-xs">
-                  <span className="text-[#706B62] font-medium text-[11px]">Raccourcis :</span>
+                  <span className="text-[#706B62] font-medium text-[11px]">Raccourci :</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -822,18 +870,6 @@ export function CouncilSessionView() {
                     className="text-[11px] px-2 py-0.5 rounded-[2px] bg-[#E8F2EC] text-[#1E5A3B] border border-[#1E5A3B]/30 hover:bg-[#E8F2EC]/80 transition-colors cursor-pointer"
                   >
                     Unanimité ({session.quorum_stats.total_voters} Pour)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVotesPour(25);
-                      setVotesContre(2);
-                      setVotesAbs(2);
-                      setVotesNppv(0);
-                    }}
-                    className="text-[11px] px-2 py-0.5 rounded-[2px] bg-[#F4F1EA] text-[#171614] border border-[#DDD7CB] hover:bg-[#ECE7DC] transition-colors cursor-pointer"
-                  >
-                    Majorité (25 Pour / 2 Contre)
                   </button>
                 </div>
 
@@ -894,7 +930,7 @@ export function CouncilSessionView() {
                 <tbody className="divide-y divide-[#DDD7CB]">
                   {session.agenda_items.map(it => (
                     <tr key={it.id} className="hover:bg-[#ECE7DC] transition-colors">
-                      <td className="py-3 px-3 font-mono font-bold text-[#171614]">
+                      <td className="py-3 px-3 font-mono font-bold text-[#171614] whitespace-nowrap">
                         {it.deliberation_ref}
                       </td>
                       <td className="py-3 px-3 font-medium text-[#171614] max-w-md">
@@ -906,17 +942,17 @@ export function CouncilSessionView() {
                       <td className="py-3 px-3 text-[#706B62]">
                         {it.rapporteur}
                       </td>
-                      <td className="py-3 px-3 text-center">
+                      <td className="py-3 px-3 text-center whitespace-nowrap">
                         {it.vote_result === 'adopte' ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-[2px] text-[11px] font-bold bg-[#E8F2EC] text-[#1E5A3B] border border-[#1E5A3B]/30">
+                          <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-[2px] text-[11px] font-bold bg-[#E8F2EC] text-[#1E5A3B] border border-[#1E5A3B]/30">
                             ADOPTÉE
                           </span>
                         ) : it.vote_result === 'rejete' ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-[2px] text-[11px] font-bold bg-[#FDF2F2] text-[#A62A22] border border-[#A62A22]/30">
+                          <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-[2px] text-[11px] font-bold bg-[#FDF2F2] text-[#A62A22] border border-[#A62A22]/30">
                             REJETÉE
                           </span>
                         ) : (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-[2px] text-[11px] font-medium bg-[#F4F1EA] text-[#706B62]">
+                          <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-[2px] text-[11px] font-medium bg-[#F4F1EA] text-[#706B62]">
                             {it.vote_result === 'ajourne' ? 'AJOURNÉE' : 'EN ATTENTE DE VOTE'}
                           </span>
                         )}
@@ -929,6 +965,221 @@ export function CouncilSessionView() {
                 </tbody>
               </table>
             </div>
+          </div>
+
+          {/* Générateur structuré de Procès-verbal L.2121-15 & Fiches-décisions */}
+          <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#171614] flex items-center gap-2">
+                  <Sparkles size={14} className="text-[#4D4942]" aria-hidden="true" />
+                  Générateur de brouillon PV (art. L. 2121-15) & Fiches-décisions
+                </h3>
+                <p className="text-xs text-[#706B62] mt-0.5">
+                  Assemble automatiquement présences, pouvoirs, résultats des votes et notes de séance en un projet prêt à relire.
+                </p>
+              </div>
+              <LegalCitationBadge citation={LEGAL_CITATIONS['cgct-l2121-15']} />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="pv-debate-notes" className="text-[11px] font-mono uppercase tracking-wider text-[#706B62] block">
+                Notes de débats / extraits de séance
+              </label>
+              <textarea
+                id="pv-debate-notes"
+                rows={3}
+                value={debateNotes}
+                onChange={(e) => setDebateNotes(e.target.value)}
+                className="w-full p-2.5 rounded-[4px] border border-[#DDD7CB] bg-[#FFFFFF] text-xs text-[#171614] leading-relaxed"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  const presents = session.attendances.filter((a) => a.status === 'present').map((a) => a.member_name);
+                  const proxies = session.attendances
+                    .filter((a) => a.status === 'pouvoir')
+                    .map((a) => `${a.member_name} -> ${a.proxy_to || 'mandataire'}`);
+                  const decisionCards = session.agenda_items.map((it, idx) => {
+                    const voteSummary =
+                      it.vote_result === 'adopte'
+                        ? `Adoptée (${it.votes_pour} Pour, ${it.votes_contre} Contre, ${it.votes_abstention} Abst., ${it.votes_nppv} NPPV)`
+                        : it.vote_result === 'rejete'
+                        ? 'Rejetée'
+                        : 'En attente de scrutin';
+                    return [
+                      `### Fiche-décision ${idx + 1} · ${it.deliberation_ref}`,
+                      `- **Objet** : ${it.title}`,
+                      `- **Rapporteur** : ${it.rapporteur || 'À préciser'}`,
+                      `- **Vote** : ${voteSummary}`,
+                      `- **Synthèse proposée** : ${it.summary_note || 'À compléter avant signature.'}`,
+                      `- **Contrôle humain** : Rapprocher l’extrait des pièces officielles, vérifier les visas et le décompte exact avant arrêt du PV.`,
+                    ].join('\n');
+                  });
+                  const draft = [
+                    `# PROCÈS-VERBAL PROVISOIRE — ${session.title || 'CONSEIL MUNICIPAL'}`,
+                    `Date : ${formatDate(session.session_date, 'À préciser', true)} · Lieu : ${session.location || 'Mairie'}`,
+                    `Quorum : ${session.quorum_stats.present_count} présents sur ${session.quorum_stats.total_members} (${session.quorum_stats.quorum_reached ? 'Quorum atteint' : 'Quorum non atteint'})`,
+                    `Présents (${presents.length}) : ${presents.join(', ') || 'Aucun'}`,
+                    `Pouvoirs (${proxies.length}) : ${proxies.join(' ; ') || 'Aucun'}`,
+                    '',
+                    '## Teneur synthétique des débats',
+                    debateNotes.trim() || 'Aucune note saisie.',
+                    '',
+                    '## Délibérations examinées & Fiches-décisions',
+                    ...decisionCards,
+                    '',
+                    '---',
+                    'Mention légale (L. 2121-15 CGCT) : Brouillon préparatoire généré localement — relecture, approbation en début de séance suivante et signature du maire et du secrétaire requises.',
+                  ].join('\n');
+                  setGeneratedPvDraft(draft);
+                  toast.success('Brouillon de procès-verbal L.2121-15 structuré.');
+                }}
+                className="bg-[#171614] hover:bg-[#33312E] text-[#FCFBF8] text-xs cursor-pointer"
+              >
+                <Sparkles size={13} className="mr-1.5" aria-hidden="true" />
+                Structurer le brouillon PV L.2121-15
+              </Button>
+
+              {generatedPvDraft && (
+                <details className="relative">
+                  <summary className="list-none inline-flex items-center gap-1.5 h-8 px-3 rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-xs font-medium text-[#171614] cursor-pointer">
+                    <Download size={13} aria-hidden="true" />
+                    Exporter ▾
+                  </summary>
+                  <div className="absolute left-0 bottom-full mb-1.5 z-20 min-w-[175px] rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] shadow-sm p-1 flex flex-col gap-0.5">
+                    <button
+                      type="button"
+                      onClick={async (e) => {
+                        e.currentTarget.closest('details')?.removeAttribute('open');
+                        await navigator.clipboard.writeText(generatedPvDraft);
+                        toast.success('Brouillon PV copié.');
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-[2px] text-xs text-[#171614] hover:bg-[#ECE7DC] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Copy size={13} aria-hidden="true" />
+                      Copier le PV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.currentTarget.closest('details')?.removeAttribute('open');
+                        const blob = new Blob([generatedPvDraft], { type: 'text/markdown;charset=utf-8' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `pv-conseil-${session.session_date?.slice(0, 10) || 'brouillon'}.md`;
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-[2px] text-xs text-[#171614] hover:bg-[#ECE7DC] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download size={13} aria-hidden="true" />
+                      Télécharger (.md)
+                    </button>
+                  </div>
+                </details>
+              )}
+            </div>
+
+            {generatedPvDraft && (() => {
+              const presents = session.attendances.filter((a) => a.status === 'present');
+              const proxies = session.attendances.filter((a) => a.status === 'pouvoir');
+              return (
+                <div className="rounded-[4px] border border-[#DDD7CB] bg-[#FFFFFF] p-4 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-[#DDD7CB]">
+                    <div>
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#706B62]">
+                        Procès-verbal provisoire · Art. L. 2121-15 CGCT
+                      </span>
+                      <h4 className="text-sm font-serif font-semibold text-[#171614] mt-0.5">
+                        {session.title || 'Conseil Municipal'}
+                      </h4>
+                      <p className="text-xs text-[#4D4942] mt-0.5">
+                        {formatDate(session.session_date, 'À préciser', true)} · {session.location || 'Mairie'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 text-[11px] font-mono">
+                      <span className="px-2 py-0.5 rounded-[2px] bg-[#E8F2EC] text-[#1E5A3B] border border-[#1E5A3B]/25">
+                        Présents : {presents.length}/{session.quorum_stats.total_members}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-[2px] bg-[#F4F1EA] text-[#171614] border border-[#DDD7CB]">
+                        Pouvoirs : {proxies.length}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-[3px] bg-[#F4F1EA] border border-[#DDD7CB] p-3 space-y-1 text-xs">
+                    <strong className="text-[11px] font-mono uppercase tracking-wider text-[#706B62] block">
+                      Teneur synthétique des débats
+                    </strong>
+                    <p className="text-[#171614] leading-relaxed whitespace-pre-line">
+                      {debateNotes.trim() || 'Aucune note saisie.'}
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <strong className="text-[11px] font-mono uppercase tracking-wider text-[#706B62] block">
+                      Fiches-décisions ({session.agenda_items.length})
+                    </strong>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {session.agenda_items.map((it, idx) => (
+                        <article
+                          key={it.id}
+                          className="rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] p-3 space-y-1.5 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono font-bold text-[#171614] whitespace-nowrap">
+                              Fiche {idx + 1} · {it.deliberation_ref}
+                            </span>
+                            <span
+                              className={`inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-[2px] text-[10px] font-semibold ${
+                                it.vote_result === 'adopte'
+                                  ? 'bg-[#E8F2EC] text-[#1E5A3B]'
+                                  : it.vote_result === 'rejete'
+                                  ? 'bg-[#FDF2F2] text-[#A62A22]'
+                                  : 'bg-[#ECE7DC] text-[#706B62]'
+                              }`}
+                            >
+                              {it.vote_result === 'adopte'
+                                ? `Adoptée (${it.votes_pour}P / ${it.votes_contre}C / ${it.votes_abstention}A)`
+                                : it.vote_result === 'rejete'
+                                ? 'Rejetée'
+                                : 'En attente de scrutin'}
+                            </span>
+                          </div>
+                          <p className="font-semibold text-[#171614] leading-snug">{it.title}</p>
+                          <p className="text-[11px] text-[#706B62]">
+                            Rapporteur : {it.rapporteur || 'À préciser'}
+                          </p>
+                          <p className="text-[11px] text-[#4D4942] leading-relaxed">
+                            {it.summary_note || 'Synthèse à compléter avant signature.'}
+                          </p>
+                          <p className="text-[10px] text-[#945A14] pt-1 border-t border-[#DDD7CB]">
+                            Contrôle humain : rapprocher les visas et le décompte exact avant arrêt du PV.
+                          </p>
+                        </article>
+                      ))}
+                    </div>
+                  </div>
+
+                  <details className="text-[11px] text-[#706B62]">
+                    <summary className="cursor-pointer font-mono hover:text-[#171614]">
+                      Voir la source Markdown brute prête à exporter
+                    </summary>
+                    <pre className="mt-2 p-3 rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] text-xs font-mono text-[#171614] whitespace-pre-wrap leading-relaxed max-h-[260px] overflow-y-auto">
+                      {generatedPvDraft}
+                    </pre>
+                  </details>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Sceau d'intégrité SHA-256 eIDAS */}
@@ -955,6 +1206,192 @@ export function CouncilSessionView() {
           </div>}
         </div>
       )}
+
+      {/* ========================================================================= */}
+      {/* ONGLET 4 : CALCULATEUR DÉLAIS CONSEIL MUNICIPAL (CGCT) */}
+      {/* ========================================================================= */}
+      {activeTab === 'delais' && (() => {
+        let computed: ReturnType<typeof computeCouncilDeadlines> | null = null;
+        let calcError = '';
+        try {
+          computed = computeCouncilDeadlines({
+            sessionDate: calcDate,
+            stratum: calcStratum,
+            urgent: calcUrgent,
+          });
+        } catch (err: any) {
+          calcError = err?.message || 'Date invalide.';
+        }
+
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <section className="lg:col-span-5 bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-5 space-y-4">
+              <div>
+                <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-[2px] bg-[#F4F1EA] text-[#4D4942] border border-[#DDD7CB]">
+                  Règle des jours francs · CGCT
+                </span>
+                <h2 className="text-base font-semibold text-[#171614] mt-2">
+                  Calculateur des délais du conseil municipal
+                </h2>
+                <p className="text-xs text-[#4D4942] mt-1 leading-relaxed">
+                  Les délais sont exprimés en <strong>jours francs</strong> : ni le jour d’envoi de la convocation, ni le jour de la séance ne sont comptés.
+                </p>
+              </div>
+
+              <div className="space-y-3 text-xs">
+                <div className="space-y-1">
+                  <label htmlFor="cgct-calc-date" className="text-[11px] font-semibold text-[#171614] block">
+                    Date de la séance
+                  </label>
+                  <input
+                    id="cgct-calc-date"
+                    type="date"
+                    value={calcDate}
+                    onChange={(e) => setCalcDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-[4px] border border-[#DDD7CB] bg-[#FFFFFF] text-xs font-mono text-[#171614]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="cgct-calc-stratum" className="text-[11px] font-semibold text-[#171614] block">
+                    Strate démographique de la commune
+                  </label>
+                  <select
+                    id="cgct-calc-stratum"
+                    value={calcStratum}
+                    onChange={(e) => setCalcStratum(e.target.value as 'lt_3500' | 'gte_3500')}
+                    className="w-full px-3 py-2 rounded-[4px] border border-[#DDD7CB] bg-[#FFFFFF] text-xs text-[#171614]"
+                  >
+                    <option value="lt_3500">Moins de 3 500 habitants (3 jours francs)</option>
+                    <option value="gte_3500">3 500 habitants et plus (5 jours francs)</option>
+                  </select>
+                </div>
+
+                <label className="flex items-start gap-2.5 p-3 rounded-[4px] bg-[#F4F1EA] border border-[#DDD7CB] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={calcUrgent}
+                    onChange={(e) => setCalcUrgent(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <strong className="block text-xs text-[#171614]">Convocation en urgence</strong>
+                    <span className="block text-[11px] text-[#4D4942] mt-0.5">
+                      Délai abrégé par le maire, sans pouvoir descendre au-dessous d’un jour franc (L. 2121-11 / L. 2121-12).
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              {calcError && (
+                <p role="alert" className="text-xs text-[#A62A22] font-medium">
+                  {calcError}
+                </p>
+              )}
+            </section>
+
+            <section className="lg:col-span-7 bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-5 space-y-3" aria-live="polite">
+              <div className="flex items-center justify-between gap-2 flex-wrap border-b border-[#DDD7CB] pb-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#171614]">Vos échéances légales</h3>
+                  {computed && (
+                    <p className="text-xs text-[#706B62]">
+                      Séance du <strong className="text-[#171614]">{computed.sessionHuman}</strong>
+                    </p>
+                  )}
+                </div>
+                <LegalCitationBadge
+                  citation={LEGAL_CITATIONS[computed?.convocationArticle || 'cgct-l2121-12']}
+                />
+              </div>
+
+              {computed && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="p-3.5 rounded-[4px] bg-[#FFFFFF] border border-[#DDD7CB] border-l-4 border-l-[#171614] space-y-1.5">
+                    <span className="text-[11px] text-[#706B62] block">Convocation envoyée au plus tard le</span>
+                    <strong className="text-sm font-semibold text-[#171614] block">
+                      {computed.convocationHuman}
+                    </strong>
+                    <p className="text-[11px] text-[#4D4942]">
+                      {computed.clearDays} jour(s) franc(s) avant la séance ({computed.convocationIso}).
+                    </p>
+                  </div>
+
+                  <div className="p-3.5 rounded-[4px] bg-[#FFFFFF] border border-[#DDD7CB] border-l-4 border-l-[#1E5A3B] space-y-1.5">
+                    <span className="text-[11px] text-[#706B62] block">Note explicative de synthèse</span>
+                    <strong className="text-sm font-semibold text-[#171614] block">
+                      {computed.summaryNoteLabel}
+                    </strong>
+                    <div className="pt-0.5">
+                      <LegalCitationBadge citation={LEGAL_CITATIONS['cgct-l2121-12']} />
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-[4px] bg-[#FFFFFF] border border-[#DDD7CB] border-l-4 border-l-[#945A14] space-y-1.5">
+                    <span className="text-[11px] text-[#706B62] block">Liste des délibérations publiée avant le</span>
+                    <strong className="text-sm font-semibold text-[#171614] block">
+                      {computed.deliberationListHuman}
+                    </strong>
+                    <div className="pt-0.5">
+                      <LegalCitationBadge citation={LEGAL_CITATIONS['cgct-l2121-25']} />
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-[4px] bg-[#FFFFFF] border border-[#DDD7CB] border-l-4 border-l-[#4D4942] space-y-1.5">
+                    <span className="text-[11px] text-[#706B62] block">Arrêt du procès-verbal officiel</span>
+                    <strong className="text-sm font-semibold text-[#171614] block">
+                      {computed.pvRule}
+                    </strong>
+                    <div className="pt-0.5">
+                      <LegalCitationBadge citation={LEGAL_CITATIONS['cgct-l2121-15']} />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-[#DDD7CB] flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-[#706B62] flex-1 min-w-[200px]">
+                  Vérifiez toujours le règlement intérieur du conseil municipal, qui peut prévoir un délai plus long mais jamais inférieur au minimum légal du CGCT.
+                </p>
+                {computed && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={async () => {
+                      const article = computed.convocationArticle === 'cgct-l2121-12' ? 'L. 2121-12' : 'L. 2121-11';
+                      const convocationText = [
+                        `OBJET : Convocation au Conseil Municipal — Séance du ${computed.sessionHuman}`,
+                        '',
+                        `Madame, Monsieur le Conseiller municipal,`,
+                        '',
+                        `Conformément aux dispositions de l’article ${article} du Code général des collectivités territoriales (délai légal minimal de ${computed.clearDays} jour(s) franc(s), soit un envoi au plus tard le ${computed.convocationHuman}), j’ai l’honneur de vous convier à la prochaine séance du Conseil municipal qui se tiendra le ${computed.sessionHuman} à ${session.location || 'la Mairie'}.`,
+                        '',
+                        computed.summaryNoteRequired
+                          ? 'Vous trouverez ci-joint l’ordre du jour ainsi que la note explicative de synthèse obligatoire pour chaque affaire soumise à délibération.'
+                          : 'Vous trouverez ci-joint l’ordre du jour et les notes préparatoires correspondantes.',
+                        '',
+                        'La liste des délibérations examinées sera affichée et publiée en ligne au plus tard le ' + computed.deliberationListHuman + ' (art. L. 2121-25 CGCT).',
+                        '',
+                        'Le Maire,',
+                      ].join('\n');
+                      try {
+                        await navigator.clipboard.writeText(convocationText);
+                        toast.success('Modèle de convocation CGCT copié.');
+                      } catch {
+                        toast.error('Impossible de copier le modèle de convocation.');
+                      }
+                    }}
+                    className="bg-[#171614] hover:bg-[#33312E] text-[#FCFBF8] text-xs shrink-0 cursor-pointer"
+                  >
+                    <Copy size={13} className="mr-1.5" aria-hidden="true" />
+                    Copier la convocation type (CGCT)
+                  </Button>
+                )}
+              </div>
+            </section>
+          </div>
+        );
+      })()}
 
       {/* Sheet de lecture latérale pour les délibérations */}
       {selectedItemForSheet && (

@@ -369,31 +369,40 @@ export function SchoolCampaignPanel() {
             </select>
           )}
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setSimOpen(true)}
-            className="border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-[#171614] text-xs font-medium h-8 rounded-[4px] cursor-pointer"
-          >
-            <Calculator size={14} className="mr-1.5 text-[#706B62]" />
-            Simulateur cantine
-          </Button>
-
-          {canWrite && selectedCampaign && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                const nextY = selectedCampaign.school_year === '2026-2027' ? '2027-2028' : '2028-2029';
-                setRenewYear(nextY);
-                setRenewOpen(true);
-              }}
-              className="border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-[#171614] text-xs font-medium h-8 rounded-[4px] cursor-pointer"
-            >
-              <RotateCw size={14} className="mr-1.5 text-[#706B62]" />
-              Reconduire
-            </Button>
-          )}
+          <details className="relative">
+            <summary className="list-none inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium border border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-[#171614] rounded-[4px] cursor-pointer">
+              <Calculator size={13} className="text-[#706B62]" aria-hidden="true" />
+              Outils ▾
+            </summary>
+            <div className="absolute right-0 top-full mt-1.5 z-20 min-w-[205px] rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] shadow-sm p-1 flex flex-col gap-0.5">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.closest('details')?.removeAttribute('open');
+                  setSimOpen(true);
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-[2px] text-xs text-[#171614] hover:bg-[#ECE7DC] inline-flex items-center gap-2 cursor-pointer"
+              >
+                <Calculator size={13} className="text-[#706B62]" aria-hidden="true" />
+                Simulateur cantine
+              </button>
+              {canWrite && selectedCampaign && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.closest('details')?.removeAttribute('open');
+                    const nextY = selectedCampaign.school_year === '2026-2027' ? '2027-2028' : '2028-2029';
+                    setRenewYear(nextY);
+                    setRenewOpen(true);
+                  }}
+                  className="w-full text-left px-2.5 py-1.5 rounded-[2px] text-xs text-[#171614] hover:bg-[#ECE7DC] inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <RotateCw size={13} className="text-[#706B62]" aria-hidden="true" />
+                  Reconduire la campagne
+                </button>
+              )}
+            </div>
+          </details>
 
           {canWrite && selectedCampaign && (
             <Button
@@ -431,9 +440,9 @@ export function SchoolCampaignPanel() {
         </div>
         <span className="text-[#DDD7CB]">·</span>
         <div className="flex items-center gap-1.5 shrink-0">
-          <span className="font-mono text-[11px] font-semibold text-[#16379E] bg-[#EEF2FB] px-1.5 py-0.5 rounded-[2px]">15 juil.</span>
+          <span className="font-mono text-[11px] font-semibold text-[#945A14] bg-[#FAF3E7] px-1.5 py-0.5 rounded-[2px]">15 juil.</span>
           <span className="text-[#171614] font-medium">Clôture dossiers cantine & QF</span>
-          <Clock size={12} className="text-[#16379E]" />
+          <Clock size={12} className="text-[#945A14]" />
         </div>
         <span className="text-[#DDD7CB]">·</span>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -645,7 +654,7 @@ export function SchoolCampaignPanel() {
                 value={dQf}
                 onChange={e => setDQf(Math.max(0, parseInt(e.target.value || '0', 10)))}
               />
-              <div className="mt-2 p-2 bg-blue-50 border border-blue-200 rounded text-xs text-blue-900">
+              <div className="mt-2 p-2 bg-[#F4F1EA] border border-[#DDD7CB] rounded text-xs text-[#171614]">
                 Tranche calculée : <strong>{getBracketForQF(dQf)}</strong> (Repas à{' '}
                 {CANTEEN_BRACKETS_INFO[getBracketForQF(dQf)]?.rate})
               </div>

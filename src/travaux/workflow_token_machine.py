@@ -101,8 +101,12 @@ class TokenEngine:
             tenant_id=tenant_id,
         )
 
-        # Retrieve BPMN structure
-        definition = self.repo.get_definition(instance["definition_id"], tenant_id=tenant_id)
+        # Retrieve BPMN structure pinned to the instance's starting version
+        definition = self.repo.get_definition(
+            instance["definition_id"],
+            tenant_id=tenant_id,
+            version_id=instance.get("version_id") or None,
+        )
         bpmn_data = definition.get("version", {}).get("bpmn_json", {})
 
         # Advance downstream from completed task
@@ -114,18 +118,24 @@ class TokenEngine:
         current_node_id: str,
         bpmn_data: Dict[str, Any],
         actor_id: str = "system",
+        _depth: int = 0,
     ) -> Dict[str, Any]:
         """Determines next node(s) from current_node_id based on outgoing sequence flows."""
+        if _depth > 50:
+            raise DomainError("invalid_state", "Profondeur maximale d'exécution du workflow dépassée (boucle détectée).")
+
         nodes = {n["id"]: n for n in bpmn_data.get("nodes", [])}
         edges = bpmn_data.get("edges", [])
 
         outgoing_edges = [e for e in edges if e["sourceRef"] == current_node_id]
         if not outgoing_edges:
-            # Reached a dead end without explicit endEvent
+            # Reached a dead end without explicit endEvent; complete only if no other active branches remain
+            inst = self.repo.get_instance(instance_id)
+            has_open = any(t["state"] in {"active", "waiting"} for t in inst.get("tokens", []))
             return self.repo.update_instance_state(
                 instance_id=instance_id,
-                state="completed",
-                current_step_name="Clôture automatique",
+                state="running" if has_open else "completed",
+                current_step_name="Clôture automatique" if not has_open else None,
             )
 
         instance = self.repo.get_instance(instance_id)
@@ -155,19 +165,52 @@ class TokenEngine:
             # Check if this parallel gateway is a Split or Join
             incoming_edges = [e for e in edges if e["targetRef"] == current_node_id]
             if len(incoming_edges) > 1:
-                # AND Join: verify if all incoming tokens have arrived
+                # AND Join: verify each incoming predecessor branch has arrived
                 tokens = instance.get("tokens", [])
-                consumed_incoming = [
-                    t for t in tokens
-                    if t["node_id"] in [ie["sourceRef"] for ie in incoming_edges] and t["state"] == "consumed"
-                ]
-                if len(consumed_incoming) < len(incoming_edges):
+                expected_sources = {ie["sourceRef"] for ie in incoming_edges}
+                consumed_sources = {t["node_id"] for t in tokens if t["state"] == "consumed"}
+                join_arrivals = [t for t in tokens if t["node_id"] == current_node_id and t["state"] == "consumed"]
+                if not expected_sources.issubset(consumed_sources) or (len(join_arrivals) % len(incoming_edges)) != 0:
                     # Still waiting for other branches
                     return self.repo.get_instance(instance_id)
 
             # AND Split: activate all outgoing branches concurrently
             for e in outgoing_edges:
                 target_nodes_to_activate.append(e["targetRef"])
+
+        elif curr_type == "inclusiveGateway":
+            # OR Join: pause if any upstream branch still holds active/waiting tokens
+            incoming_edges = [e for e in edges if e["targetRef"] == current_node_id]
+            if len(incoming_edges) > 1:
+                rev_adj: Dict[str, List[str]] = {}
+                for e in edges:
+                    rev_adj.setdefault(e["targetRef"], []).append(e["sourceRef"])
+                ancestors: set[str] = set()
+                stack = [ie["sourceRef"] for ie in incoming_edges]
+                while stack:
+                    nid = stack.pop()
+                    if nid != current_node_id and nid not in ancestors:
+                        ancestors.add(nid)
+                        stack.extend(rev_adj.get(nid, []))
+                if any(
+                    t["state"] in {"active", "waiting"} and t["node_id"] in ancestors
+                    for t in instance.get("tokens", [])
+                ):
+                    return self.repo.get_instance(instance_id)
+
+            # OR Split: take every matching conditional branch, else default/unconditional branches
+            matched: List[str] = []
+            defaults: List[str] = []
+            for e in outgoing_edges:
+                cond = e.get("condition")
+                if not cond or cond == "default":
+                    defaults.append(e["targetRef"])
+                elif self._evaluate_condition(cond, variables):
+                    matched.append(e["targetRef"])
+            chosen_targets = matched or defaults or [outgoing_edges[0]["targetRef"]]
+            for target_ref in chosen_targets:
+                if target_ref not in target_nodes_to_activate:
+                    target_nodes_to_activate.append(target_ref)
 
         else:
             # Standard sequence flow (or single branch)
@@ -202,7 +245,7 @@ class TokenEngine:
                 sla_hours=target_node.get("sla_hours", 48),
             )
 
-            last_instance_state = self._advance_token(instance_id, token["id"], bpmn_data)
+            last_instance_state = self._advance_token(instance_id, token["id"], bpmn_data, _depth=_depth + 1)
 
         return last_instance_state or self.repo.get_instance(instance_id)
 
@@ -211,8 +254,12 @@ class TokenEngine:
         instance_id: str,
         token_id: str,
         bpmn_data: Dict[str, Any],
+        _depth: int = 0,
     ) -> Dict[str, Any]:
         """Steps a single token through its node logic."""
+        if _depth > 50:
+            raise DomainError("invalid_state", "Profondeur maximale d'exécution du workflow dépassée (boucle détectée).")
+
         token = self.repo.get_token(token_id)
         node_type = token["node_type"]
         node_id = token["node_id"]
@@ -221,14 +268,16 @@ class TokenEngine:
         if node_type == "startEvent":
             # StartEvent is instantly consumed and moves to next node
             self.repo.consume_token(token_id, actor_id="system")
-            return self._route_from_node(instance_id, node_id, bpmn_data)
+            return self._route_from_node(instance_id, node_id, bpmn_data, _depth=_depth + 1)
 
         elif node_type == "endEvent":
-            # EndEvent marks token consumed and completes the workflow instance
+            # EndEvent marks token consumed; completes instance only when no active parallel branch remains
             self.repo.consume_token(token_id, actor_id="system")
+            inst = self.repo.get_instance(instance_id)
+            has_open = any(t["state"] in {"active", "waiting"} for t in inst.get("tokens", []))
             return self.repo.update_instance_state(
                 instance_id=instance_id,
-                state="completed",
+                state="running" if has_open else "completed",
                 current_step_id=node_id,
                 current_step_name=node_name,
             )
@@ -248,12 +297,12 @@ class TokenEngine:
                 state="running",
                 new_variables=result_vars,
             )
-            return self._route_from_node(instance_id, node_id, bpmn_data)
+            return self._route_from_node(instance_id, node_id, bpmn_data, _depth=_depth + 1)
 
-        elif node_type in {"exclusiveGateway", "parallelGateway"}:
+        elif node_type in {"exclusiveGateway", "parallelGateway", "inclusiveGateway"}:
             # Gateway evaluation
             self.repo.consume_token(token_id, actor_id="gateway_engine")
-            return self._route_from_node(instance_id, node_id, bpmn_data)
+            return self._route_from_node(instance_id, node_id, bpmn_data, _depth=_depth + 1)
 
         else:
             # Human userTask: wait in inbox
@@ -311,19 +360,45 @@ class TokenEngine:
                 return True
             return str(actual) == expected
 
-        gt_match = re.match(r"^(\w+)\s*>\s*([0-9]+(?:\.[0-9]+)?)$", expr)
+        gte_match = re.match(r"^(\w+)\s*>=\s*(-?[0-9]+(?:\.[0-9]+)?)$", expr)
+        if gte_match:
+            var_name, threshold = gte_match.groups()
+            actual = variables.get(var_name)
+            if actual is None:
+                return False
+            try:
+                return float(actual) >= float(threshold)
+            except (ValueError, TypeError):
+                return False
+
+        lte_match = re.match(r"^(\w+)\s*<=\s*(-?[0-9]+(?:\.[0-9]+)?)$", expr)
+        if lte_match:
+            var_name, threshold = lte_match.groups()
+            actual = variables.get(var_name)
+            if actual is None:
+                return False
+            try:
+                return float(actual) <= float(threshold)
+            except (ValueError, TypeError):
+                return False
+
+        gt_match = re.match(r"^(\w+)\s*>\s*(-?[0-9]+(?:\.[0-9]+)?)$", expr)
         if gt_match:
             var_name, threshold = gt_match.groups()
-            actual = variables.get(var_name, 0)
+            actual = variables.get(var_name)
+            if actual is None:
+                return False
             try:
                 return float(actual) > float(threshold)
             except (ValueError, TypeError):
                 return False
 
-        lt_match = re.match(r"^(\w+)\s*<\s*([0-9]+(?:\.[0-9]+)?)$", expr)
+        lt_match = re.match(r"^(\w+)\s*<\s*(-?[0-9]+(?:\.[0-9]+)?)$", expr)
         if lt_match:
             var_name, threshold = lt_match.groups()
-            actual = variables.get(var_name, 0)
+            actual = variables.get(var_name)
+            if actual is None:
+                return False
             try:
                 return float(actual) < float(threshold)
             except (ValueError, TypeError):
@@ -356,7 +431,7 @@ class TokenEngine:
                 db.execute(
                     """
                     UPDATE workflow_tokens
-                    SET assigned_role = 'dgs', assigned_commission = 'general', sla_hours = 0
+                    SET assigned_role = 'dgs', assigned_user_id = NULL, assigned_commission = 'general', sla_hours = 0
                     WHERE id = ?
                     """,
                     (token_id,),

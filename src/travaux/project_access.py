@@ -190,10 +190,9 @@ class AccessScope(UnrestrictedScope):
         if self.all_projects:
             return (
                 f"{column} IN (SELECT source.id FROM sources source WHERE source.tenant_id=? "
-                "AND NOT EXISTS (SELECT 1 FROM source_links acl_link JOIN projects linked "
-                "ON linked.tenant_id=acl_link.tenant_id AND linked.id=acl_link.project_id "
+                "AND NOT EXISTS (SELECT 1 FROM source_links acl_link "
                 "WHERE acl_link.tenant_id=source.tenant_id AND acl_link.source_id=source.id "
-                "AND linked.visibility='restricted' AND NOT (" + allowed + ")))",
+                "AND NOT (" + allowed + ")))",
                 [self.tenant, *args],
             )
         return (

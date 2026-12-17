@@ -16,7 +16,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {Dialog, DialogContent, DialogTitle, DialogDescription} from '@/components/ui/dialog';
+import {Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter} from '@/components/ui/dialog';
 import {useWorkspace} from '../workspace/context';
 import {useOrganizationModules} from '../workspace/organization-modules-context';
 import {workspaceOrganizationName} from '../workspace/workspace-presentation.mjs';
@@ -233,6 +233,8 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
   // Transmission dialog
   const [transmitting, setTransmitting] = useState(false);
   const [transMotive, setTransMotive] = useState('');
+  const [cancelReservationId, setCancelReservationId] = useState<string | null>(null);
+  const [cancellingReservation, setCancellingReservation] = useState(false);
   const [transmissionSaving, setTransmissionSaving] = useState(false);
   const [transmissionError, setTransmissionError] = useState('');
   const transmissionInFlight = useRef(false);
@@ -335,14 +337,17 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
   };
 
   const handleCancelReservation = async (reservationId: string) => {
-    if (!canWrite) return;
-    if (!confirm('Confirmer l’annulation de cette réservation ?')) return;
+    if (!canWrite || cancellingReservation) return;
+    setCancellingReservation(true);
     try {
       await api.cancelReservation(projectId, reservationId);
+      setCancelReservationId(null);
       setSuccess('Réservation annulée.');
       await loadData();
     } catch (err: any) {
       setError(err?.message || 'Impossible d’annuler la réservation.');
+    } finally {
+      setCancellingReservation(false);
     }
   };
 
@@ -428,21 +433,23 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
       <div className="culture-heading">
         <div>
           <h2>
-            <Building2 className="text-primary" size={22} />
+            <Building2 className="text-[#171614]" size={22} />
             Culture, Sport & Événementiel
           </h2>
           <p>Réservations de salles municipales, fiches budgétaires et circuit d'arbitrage financier.</p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void loadData()}>
-          <RefreshCw size={14} className="mr-1" />
-          Actualiser
-        </Button>
       </div>
 
       {error && (
-        <div className="conflict-alert" role="alert">
-          <AlertTriangle size={18} />
-          <div>{error}</div>
+        <div className="conflict-alert justify-between" role="alert">
+          <div className="flex items-center gap-2">
+            <AlertTriangle size={18} />
+            <div>{error}</div>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void loadData()}>
+            <RefreshCw size={14} className="mr-1" />
+            Réessayer
+          </Button>
         </div>
       )}
 
@@ -454,7 +461,15 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
       )}
 
       {/* Circuit d'arbitrage Finances Status Banner */}
-      {transmissionUnavailable && <p role="alert">Le suivi de la transmission n’a pas pu être chargé. Utilisez « Actualiser » pour réessayer.</p>}
+      {transmissionUnavailable && (
+        <div className="conflict-alert justify-between" role="alert">
+          <span>Le suivi de la transmission n’a pas pu être chargé.</span>
+          <Button variant="outline" size="sm" onClick={() => void loadData()}>
+            <RefreshCw size={14} className="mr-1" />
+            Réessayer
+          </Button>
+        </div>
+      )}
       {transmission && (
         <div className="transmission-card">
           <div className="flex items-center justify-between gap-4 flex-wrap pb-3 border-b border-border">
@@ -529,7 +544,15 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
             </h3>
           </div>
 
-          {roomsUnavailable && canWrite && <p role="alert">La liste des salles n’a pas pu être chargée. Utilisez « Actualiser » pour réessayer.</p>}
+          {roomsUnavailable && canWrite && (
+            <div className="conflict-alert justify-between" role="alert">
+              <span>La liste des salles n’a pas pu être chargée.</span>
+              <Button variant="outline" size="sm" onClick={() => void loadData()}>
+                <RefreshCw size={14} className="mr-1" />
+                Réessayer
+              </Button>
+            </div>
+          )}
 
           {canReserve && conflictWarning && (
             <div className="conflict-alert" role="alert">
@@ -599,7 +622,15 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
             </Button>
           </form>}
 
-          {reservationsUnavailable ? <p role="alert">Les créneaux réservés n’ont pas pu être chargés. Utilisez « Actualiser » pour réessayer.</p> : <div className="mt-2">
+          {reservationsUnavailable ? (
+            <div className="conflict-alert justify-between" role="alert">
+              <span>Les créneaux réservés n’ont pas pu être chargés.</span>
+              <Button variant="outline" size="sm" onClick={() => void loadData()}>
+                <RefreshCw size={14} className="mr-1" />
+                Réessayer
+              </Button>
+            </div>
+          ) : <div className="mt-2">
             <strong className="text-xs text-muted-foreground uppercase tracking-wider">
               Créneaux enregistrés pour ce dossier ({reservations.length})
             </strong>
@@ -616,10 +647,11 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => handleCancelReservation(res.id)}
+                      aria-label={`Annuler la réservation ${res.room_name || res.resource_name || res.room_id || ''}`.trim()}
+                      onClick={() => setCancelReservationId(res.id)}
                       title="Annuler ce créneau"
                     >
-                      <Trash2 size={14} className="text-red-500" />
+                      <Trash2 size={14} className="text-[#A62A22]" aria-hidden="true" />
                     </Button>
                   )}
                 </div>
@@ -706,19 +738,16 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {budgetSheet && <Button
-                variant="outline"
-                size="sm"
-                asChild
-              >
+              {budgetSheet && (
                 <a
                   href={`/api/v1/projects/${encodeURIComponent(projectId)}/budget/export.csv`}
                   download={`budget-${projectId}.csv`}
+                  className="text-xs text-[#4D4942] hover:text-[#171614] underline-offset-2 hover:underline inline-flex items-center gap-1 px-2 py-1"
                 >
-                  <Download size={14} className="mr-1" />
+                  <Download size={14} aria-hidden="true" />
                   Export CSV
                 </a>
-              </Button>}
+              )}
 
               {canSaveBudget && (
                 <Button ref={createBudgetButton} size="sm" variant={budgetToRevise ? 'outline' : 'default'} onClick={() => {setBudgetError(''); setIncludeSecondVariant(false); setCreatingBudget(true);}}>
@@ -775,7 +804,15 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
             </div>
           ) : (
             <div className="p-4 text-center text-sm text-muted-foreground">
-              {budgetUnavailable ? <p role="alert">Le budget n’a pas pu être chargé. Utilisez « Actualiser » pour réessayer.</p> : <p>Aucune fiche budgétaire active sur ce dossier.</p>}
+              {budgetUnavailable ? (
+                <div className="conflict-alert justify-between text-left" role="alert">
+                  <span>Le budget n’a pas pu être chargé.</span>
+                  <Button variant="outline" size="sm" onClick={() => void loadData()}>
+                    <RefreshCw size={14} className="mr-1" />
+                    Réessayer
+                  </Button>
+                </div>
+              ) : <p>Aucune fiche budgétaire active sur ce dossier.</p>}
             </div>
           )}
         </div>
@@ -804,10 +841,19 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
               ) : <>
                 <BudgetVariantFields fieldId={fieldId} index={1} legend="Première variante" />
                 {includeSecondVariant && <BudgetVariantFields fieldId={fieldId} index={2} legend="Deuxième variante" />}
-                <Button type="button" variant="outline" aria-expanded={includeSecondVariant} aria-controls={includeSecondVariant ? `${fieldId}-budget-2` : undefined} className="justify-self-start" onClick={() => {
-                  if (!includeSecondVariant) requestAnimationFrame(() => document.getElementById(`${fieldId}-budget-2-label`)?.focus());
-                  setIncludeSecondVariant(!includeSecondVariant);
-                }}>{includeSecondVariant ? 'Retirer la deuxième variante' : 'Ajouter une deuxième variante'}</Button>
+                <label className="flex items-center gap-2 text-xs text-[#4D4942] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeSecondVariant}
+                    aria-controls={includeSecondVariant ? `${fieldId}-budget-2` : undefined}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      if (next) requestAnimationFrame(() => document.getElementById(`${fieldId}-budget-2-label`)?.focus());
+                      setIncludeSecondVariant(next);
+                    }}
+                  />
+                  <span>Comparer avec une deuxième variante budgétaire</span>
+                </label>
               </>}
               {budgetError && <p role="alert">{budgetError}</p>}
               <div className="flex flex-wrap justify-end gap-2">
@@ -851,6 +897,24 @@ export function CulturePanel({projectId, canWrite}: {projectId: string; canWrite
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Confirmation Annulation Réservation */}
+      <Dialog open={Boolean(cancelReservationId)} onOpenChange={open => { if (!open && !cancellingReservation) setCancelReservationId(null); }}>
+        <DialogContent>
+          <DialogTitle>Annuler cette réservation ?</DialogTitle>
+          <DialogDescription>
+            Le créneau sera libéré dans le planning des salles municipales.
+          </DialogDescription>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={cancellingReservation} onClick={() => setCancelReservationId(null)}>
+              Conserver
+            </Button>
+            <Button type="button" variant="destructive" disabled={cancellingReservation || !cancelReservationId} onClick={() => { if (cancelReservationId) void handleCancelReservation(cancelReservationId); }}>
+              {cancellingReservation ? 'Annulation…' : 'Confirmer l’annulation'}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

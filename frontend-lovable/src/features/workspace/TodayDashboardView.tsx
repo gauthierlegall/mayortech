@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {ArrowRight,CalendarDays,ChartGantt,ClipboardCheck,FileText,HardHat,ListChecks,MapPin} from 'lucide-react';
+import {ArrowRight,CalendarDays,ChartGantt,CheckCircle2,ClipboardCheck,Coins,FileText,HardHat,Landmark,ListChecks,MapPin} from 'lucide-react';
 import {useWorkspace} from './context';
 import {formatDate,type Project} from './model';
 import {dayFromGanttDate,validDay,type CalendarEvent} from './planning-model.mjs';
@@ -7,6 +7,9 @@ import {municipalScenarioDay,usesMunicipalExamples,workspaceDisplayName} from '.
 import {getCommissionConfig} from './commissionConfig';
 import {demoPeople} from './DemoPersonSelect';
 import {useOrganizationModules} from './organization-modules-context';
+import {useValidationDossiers} from '../workflow/validation/validationStore';
+import {workflowPresentation} from '../workflow/workflow-presentation.mjs';
+import {SUBVENTIONS_RADAR} from './subventionsCatalog';
 import './today-dashboard.css';
 
 const dateFormat=new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
@@ -16,6 +19,9 @@ const dossierHref=(project:Project,view?:string)=>`#/chantiers/${encodeURICompon
 export function TodayDashboardView(){
  const {api,session,bootstrap,state,activeCommissionId,activeCommission}=useWorkspace();
  const {hasModule}=useOrganizationModules();
+ const {dossiers}=useValidationDossiers();
+ const canSimulate=workflowPresentation(session,bootstrap?.access)==='simulation';
+ const pendingWorkflows=dossiers.filter(item=>item.status==='pending');
  const profile=getCommissionConfig(activeCommissionId);
  const person=demoPeople(session,bootstrap).find(item=>item.id===activeCommissionId);
  const name=workspaceDisplayName(session,person?.name||profile.greetingName,state.members).split(/\s+/)[0];
@@ -87,6 +93,41 @@ export function TodayDashboardView(){
    <span><strong>{pending} {pending===1?'information à vérifier':'informations à vérifier'}</strong><small>{toReview.length===1?toReview[0].title:`${toReview.length} dossiers concernés`}</small></span>
    <ArrowRight size={17} aria-hidden="true"/>
   </a>}
+
+  <section className="today-kpi-grid" aria-label="Indicateurs de pilotage municipal">
+   <a className="today-kpi-card" href="#/workflows">
+    <span className="today-kpi-head">
+     <span>Circuits à valider</span>
+     <CheckCircle2 size={16} aria-hidden="true"/>
+    </span>
+    <strong className="today-kpi-value">{pendingWorkflows.length}</strong>
+    <small>{canSimulate?'Parapheur prêt en recette':'Suivi des actes et visas'}</small>
+   </a>
+   <a className="today-kpi-card" href={allProjects}>
+    <span className="today-kpi-head">
+     <span>Dossiers actifs</span>
+     <ProjectIcon size={16} aria-hidden="true"/>
+    </span>
+    <strong className="today-kpi-value">{current.length}</strong>
+    <small>{pending>0?`${pending} point(s) à vérifier`:'Tous les dossiers à jour'}</small>
+   </a>
+   <a className="today-kpi-card" href="#/seances">
+    <span className="today-kpi-head">
+     <span>Séances du Conseil</span>
+     <Landmark size={16} aria-hidden="true"/>
+    </span>
+    <strong className="today-kpi-value">CGCT</strong>
+    <small>Quorum, délais francs & PV L.2121-15</small>
+   </a>
+   <a className="today-kpi-card" href="#/assistant?tab=subventions">
+    <span className="today-kpi-head">
+     <span>Radar Subventions</span>
+     <Coins size={16} aria-hidden="true"/>
+    </span>
+    <strong className="today-kpi-value">{SUBVENTIONS_RADAR.length}</strong>
+    <small>DETR · DSIL · Fonds Vert · Territoires d’IA · FEDER</small>
+   </a>
+  </section>
 
   <div className="today-columns">
    <section className="today-projects" aria-labelledby="today-project-title">

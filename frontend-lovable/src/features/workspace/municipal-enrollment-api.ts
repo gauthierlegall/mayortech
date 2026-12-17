@@ -17,6 +17,7 @@ export const municipalEnrollmentApi = {
   review:(revision:number, id:string, decision:EnrollmentDecision, fields?:Partial<EnrollmentItemCorrection>) =>
     send(`/items/${encodeURIComponent(id)}`, {revision, decision, ...fields}, 'PATCH'),
   publish:(revision:number) => send('/publish', {revision}),
+  reopen:(revision:number) => send('/reopen', {revision}),
 };
 
 export function documentBase64(file:File):Promise<string> {

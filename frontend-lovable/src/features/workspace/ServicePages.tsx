@@ -4,6 +4,7 @@ import {Check,ChevronLeft,ChevronRight,Mail} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import {useWorkspace} from './context';
+import {projectOf} from './ProjectPanels.types';
 import {Actions} from './Actions';
 import {formatDate} from './model';
 import {SourcePreview} from './SourcePreview';
@@ -11,7 +12,22 @@ import './project-tracking.css';
 import {resolveSummaryDestination} from './summary-redirect.mjs';
 import {workspaceIdentity} from './workspace-scope.mjs';
 const list=(value:any)=>Array.isArray(value)?value:value?.items||[];
-const valueText=(value:any)=>typeof value==='string'?value:JSON.stringify(value);
+const valueText=(value:any):string=>{
+ if(value==null)return '—';
+ if(typeof value==='string')return value;
+ if(typeof value==='number'||typeof value==='boolean')return String(value);
+ if(Array.isArray(value))return value.map(valueText).join(', ');
+ if(typeof value==='object'){
+  if('amount' in value&&value.amount!=null){
+   const cur=value.currency==='EUR'?'€':value.currency?String(value.currency):'';
+   return `${value.amount}${cur?' '+cur:''}${value.basis?' '+value.basis:''}`;
+  }
+  if(typeof value.label==='string'&&value.label)return value.label;
+  if('value' in value&&value.value!==undefined)return valueText(value.value);
+  return Object.entries(value).filter(([,v])=>v!=null&&v!=='').map(([k,v])=>`${k} : ${valueText(v)}`).join(' · ');
+ }
+ return String(value);
+};
 const fieldLabel=(field:string)=>field.startsWith('action.')?'Action proposée':({progress:'Avancement',delivery_date:'Livraison',budget_raw:'Budget',contractor:'Entreprise',deadline:'Échéance'} as Record<string,string>)[field]||'Information à confirmer';
 const reviewTitle=(field:string)=>field.startsWith('action.')?fieldLabel(field):({deadline:'Échéance proposée',delivery_date:'Livraison proposée'} as Record<string,string>)[field]||fieldLabel(field);
 const displayReviewValue=(kind:string,value:unknown)=>kind==='date'&&typeof value==='string'?formatDate(value,value,true):valueText(value);
@@ -26,6 +42,7 @@ function ReviewQueue(){
  const [reviews,setReviews]=useState<any[]>([]),[selected,setSelected]=useState<any>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[source,setSource]=useState<{id:string;focus:HTMLElement}|null>(null),[decision,setDecision]=useState(''),[busy,setBusy]=useState(false);
  const location=useLocation();
  const generation=useRef(0);
+ const loadedRevisionRef=useRef<{projectId:string;revision:number}|null>(null);
  const scope=JSON.stringify(state.projects.map(project=>project.id));
  const projectId=new URLSearchParams(window.location.hash.split('?')[1]||'').get('project');
  const wanted=location.pathname.split('/')[2];
@@ -42,12 +59,28 @@ function ReviewQueue(){
   }finally{if(token===generation.current)setLoading(false);}
  },[api,scope,projectId,wanted]);
  useEffect(()=>{void load();return()=>{generation.current++;};},[load]);
+ useEffect(()=>{
+  const id=selected?.project_id;
+  if(!id){loadedRevisionRef.current=null;return;}
+  let active=true;
+  loadedRevisionRef.current=null;
+  void api.project(id).then((raw:unknown)=>{
+   if(!active)return;
+   const p=projectOf(raw);
+   if(typeof p.revision==='number')loadedRevisionRef.current={projectId:id,revision:p.revision};
+  }).catch(()=>{});
+  return()=>{active=false;};
+ },[api,selected?.project_id]);
  async function decide(kind:string,reason='',corrected?:string){
   if(!selected||!canDecide||busy)return;
   setBusy(true);setError('');
   try{
-   const project=await api.project(selected.project_id);
-   await api.decide(selected.id,{decision:kind,expected_revision:project.revision,...(reason?{reason}:{}),...(corrected?{corrected_value:corrected}:{})});
+   const latest=projectOf(await api.project(selected.project_id));
+   const baseline=loadedRevisionRef.current;
+   if(baseline&&baseline.projectId===selected.project_id&&latest.revision!==baseline.revision){
+    throw new Error('De nouvelles informations ont changé le dossier. Rechargez les propositions avant de décider.');
+   }
+   await api.decide(selected.id,{decision:kind,expected_revision:latest.revision,...(reason?{reason}:{}),...(corrected?{corrected_value:corrected}:{})});
    setDecision('');await refresh();await load();
   }catch(failure){setError(failure instanceof Error?failure.message:'La décision n’a pas pu être enregistrée.');}
   finally{setBusy(false);}

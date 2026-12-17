@@ -93,8 +93,8 @@ export interface SpecializedRecord {
 }
 
 export function SessionManager() {
-  const { api, bootstrap, activeCommissionId, state } = useWorkspace();
-  const canWrite = bootstrap?.permissions?.workspace?.write !== false;
+  const { api, bootstrap, session, activeCommissionId, state } = useWorkspace();
+  const canWrite = session?.public_demo !== true && bootstrap?.permissions?.workspace?.write === true;
 
   const [activeTab, setActiveTab] = useState<'sessions' | 'specialized'>('sessions');
   const [selectedInstanceId, setSelectedInstanceId] = useState<'cao' | 'ccspl' | 'ccid'>('cao');
@@ -325,7 +325,7 @@ export function SessionManager() {
         <div className="flex justify-between items-start flex-wrap gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <ScrollText className="h-6 w-6 text-indigo-600" />
+              <ScrollText className="h-6 w-6 text-[#171614]" />
               <h2 className="text-xl font-bold tracking-tight text-slate-900">
                 Séances, Délibérations & Instances Spécialisées
               </h2>
@@ -336,13 +336,13 @@ export function SessionManager() {
           </div>
           <div className="flex items-center gap-2">
             {canWrite && activeTab === 'sessions' && (
-              <Button onClick={() => setCreateSessionOpen(true)} className="bg-indigo-600 hover:bg-indigo-700 text-white">
+              <Button onClick={() => setCreateSessionOpen(true)} className="bg-[#171614] hover:bg-[#33312E] text-[#FCFBF8]">
                 <Plus className="h-4 w-4 mr-1" />
                 Nouvelle séance
               </Button>
             )}
             {canWrite && activeTab === 'specialized' && (
-              <Button onClick={() => setCreateRecordOpen(true)} className="bg-emerald-600 hover:bg-emerald-700 text-white">
+              <Button onClick={() => setCreateRecordOpen(true)} className="bg-[#1E5A3B] hover:bg-[#17462E] text-white">
                 <Plus className="h-4 w-4 mr-1" />
                 Nouvel enregistrement {selectedInstanceId.toUpperCase()}
               </Button>
@@ -390,7 +390,7 @@ export function SessionManager() {
             </h3>
             {sessions.length === 0 ? (
               <div className="p-6 bg-white border border-slate-200 rounded-lg text-center text-slate-500">
-                <Calendar className="h-8 w-8 mx-auto text-slate-400 mb-2" />
+                <Calendar className="h-8 w-8 mx-auto text-[#57534E] mb-2" />
                 <p>Aucune séance programmée pour cette commission.</p>
               </div>
             ) : (
@@ -400,7 +400,7 @@ export function SessionManager() {
                   onClick={() => selectSessionById(s.id)}
                   className={`p-4 bg-[#FCFBF8] border rounded-[4px] cursor-pointer transition-all ${
                     selectedSession?.id === s.id
-                      ? 'border-[#16379E] ring-1 ring-[#16379E]/20'
+                      ? 'border-[#171614] ring-1 ring-[#171614]/15'
                       : 'border-[#DDD7CB] hover:border-[#BFB7A8]'
                   }`}
                 >
@@ -474,7 +474,7 @@ export function SessionManager() {
                       <Button
                         size="sm"
                         onClick={() => setCloseMeetingOpen(true)}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium"
+                        className="bg-[#1E5A3B] hover:bg-[#17462E] text-white font-medium"
                       >
                         <Lock className="h-3.5 w-3.5 mr-1" />
                         Clôturer et sceller le PV
@@ -557,7 +557,7 @@ export function SessionManager() {
                             <div className="agenda-item-header">
                               <div>
                                 <div className="flex items-center gap-2">
-                                  <span className="text-xs font-bold text-slate-400">Point {it.item_order}</span>
+                                  <span className="text-xs font-bold text-[#57534E]">Point {it.item_order}</span>
                                   <span className="delib-ref-badge">{it.deliberation_ref}</span>
                                 </div>
                                 <h4 className="text-base font-semibold text-slate-900 mt-1">{it.title}</h4>
@@ -624,58 +624,27 @@ export function SessionManager() {
                                 </span>
                               </div>
 
-                              {/* Live vote triggers if session is not closed */}
+                              {/* Live vote decision selector if session is not closed */}
                               {canWrite && selectedSession.status !== 'closed' && (
-                                <div className="flex items-center gap-2">
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="text-xs text-emerald-700 border-emerald-200 hover:bg-emerald-50"
-                                    onClick={() =>
-                                      handleVote(
-                                        it.id,
-                                        'favorable',
-                                        it.votes_for + 1,
-                                        it.votes_against,
-                                        it.votes_abstention
-                                      )
-                                    }
-                                  >
-                                    +1 Pour
-                                  </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="text-xs text-red-700 border-red-200 hover:bg-red-50"
-                                    onClick={() =>
-                                      handleVote(
-                                        it.id,
-                                        'defavorable',
-                                        it.votes_for,
-                                        it.votes_against + 1,
-                                        it.votes_abstention
-                                      )
-                                    }
-                                  >
-                                    +1 Contre
-                                  </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="text-xs text-slate-700 border-slate-200 hover:bg-slate-50"
-                                    onClick={() =>
-                                      handleVote(
-                                        it.id,
-                                        'reserve',
-                                        it.votes_for,
-                                        it.votes_against,
-                                        it.votes_abstention + 1
-                                      )
-                                    }
-                                  >
-                                    +1 Abs.
-                                  </Button>
-                                </div>
+                                <select
+                                  aria-label={`Avis pour ${it.title}`}
+                                  value={it.vote_result}
+                                  disabled={busy}
+                                  onChange={(e) => {
+                                    const nextResult = e.target.value as AgendaItem['vote_result'];
+                                    const pFor = nextResult === 'favorable' ? Math.max(1, it.votes_for || selectedSession.quorum_present || 1) : nextResult === 'en_attente' ? 0 : it.votes_for;
+                                    const pAgainst = nextResult === 'defavorable' ? Math.max(1, it.votes_against || 1) : nextResult === 'en_attente' ? 0 : it.votes_against;
+                                    const pAbs = nextResult === 'reserve' || nextResult === 'ajourne' ? Math.max(1, it.votes_abstention || 1) : nextResult === 'en_attente' ? 0 : it.votes_abstention;
+                                    void handleVote(it.id, nextResult, pFor, pAgainst, pAbs);
+                                  }}
+                                  className="h-8 text-xs font-medium bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] px-2.5 text-[#171614] cursor-pointer"
+                                >
+                                  <option value="en_attente">En attente</option>
+                                  <option value="favorable">Avis favorable</option>
+                                  <option value="defavorable">Avis défavorable</option>
+                                  <option value="reserve">Avec réserves</option>
+                                  <option value="ajourne">Ajourné</option>
+                                </select>
                               )}
                             </div>
                           </div>
@@ -734,32 +703,22 @@ export function SessionManager() {
       {/* VIEW 2: SPECIALIZED INSTANCES (CAO, CCSPL, CCID) */}
       {activeTab === 'specialized' && (
         <div className="flex flex-col gap-6">
-          {/* Instance Selection Tabs */}
-          <div className="flex gap-3">
-            <Button
-              variant={selectedInstanceId === 'cao' ? 'secondary' : 'outline'}
-              onClick={() => setSelectedInstanceId('cao')}
-              className="flex items-center gap-2"
+          {/* Instance Selector */}
+          <div>
+            <label htmlFor="specialized-instance-select" className="sr-only">
+              Instance spécialisée
+            </label>
+            <select
+              id="specialized-instance-select"
+              aria-label="Instance spécialisée"
+              value={selectedInstanceId}
+              onChange={(e) => setSelectedInstanceId(e.target.value as 'cao' | 'ccspl' | 'ccid')}
+              className="h-9 max-w-md w-full text-xs font-medium bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] px-3 text-[#171614] cursor-pointer"
             >
-              <FileCheck className="h-4 w-4 text-emerald-600" />
-              CAO (Marchés & Mégalis)
-            </Button>
-            <Button
-              variant={selectedInstanceId === 'ccspl' ? 'secondary' : 'outline'}
-              onClick={() => setSelectedInstanceId('ccspl')}
-              className="flex items-center gap-2"
-            >
-              <Landmark className="h-4 w-4 text-sky-600" />
-              CCSPL (Services Publics & DSP)
-            </Button>
-            <Button
-              variant={selectedInstanceId === 'ccid' ? 'secondary' : 'outline'}
-              onClick={() => setSelectedInstanceId('ccid')}
-              className="flex items-center gap-2"
-            >
-              <Building2 className="h-4 w-4 text-[#945A14]" />
-              CCID (Impôts & Cadastre)
-            </Button>
+              <option value="cao">CAO — Marchés publics &amp; Mégalis Bretagne</option>
+              <option value="ccspl">CCSPL — Services publics locaux &amp; DSP</option>
+              <option value="ccid">CCID — Impôts directs &amp; Cadastre</option>
+            </select>
           </div>
 
           {/* Instance Context Card */}
@@ -783,7 +742,7 @@ export function SessionManager() {
           {selectedInstanceId === 'ccspl' && (
             <div className="specialized-instance-hero instance-ccspl">
               <h3 className="text-lg font-serif font-normal text-[#171614] flex items-center gap-2">
-                <Landmark className="h-5 w-5 text-[#16379E]" />
+                <Landmark className="h-5 w-5 text-[#172947]" />
                 Commission Consultative des Services Publics Locaux (CCSPL)
               </h3>
               <p className="text-sm text-[#4D4942] mt-1">
@@ -1087,7 +1046,7 @@ export function SessionManager() {
               <Button type="button" variant="outline" onClick={() => setCreateRecordOpen(false)}>
                 Annuler
               </Button>
-              <Button type="submit" disabled={busy} className="bg-emerald-600 hover:bg-emerald-700 text-white">
+              <Button type="submit" disabled={busy} className="bg-[#1E5A3B] hover:bg-[#17462E] text-white">
                 {busy ? 'Enregistrement…' : "Créer l'enregistrement"}
               </Button>
             </div>

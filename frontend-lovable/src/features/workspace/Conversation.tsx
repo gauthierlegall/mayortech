@@ -6,11 +6,10 @@ import {useWorkspace} from './context';
 import {SourcePreview} from './SourcePreview';
 import {registerPreserver,preservePanels} from './panel-lifecycle';
 import {NotificationSettings} from './NotificationSettings';
+import {CopilotStudio,SubventionRadarPanel,type SubventionAid} from './CopilotStudio';
 import {assistantSessionIdentity,initialThread} from './assistant-widget-model.mjs';
-import {openAssistant} from './assistant-events';
 import {AssistantChangeCard} from './AssistantChangeCard';
 import {canRequestChange,messageAttempt} from './assistant-change-model.mjs';
-import {usesMandatPublicDemo} from './workspace-presentation.mjs';
 import './conversation.css';
 
 interface Citation {kind?:string;source_id?:string;calendar_event_id?:string;href?:string;quote:string;title?:string;project_id?:string;project_name?:string}
@@ -101,27 +100,63 @@ function ConversationSessionBody({projectId,initialProjectId,suggestedProjectId,
 
 export function ProjectConversation({open,projectId,onClose,onSource}:{open:boolean;projectId:string;onClose:()=>void;onSource:(id:string)=>void}){return <Dialog open={open} onOpenChange={value=>{if(!value)void preservePanels().then(onClose).catch(()=>{});}}><DialogContent className="project-conversation-dialog"><DialogTitle>Assistant du chantier</DialogTitle><DialogDescription>Conversation personnelle, mémoire du chantier et sources vérifiables.</DialogDescription>{open&&<ConversationBody projectId={projectId} onSource={onSource} compact/>}</DialogContent></Dialog>;}
 
+type AssistantTab='atelier'|'chat'|'subventions'|'notifications';
+
+function readAssistantHashState():{tab:AssistantTab;expert?:string}{
+ if(typeof window==='undefined')return {tab:'atelier'};
+ const params=new URLSearchParams(window.location.hash.split('?')[1]||'');
+ if(params.get('settings')==='notifications'||params.get('tab')==='notifications')return {tab:'notifications'};
+ const tabParam=params.get('tab');
+ const expert=params.get('expert')||undefined;
+ if(tabParam==='chat')return {tab:'chat',expert};
+ if(tabParam==='subventions')return {tab:'subventions',expert};
+ return {tab:'atelier',expert};
+}
+
 export function ConversationPage() {
- const {session}=useWorkspace();
- const isPublicDemo=session?.public_demo===true;
- const isMandatDemo=usesMandatPublicDemo(session);
- const [notifications,setNotifications]=useState(()=>new URLSearchParams(location.hash.split('?')[1]||'').get('settings')==='notifications');
+ const [{tab:activeTab,expert:expertParam},setHashState]=useState<{tab:AssistantTab;expert?:string}>(readAssistantHashState);
+ const [injectedPrompt,setInjectedPrompt]=useState<string|undefined>(undefined);
+ const [injectedAid,setInjectedAid]=useState<SubventionAid|null>(null);
  useEffect(()=>{
-  const changed=()=>setNotifications(new URLSearchParams(location.hash.split('?')[1]||'').get('settings')==='notifications');
+  const changed=()=>setHashState(readAssistantHashState());
   window.addEventListener('hashchange',changed);
   return()=>window.removeEventListener('hashchange',changed);
  },[]);
- return <main className="content assistant-page">
-  <div className="page-heading"><div><h1>Assistant</h1></div></div>
-  <nav className="assistant-page-tabs" aria-label="Assistant">
-   <Button variant={notifications?'ghost':'secondary'} onClick={()=>{setNotifications(false);history.replaceState(null,'','#/assistant');}}>Le chat</Button>
-   <Button variant={notifications?'secondary':'ghost'} onClick={()=>{void preservePanels().then(()=>{setNotifications(true);history.replaceState(null,'','#/assistant?settings=notifications');}).catch(()=>{});}}>Notifications et Telegram</Button>
+
+ function selectTab(nextTab:AssistantTab,expert?:string){
+  setHashState({tab:nextTab,expert});
+  const params=new URLSearchParams();
+  if(nextTab==='notifications')params.set('settings','notifications');
+  else if(nextTab!=='atelier')params.set('tab',nextTab);
+  if(expert&&nextTab==='atelier')params.set('expert',expert);
+  const nextHash=`#/assistant${params.size?'?'+params.toString():''}`;
+  if(typeof window!=='undefined'&&window.location.hash!==nextHash){
+   window.history.replaceState(window.history.state,'',nextHash);
+  }
+ }
+
+ const handleDraftSubvention=(aid:SubventionAid)=>{
+  setInjectedPrompt(aid.promptDraft);
+  setInjectedAid(aid);
+  selectTab('atelier','finances');
+ };
+
+ return <main className="content assistant-page max-w-7xl mx-auto">
+  <div className="page-heading">
+   <div>
+    <h1>Copilote IA & Studio Municipal</h1>
+    <p>Préparation d’actes sourcée CGCT, chat sur vos dossiers, veille subventions et alertes Telegram.</p>
+   </div>
+  </div>
+  <nav className="assistant-page-tabs" aria-label="Espaces de l’assistant">
+   <Button variant={activeTab==='atelier'?'secondary':'ghost'} aria-pressed={activeTab==='atelier'} onClick={()=>selectTab('atelier',expertParam)}>Atelier IA & Juridique</Button>
+   <Button variant={activeTab==='chat'?'secondary':'ghost'} aria-pressed={activeTab==='chat'} onClick={()=>selectTab('chat')}>Chat & Dossiers</Button>
+   <Button variant={activeTab==='subventions'?'secondary':'ghost'} aria-pressed={activeTab==='subventions'} onClick={()=>selectTab('subventions')}>Radar Subventions</Button>
+   <Button variant={activeTab==='notifications'?'secondary':'ghost'} aria-pressed={activeTab==='notifications'} onClick={()=>void preservePanels().then(()=>selectTab('notifications')).catch(()=>{})}>Notifications et Telegram</Button>
   </nav>
-  {notifications?<NotificationSettings/>:<section className="assistant-access">
-   <MessageSquare size={28}/>
-   <h2>{isPublicDemo?'Consulter un dossier avec l’assistant':'Retrouvez votre conversation en bas à droite'}</h2>
-   <p>{isMandatDemo?'Choisissez une question et consultez la réponse à partir d’un dossier fictif.':isPublicDemo?'Choisissez une question sur le chantier et ouvrez le dossier source depuis la réponse.':'Posez une question ou retrouvez votre historique et les sources.'}</p>
-   <Button onClick={()=>openAssistant()}><MessageSquare size={17}/>{isMandatDemo?'Voir un exemple':'Ouvrir le chat'}</Button>
-  </section>}
+  {activeTab==='atelier'&&<CopilotStudio initialExpertId={expertParam} injectedPrompt={injectedPrompt} injectedAid={injectedAid}/>}
+  {activeTab==='chat'&&<div className="rounded-[6px] overflow-hidden"><ConversationBody persistent/></div>}
+  {activeTab==='subventions'&&<SubventionRadarPanel onSelectForDraft={handleDraftSubvention}/>}
+  {activeTab==='notifications'&&<NotificationSettings/>}
  </main>;
 }

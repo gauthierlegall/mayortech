@@ -35,10 +35,10 @@ export const BpmnEndNode: React.FC<NodeProps> = ({ data, selected }) => {
             className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border shadow-xs flex items-center gap-1 ${
               isReject
                 ? 'bg-rose-600 text-white border-rose-700 shadow-rose-200'
-                : 'bg-emerald-600 text-white border-emerald-700 shadow-emerald-200'
+                : 'bg-[#1E5A3B] text-white border-[#17462E] shadow-emerald-200'
             }`}
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
+            <span className="w-1.5 h-1.5 rounded-full bg-white" />
             <span>PC-2026</span>
           </span>
         </div>

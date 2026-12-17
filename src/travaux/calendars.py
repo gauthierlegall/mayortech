@@ -238,10 +238,23 @@ class CalendarService:
     def collections(self, actor):
         self._actor(actor)
         scope = access_scope(self.repo, actor)
-        clause, args = ('1=1', []) if scope.all_projects else scope.project_clause('e.project_id')
+        if not scope.restricted:
+            filter_sql, args = "1=1", []
+        elif scope.all_projects:
+            proj_clause, proj_args = scope.project_clause("e.project_id")
+            filter_sql = (
+                "(NOT EXISTS (SELECT 1 FROM calendar_events e WHERE e.tenant_id=c.tenant_id AND e.calendar_id=c.id AND e.deleted=0)"
+                " OR EXISTS (SELECT 1 FROM calendar_events e WHERE e.tenant_id=c.tenant_id AND e.calendar_id=c.id AND e.deleted=0 AND (e.project_id IS NULL OR "
+                + proj_clause
+                + ")))"
+            )
+            args = proj_args
+        else:
+            clause, args = scope.project_clause("e.project_id")
+            filter_sql = "EXISTS (SELECT 1 FROM calendar_events e WHERE e.tenant_id=c.tenant_id AND e.calendar_id=c.id AND e.deleted=0 AND " + clause + ")"
         with self.repo._lock:
             rows = self.repo._db.execute(
-                "SELECT * FROM calendar_collections c WHERE c.tenant_id=? AND "+('1=1' if scope.all_projects else 'EXISTS (SELECT 1 FROM calendar_events e WHERE e.tenant_id=c.tenant_id AND e.calendar_id=c.id AND e.deleted=0 AND '+clause+')')+" ORDER BY c.name,c.id",
+                "SELECT * FROM calendar_collections c WHERE c.tenant_id=? AND " + filter_sql + " ORDER BY c.name,c.id",
                 (self.settings.tenant_id, *args),
             ).fetchall()
             items = [
@@ -309,7 +322,13 @@ class CalendarService:
             raise DomainError("forbidden", "Les rendez-vous d’exemple sont réservés à la démonstration.")
         scope = access_scope(self.repo, actor)
         if project_id: scope.require_project(project_id)
-        clause, args = ('1=1', []) if scope.all_projects else scope.project_clause('project_id')
+        if not scope.restricted:
+            clause, args = ('1=1', [])
+        elif scope.all_projects:
+            proj_clause, proj_args = scope.project_clause('project_id')
+            clause, args = (f'(project_id IS NULL OR {proj_clause})', proj_args)
+        else:
+            clause, args = scope.project_clause('project_id')
         bounded = not (examples and start is None and end is None)
         lower, upper = date_range(start, end) if bounded else (None, None)
         with self.repo._lock:

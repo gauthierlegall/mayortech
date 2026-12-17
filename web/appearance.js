@@ -18,7 +18,7 @@ export function applyAppearance(value=getAppearance()){
   if(typeof document!=='undefined'){
     const root=document.documentElement;
     root.dataset.palette=palette.id;root.dataset.density=preferences.density;
-    for(const [token,color] of Object.entries({'--accent':palette.accent,'--accent-hover':palette.hover,'--accent-soft':palette.soft,'--green':palette.accent,'--green-deep':palette.hover,'--green-light':palette.soft}))root.style.setProperty(token,color);
+    for(const [token,color] of Object.entries({'--accent':palette.soft,'--accent-foreground':palette.accent,'--accent-ink':palette.accent,'--accent-hover':palette.hover,'--accent-soft':palette.soft,'--green':palette.accent,'--green-deep':palette.hover,'--green-light':palette.soft}))root.style.setProperty(token,color);
   }
   return preferences;
 }

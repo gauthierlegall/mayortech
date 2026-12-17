@@ -10,7 +10,7 @@ import {WorkProfileChoice} from './WorkProfileChoice';
 import {rememberReviewReturn} from './auth-portal-model.mjs';
 
 function AuthenticatedGate({children, isExplicitProfilesRoute}: {children: ReactNode; isExplicitProfilesRoute: boolean}) {
-  const {session,api,refresh,workProfileLoading}=useWorkspace();
+  const {session,api,refresh,workProfile,workProfileLoading}=useWorkspace();
   const [password,setPassword]=useState(''),[pending,setPending]=useState(false),[intent,setIntent]=useState<'login'|'signup'>('login'),[error,setError]=useState(()=>authFailureMessage(typeof window==='undefined'?'':window.location.hash));
   const inFlight=useRef(false);
   const auth=authPresentation(session);
@@ -21,7 +21,7 @@ function AuthenticatedGate({children, isExplicitProfilesRoute}: {children: React
     }
   },[session?.authenticated,session?.auth_required,auth.method]);
   if(requiresOrganization(session))return <OrganizationJoin/>;
-  if(session?.authenticated===true && isExplicitProfilesRoute) return <WorkProfileChoice key={workspaceIdentity(session)}/>;
+  if(session?.authenticated===true && (isExplicitProfilesRoute || workProfile.status==='choose' || workProfile.status==='unavailable')) return <WorkProfileChoice key={workspaceIdentity(session)}/>;
   if(session?.authenticated===true&&workProfileLoading)return <main className="content auth-gate"><p role="status">Ouverture de votre profil de travail…</p></main>;
   if(session?.authenticated===true)return <Fragment key={workspaceIdentity(session)}>{children}</Fragment>;
 

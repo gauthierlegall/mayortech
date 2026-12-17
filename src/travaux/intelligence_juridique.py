@@ -281,7 +281,7 @@ def generate_proof_bundle_zip(dossier: Dict[str, Any], town_name: str = "Ville d
 <body>
   <div class="header">
     <h1>RÉPUBLIQUE FRANÇAISE</h1>
-    <h2>{escaped_town_name} · Arrondissement de Brest</h2>
+    <h2>{escaped_town_name}{' · Arrondissement de Brest' if 'plougastel' in town_name.lower() else ''}</h2>
   </div>
   <div class="ref-bar">
     <strong>RÉFÉRENCE OFFICIELLE :</strong> {dossier_id}<br>
@@ -293,7 +293,7 @@ def generate_proof_bundle_zip(dossier: Dict[str, Any], town_name: str = "Ville d
 {article}
   </div>
   <div class="signature-box">
-    <p>Fait à Plougastel-Daoulas, le {datetime.now().strftime('%d/%m/%Y')}</p>
+    <p>Fait à {escaped_town_name}, le {datetime.now().strftime('%d/%m/%Y')}</p>
     <p><strong>{formula}</strong></p>
     <p style="margin-top: 30px;"><strong>{signatory_name}</strong><br>{signatory_title}</p>
     <p class="legal-notice">{legal_mention}</p>
@@ -358,6 +358,8 @@ def generate_proof_bundle_zip(dossier: Dict[str, Any], town_name: str = "Ville d
     sha_acte = hashlib.sha256(acte_html.encode("utf-8")).hexdigest()
     sha_audit = hashlib.sha256(audit_html.encode("utf-8")).hexdigest()
 
+    annexe_bytes = b"Annexe technique officielle au dossier."
+
     # 3. 03_manifest_sha256.json
     manifest = {
         "dossier_id": raw_dossier_id,
@@ -367,7 +369,7 @@ def generate_proof_bundle_zip(dossier: Dict[str, Any], town_name: str = "Ville d
         "files": {
             "01_acte_municipal.html": sha_acte,
             "02_journal_audit_visas.html": sha_audit,
-            "pieces_justificatives/annexe_descriptive.txt": hashlib.sha256(b"Annexe officielle Mandat").hexdigest(),
+            "pieces_justificatives/annexe_descriptive.txt": hashlib.sha256(annexe_bytes).hexdigest(),
         },
         "head_hash": hashlib.sha256(f"{sha_acte}:{sha_audit}".encode("utf-8")).hexdigest(),
     }
@@ -376,7 +378,7 @@ def generate_proof_bundle_zip(dossier: Dict[str, Any], town_name: str = "Ville d
         zf.writestr("01_acte_municipal.html", acte_html.encode("utf-8"))
         zf.writestr("02_journal_audit_visas.html", audit_html.encode("utf-8"))
         zf.writestr("03_manifest_sha256.json", json.dumps(manifest, indent=2).encode("utf-8"))
-        zf.writestr("pieces_justificatives/annexe_descriptive.txt", b"Annexe technique officielle au dossier.")
+        zf.writestr("pieces_justificatives/annexe_descriptive.txt", annexe_bytes)
 
     return buf.getvalue()
 

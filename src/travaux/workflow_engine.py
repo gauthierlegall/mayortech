@@ -207,7 +207,12 @@ class WorkflowEngineRepository:
 
         return self.get_definition(def_id, tenant_id=tenant_id)
 
-    def get_definition(self, definition_id: str, tenant_id: Optional[str] = None) -> Dict[str, Any]:
+    def get_definition(
+        self,
+        definition_id: str,
+        tenant_id: Optional[str] = None,
+        version_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
         with self.repo._lock:
             db = self.repo._db
             query = """
@@ -224,14 +229,24 @@ class WorkflowEngineRepository:
                 raise DomainError("not_found", f"Workflow {definition_id} introuvable.")
 
             def_dict = dict(row)
-            ver_row = db.execute(
-                """
-                SELECT id, version_number, bpmn_xml, bpmn_json, state, created_at
-                FROM workflow_versions
-                WHERE definition_id = ? AND version_number = ?
-                """,
-                (def_dict["id"], def_dict["current_version"]),
-            ).fetchone()
+            if version_id:
+                ver_row = db.execute(
+                    """
+                    SELECT id, version_number, bpmn_xml, bpmn_json, state, created_at
+                    FROM workflow_versions
+                    WHERE definition_id = ? AND id = ?
+                    """,
+                    (def_dict["id"], version_id),
+                ).fetchone()
+            else:
+                ver_row = db.execute(
+                    """
+                    SELECT id, version_number, bpmn_xml, bpmn_json, state, created_at
+                    FROM workflow_versions
+                    WHERE definition_id = ? AND version_number = ?
+                    """,
+                    (def_dict["id"], def_dict["current_version"]),
+                ).fetchone()
 
             if ver_row:
                 ver_dict = dict(ver_row)
@@ -360,7 +375,7 @@ class WorkflowEngineRepository:
                 (
                     inst_id,
                     tenant_id,
-                    definition_id,
+                    definition["id"],
                     version_id,
                     business_key,
                     title,
@@ -483,7 +498,9 @@ class WorkflowEngineRepository:
             db.execute(
                 """
                 UPDATE workflow_instances
-                SET state = ?, current_step_id = ?, current_step_name = ?,
+                SET state = ?,
+                    current_step_id = COALESCE(?, current_step_id),
+                    current_step_name = COALESCE(?, current_step_name),
                     variables_json = ?, updated_at = ?, completed_at = COALESCE(?, completed_at)
                 WHERE id = ?
                 """,
@@ -497,7 +514,26 @@ class WorkflowEngineRepository:
                     instance_id,
                 ),
             )
+            if state == "terminated":
+                db.execute(
+                    """
+                    UPDATE workflow_tokens
+                    SET state = 'cancelled', completed_at = COALESCE(completed_at, ?)
+                    WHERE instance_id = ? AND state IN ('active', 'waiting')
+                    """,
+                    (now, instance_id),
+                )
+                db.execute(
+                    """
+                    UPDATE workflow_timers
+                    SET status = 'cancelled'
+                    WHERE instance_id = ? AND status = 'pending'
+                    """,
+                    (instance_id,),
+                )
             db.commit()
+        if state == "terminated":
+            self._record_audit(instance_id=instance_id, action="terminated", actor_id="system")
         return self.get_instance(instance_id, tenant_id=tenant_id)
 
     # ----------------- Token & Task Operations -----------------
@@ -586,14 +622,16 @@ class WorkflowEngineRepository:
 
         with self.repo._lock:
             db = self.repo._db
-            db.execute(
+            cur = db.execute(
                 """
                 UPDATE workflow_tokens
                 SET state = 'consumed', payload_json = ?, completed_at = ?
-                WHERE id = ?
+                WHERE id = ? AND state IN ('active', 'waiting')
                 """,
                 (json.dumps(payload), now, token_id),
             )
+            if cur.rowcount != 1:
+                raise DomainError("invalid_state", f"Le jeton {token_id} a déjà été consommé ou annulé.")
             db.commit()
 
         self._record_audit(
@@ -644,7 +682,8 @@ class WorkflowEngineRepository:
                 FROM workflow_tokens t
                 JOIN workflow_instances i ON i.id = t.instance_id
                 JOIN workflow_definitions d ON d.id = i.definition_id
-                WHERE i.tenant_id = ? AND t.state IN ('active', 'waiting')
+                WHERE i.tenant_id = ? AND i.state = 'running'
+                  AND t.state IN ('active', 'waiting')
                   AND t.node_type = 'userTask'
             """
             params: List[Any] = [tenant_id]

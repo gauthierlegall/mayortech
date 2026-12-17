@@ -103,7 +103,7 @@ export function WorkProfileChoice(){
              <p className="font-serif text-sm font-normal text-[#171614]">{commission.name}</p>
              <p className="text-xs text-[#706B62] mt-0.5">{descriptions[commission.id]||'Dossiers et suivi de la commission.'}</p>
            </div>
-           <ArrowRight size={15} className="text-[#706B62] group-hover:text-[#171614] group-hover:translate-x-0.5 transition-all shrink-0"/>
+           <ArrowRight size={15} className="text-[#706B62] group-hover:text-[#171614] group-hover:translate-x-0.5 transition-transform shrink-0"/>
          </button>
        ))}
       </div>

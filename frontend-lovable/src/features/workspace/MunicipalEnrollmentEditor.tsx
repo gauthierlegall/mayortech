@@ -7,10 +7,10 @@ import {latestEnrollment, type EnrollmentDecision, type EnrollmentItemCorrection
 import {MunicipalEnrollmentReview} from './MunicipalEnrollmentReview';
 import './municipal-enrollment.css';
 
-type EnrollmentOperation = 'message' | 'document' | 'draft' | 'review' | 'publish';
+type EnrollmentOperation = 'message' | 'document' | 'draft' | 'review' | 'publish' | 'reopen';
 const operationText:Record<EnrollmentOperation,string> = {
   message:'Réponse en cours…', document:'Lecture du document…', draft:'Préparation du brouillon…',
-  review:'Validation de la décision…', publish:'Publication en cours…',
+  review:'Validation de la décision…', publish:'Publication en cours…', reopen:'Réouverture de la configuration…',
 };
 const acceptedFiles = new Set(['pdf', 'docx', 'xlsx', 'csv', 'txt']);
 const fileLimit = 2_000_000;
@@ -191,7 +191,7 @@ export function MunicipalEnrollmentEditor({onPublished}:{onPublished:()=>Promise
         </div>}
       </section>
       <MunicipalEnrollmentReview state={state} busy={Boolean(busy)} researching={researchLoading || state.research === 'pending'}
-        onReview={decide} onPublish={() => {setError(''); setPublishOpen(true);}}/>
+        onReview={decide} onPublish={() => {setError(''); setPublishOpen(true);}} onReopen={() => void run('reopen', api.reopen)}/>
     </div>
     <Dialog open={publishOpen} onOpenChange={open => {if (busy !== 'publish') setPublishOpen(open);}}>
       <DialogContent>

@@ -3,24 +3,30 @@ import {
   Search,
   FileText,
   CheckCircle2,
-  ArrowRight,
   CornerDownLeft,
   X,
   ShieldCheck,
   Calendar,
-  User,
   HardHat,
-  Plus,
-  SlidersHorizontal,
-  Layers,
-  Zap,
-  Building2,
-  Stamp,
-  UserCheck
+  Sun,
+  Settings,
+  Network,
+  MessageSquare,
+  ClipboardCheck,
+  Coins,
+  GitBranch,
+  Landmark,
+  Mail,
+  Play,
+  ScrollText,
+  Sparkles,
 } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { openAssistant } from './assistant-events';
 import { useOrganizationModules } from './organization-modules-context';
 import {useWorkspace} from './context';
 import {usesMunicipalExamples} from './workspace-presentation.mjs';
+import {useValidationDossiers} from '../workflow/validation/validationStore';
 
 interface CommandPaletteModalProps {
   isOpen: boolean;
@@ -46,7 +52,8 @@ export function CommandPaletteModal({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const { hasModule } = useOrganizationModules();
-  const {state,session}=useWorkspace();
+  const {state,session,bootstrap}=useWorkspace();
+  const {dossiers:validationDossiers}=useValidationDossiers();
 
   // Focus input on open
   useEffect(() => {
@@ -77,11 +84,54 @@ export function CommandPaletteModal({
   const allItems = useMemo<PaletteItem[]>(() => {
     const navigate=(path:string)=>()=>{onClose();window.location.hash=path;};
     const items:PaletteItem[]=[
+      {id:'accueil',category:'actions',title:'Accueil',subtitle:'Tableau de bord et échéances prioritaires',icon:<Sun size={16}/>,action:navigate('/')},
       {id:'actions',category:'actions',title:'Voir les actions',subtitle:'Suivre les tâches et leur échéance',icon:<CheckCircle2 size={16}/>,action:navigate('/actions')},
+      {id:'review',category:'actions',title:'À vérifier',subtitle:'Propositions extraites en attente de décision',icon:<ClipboardCheck size={16}/>,action:navigate('/review')},
+      {id:'agenda',category:'actions',title:'Agenda',subtitle:'Rendez-vous et séances programmées',icon:<Calendar size={16}/>,action:navigate('/agenda')},
       {id:'planning',category:'actions',title:'Ouvrir le planning',subtitle:'Échéances et périodes des dossiers autorisés',icon:<Calendar size={16}/>,action:navigate('/planning')},
+      {id:'messagerie',category:'actions',title:'Messagerie & Brouillons',subtitle:'Courriels entrants, contexte dossiers et brouillons Outlook',icon:<Mail size={16}/>,action:navigate('/messagerie')},
+      {id:'registre',category:'actions',title:'Registre public des actes',subtitle:'Actes publiés & exécutoires (ordonnance 2021-1310)',icon:<ScrollText size={16}/>,action:navigate('/registre-public')},
+      {id:'parametres',category:'actions',title:'Paramètres',subtitle:'Apparence, membres, modules et journaux',icon:<Settings size={16}/>,action:navigate('/parametres')},
     ];
+    if(hasModule('conseil_seances')){
+      items.push(
+        {id:'seances',category:'actions',title:'Conseil municipal & Quorum',subtitle:'Ordre du jour, scrutins et procès-verbal L. 2121-15',icon:<Landmark size={16}/>,action:navigate('/seances')},
+        {id:'seances-delais',category:'actions',title:'Calculateur délais CGCT',subtitle:'Jours francs (L. 2121-11 / L. 2121-12) et convocation type',icon:<Landmark size={16}/>,action:navigate('/seances?tab=delais')},
+      );
+    }
     if(hasModule('travaux_terrain'))items.push({id:'terrain',category:'actions',title:'Ouvrir le suivi terrain',subtitle:'Constats, réserves et interventions',icon:<HardHat size={16}/>,action:navigate('/terrain')});
-    if(usesMunicipalExamples(session))items.push({id:'circuits',category:'actions',title:'Consulter les exemples de circuits',subtitle:'Exemples fictifs en consultation',icon:<ShieldCheck size={16}/>,action:navigate('/workflows')});
+    if(session?.public_demo===true||bootstrap?.access?.published_organigramme===true)items.push({id:'organigramme',category:'actions',title:'Organigramme',subtitle:'Services et rattachements publiés de la collectivité',icon:<Network size={16}/>,action:navigate('/organigramme')});
+    if(hasModule('ai_assistant')){
+      items.push(
+        {id:'atelier-ia',category:'actions',title:'Atelier IA & Juridique',subtitle:'8 experts métier, corpus CGCT et export de projets d’actes',icon:<Sparkles size={16}/>,action:navigate('/assistant')},
+        {id:'radar-subventions',category:'actions',title:'Radar Subventions (6 guichets)',subtitle:'DETR, DSIL, Fonds Vert, Territoires d’IA, FEDER, Aménités',icon:<Coins size={16}/>,action:navigate('/assistant?tab=subventions')},
+        {id:'ia-delib',category:'actions',title:'Expert IA : Rédiger une délibération',subtitle:'Visas, considérants, dispositif et contrôle M57',icon:<Sparkles size={16}/>,action:navigate('/assistant?expert=deliberation')},
+        {id:'ia-juridique',category:'actions',title:'Expert IA : Contrôle légalité CGCT',subtitle:'Vérification délais de convocation et note de synthèse',icon:<Sparkles size={16}/>,action:navigate('/assistant?expert=juridique')},
+        {id:'ia-pv',category:'actions',title:'Expert IA : Brouillon PV L.2121-15',subtitle:'Procès-verbal et fiches-décisions de séance',icon:<Sparkles size={16}/>,action:navigate('/assistant?expert=pv')},
+        {id:'ia-rgpd',category:'actions',title:'Expert IA : Anonymisation RGPD',subtitle:'Masquage des données personnelles avant publication',icon:<Sparkles size={16}/>,action:navigate('/assistant?expert=anonymisation')},
+        {id:'assistant',category:'actions',title:'Ouvrir l’assistant flottant',subtitle:'Poser une question sur vos dossiers',icon:<MessageSquare size={16}/>,action:()=>{onClose();openAssistant();}},
+      );
+    }
+    if(usesMunicipalExamples(session)){
+      items.push(
+        {id:'circuits',category:'actions',title:'Circuits à valider',subtitle:'Lecteur d’actes, comparatif et visas municipaux',icon:<ShieldCheck size={16}/>,action:navigate('/workflows')},
+        {id:'parapheur',category:'actions',title:'Mode Parapheur en rafale',subtitle:'Viser ou renvoyer les dossiers en attente',badge:'Rafale',icon:<Play size={16}/>,action:navigate('/workflows?parapheur=1')},
+        {id:'workflows-suivi',category:'actions',title:'Suivi BPMN & Simulation',subtitle:'Jalonnement des étapes, SLA et simulation',icon:<GitBranch size={16}/>,action:navigate('/workflows/suivi')},
+        {id:'concepteur',category:'actions',title:'Concepteur de circuits',subtitle:'Modèles Liste/Graphe et export BPMN JSON',icon:<GitBranch size={16}/>,action:navigate('/concepteur')},
+      );
+      for(const dossier of validationDossiers){
+        items.push({
+          id:'workflow-'+dossier.id,
+          category:'dossiers',
+          title:`${dossier.id} · ${dossier.title || dossier.circuitLabel}`,
+          subtitle:[dossier.applicant,dossier.circuitLabel].filter(Boolean).join(' · '),
+          badge:dossier.status==='signed'?'Visé':dossier.status==='rejected'?'Refusé':dossier.slaDeadline?.split(' ')[0],
+          badgeColor:dossier.status==='signed'?'emerald':dossier.status==='rejected'?'rose':'amber',
+          icon:<ShieldCheck size={16}/>,
+          action:navigate('/workflows?dossier='+encodeURIComponent(dossier.id)),
+        });
+      }
+    }
     for(const project of state.projects)items.push({
       id:'dossier-'+project.id,
       category:'dossiers',
@@ -91,7 +141,7 @@ export function CommandPaletteModal({
       action:navigate('/chantiers/'+encodeURIComponent(project.id)),
     });
     return items;
-  }, [hasModule,onClose,session,state.projects]);
+  }, [bootstrap?.access?.published_organigramme,hasModule,onClose,session,state.projects,validationDossiers]);
 
   // Filtered items
   const filteredItems = useMemo(() => {
@@ -132,23 +182,21 @@ export function CommandPaletteModal({
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 p-4 bg-[#171614]/40 backdrop-blur-xs animate-in fade-in duration-150 font-sans"
-      onClick={onClose}
-    >
-      <div
-        className="relative w-full max-w-2xl bg-[#FCFBF8] border border-[#DDD7CB] rounded-[6px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95 duration-150 text-[#171614]"
-        onClick={(e) => e.stopPropagation()}
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        style={{ maxHeight: 'min(74vh, 640px)' }}
+        className="max-w-2xl p-0 gap-0 bg-[#FCFBF8] border-[#DDD7CB] rounded-[6px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] overflow-hidden flex flex-col max-h-[min(74vh,640px)] text-[#171614] font-sans"
       >
+        <DialogTitle className="sr-only">Recherche rapide</DialogTitle>
+        <DialogDescription className="sr-only">Rechercher une rubrique, une action ou un dossier municipal</DialogDescription>
         {/* Search Input Bar */}
-        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[#DDD7CB] bg-[#FCFBF8]">
-          <Search className="w-4 h-4 text-[#706B62] shrink-0" />
+        <div className="flex items-center gap-3 px-4 py-3.5 pr-12 border-b border-[#DDD7CB] focus-within:border-b-[#171614] bg-[#FCFBF8]">
+          <Search className="w-4 h-4 text-[#706B62] shrink-0" aria-hidden="true" />
           <input
             ref={inputRef}
             type="text"
+            aria-label="Rechercher un dossier, un arrêté, un agent ou une action"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -156,24 +204,24 @@ export function CommandPaletteModal({
             }}
             onKeyDown={handleInputKeyDown}
             placeholder="Rechercher un dossier, un arrêté, un agent ou une action..."
-            className="flex-1 text-xs text-[#171614] placeholder:text-[#706B62] focus:outline-none bg-transparent"
+            style={{ outline: 'none', boxShadow: 'none' }}
+            className="flex-1 text-xs text-[#171614] placeholder:text-[#706B62] border-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 bg-transparent"
           />
           {query && (
             <button
+              type="button"
               onClick={() => setQuery('')}
               className="p-1 text-[#706B62] hover:text-[#171614] rounded-[2px]"
+              aria-label="Effacer la recherche"
               title="Effacer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           )}
-          <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-medium text-[#706B62] bg-[#ECE7DC] border border-[#DDD7CB] rounded-[2px]">
-            Échap
-          </kbd>
         </div>
 
         {/* Results List */}
-        <div className="flex-1 overflow-y-auto p-2 space-y-3 text-xs bg-[#F4F1EA]">
+        <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-3 text-xs bg-[#F4F1EA]">
           {filteredItems.length === 0 ? (
             <div className="p-8 text-center text-[#706B62] space-y-1">
               <p className="font-medium text-[#171614]">Aucun résultat trouvé pour « {query} »</p>
@@ -202,11 +250,12 @@ export function CommandPaletteModal({
                       const isSelected = itemGlobalIndex === selectedIndex;
 
                       return (
-                        <div
+                        <button
+                          type="button"
                           key={item.id}
                           onClick={() => item.action()}
                           onMouseEnter={() => setSelectedIndex(itemGlobalIndex)}
-                          className={`flex items-center justify-between px-3 py-2 rounded-[2px] cursor-pointer transition-colors ${
+                          className={`w-full text-left flex items-center justify-between px-3 py-2 rounded-[2px] cursor-pointer transition-colors ${
                             isSelected
                               ? 'bg-[#ECE7DC] text-[#171614]'
                               : 'text-[#4D4942] hover:bg-[#FFFFFF]'
@@ -215,7 +264,7 @@ export function CommandPaletteModal({
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             <div
                               className={`w-6 h-6 rounded-[2px] flex items-center justify-center shrink-0 border ${
-                                isSelected ? 'bg-[#FFFFFF] border-[#DDD7CB] text-[#16379E]' : 'bg-[#FCFBF8] border-[#DDD7CB] text-[#706B62]'
+                                isSelected ? 'bg-[#FFFFFF] border-[#DDD7CB] text-[#171614]' : 'bg-[#FCFBF8] border-[#DDD7CB] text-[#706B62]'
                               }`}
                             >
                               {item.icon}
@@ -240,17 +289,17 @@ export function CommandPaletteModal({
                                     ? 'bg-[#FCFBF8] text-[#1E5A3B] border-[#DDD7CB]'
                                     : item.badgeColor === 'amber'
                                     ? 'bg-[#FCFBF8] text-[#945A14] border-[#DDD7CB]'
-                                    : 'bg-[#FCFBF8] text-[#16379E] border-[#DDD7CB]'
+                                    : 'bg-[#FCFBF8] text-[#171614] border-[#DDD7CB]'
                                 }`}
                               >
                                 {item.badge}
                               </span>
                             )}
                             {isSelected && (
-                              <CornerDownLeft className="w-3.5 h-3.5 text-[#16379E] shrink-0" />
+                              <CornerDownLeft className="w-3.5 h-3.5 text-[#171614] shrink-0" aria-hidden="true" />
                             )}
                           </div>
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -274,7 +323,7 @@ export function CommandPaletteModal({
             </span>
           </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

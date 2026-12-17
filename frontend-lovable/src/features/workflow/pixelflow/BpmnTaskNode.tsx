@@ -134,7 +134,7 @@ export const BpmnTaskNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       {/* Active Dossier Token Pill */}
       {isActive && (
         <div className={`absolute -top-2.5 right-3 ${tokenBg} text-white font-mono text-[10px] font-medium px-2 py-0.5 rounded-[2px] shadow-xs flex items-center gap-1 z-10 animate-fade-in`}>
-          <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
+          <span className="w-1.5 h-1.5 rounded-full bg-white" />
           <span>PC-2026</span>
         </div>
       )}

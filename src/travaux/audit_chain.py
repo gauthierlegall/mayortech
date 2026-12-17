@@ -411,11 +411,21 @@ Cette archive de recette couvre les sections ci-dessus et exclut les données co
             audit_json = json.dumps(filtered_entries, indent=2, ensure_ascii=False)
             zf.writestr("audit/journal_audit_chaine_sha256.json", audit_json)
 
+            excluded_count = len(entries) - len(filtered_entries)
             verification_data = {
                 "collectivite": org_name,
                 "tenant_id": tenant_id,
                 "verified_at": utc_now(),
                 "audit_verification": verification,
+                "exported_entries": len(filtered_entries),
+                "excluded_confidential_entries": excluded_count,
+                "subset_chain_contiguous": excluded_count == 0,
+                "subset_note": (
+                    "Les écritures confidentielles (CCAS / données restreintes, art. L.226-13) "
+                    "ont été exclues de cet export communicable ; la chaîne complète reste vérifiée en interne."
+                    if excluded_count > 0
+                    else "Chaîne complète exportée sans exclusion."
+                ),
                 "purpose": "Vérification interne de la chaîne de hachage",
             }
             zf.writestr("audit/verification_integrite.json", json.dumps(verification_data, indent=2, ensure_ascii=False))

@@ -108,8 +108,8 @@ function EnrollmentReviewRow({item, depth, parent, structures, sources, locked, 
   </article>;
 }
 
-export function MunicipalEnrollmentReview({state, busy, researching, onReview, onPublish}:{
-  state:EnrollmentState; busy:boolean; researching:boolean; onReview:ReviewItem; onPublish:() => void;
+export function MunicipalEnrollmentReview({state, busy, researching, onReview, onPublish, onReopen}:{
+  state:EnrollmentState; busy:boolean; researching:boolean; onReview:ReviewItem; onPublish:() => void; onReopen?:() => void;
 }) {
   const [active, setActive] = useState<EnrollmentGroup>('structure');
   const locked = state.stage === 'published';
@@ -152,6 +152,7 @@ export function MunicipalEnrollmentReview({state, busy, researching, onReview, o
     </div>
     {locked && <div className="muni-enroll__publish">
       <Button asChild size="sm" variant="outline"><a href="#/organigramme">Voir l’organigramme</a></Button>
+      {onReopen && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onReopen}>Modifier la configuration</Button>}
     </div>}
     {state.stage === 'review' && <div className="muni-enroll__publish">
       {!status.canPublish && <p>{status.pending ? 'Décidez pour chaque proposition avant de publier.' : 'Confirmez une structure et les éléments liés aux propositions retenues.'}</p>}

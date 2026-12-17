@@ -16,8 +16,11 @@ import {ResumeReviewAfterSignIn} from './features/workspace/ResumeReviewAfterSig
 import {preservePanels} from './features/workspace/panel-lifecycle';
 import {ReviewPage,LegacySummaryRedirect,AllActions} from './features/workspace/ServicePages';
 import '@fontsource-variable/dm-sans';
-import '@fontsource/source-serif-4';
-import '@fontsource/jetbrains-mono';
+import '@fontsource/source-serif-4/400.css';
+import '@fontsource/source-serif-4/600.css';
+import '@fontsource/source-serif-4/700.css';
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/500.css';
 import './styles.css';
 import './integration.css';
 
@@ -64,6 +67,13 @@ const root=createRootRoute({
   <div className="flex flex-wrap gap-3">
    <Button onClick={()=>location.reload()}>Réessayer</Button>
    <Button asChild variant="outline"><a href="#/">Retour à l’accueil</a></Button>
+  </div>
+ </main>,
+ notFoundComponent:()=><main id="main-content" tabIndex={-1} className="content auth-gate">
+  <h1>Page introuvable</h1>
+  <p>L’adresse demandée ne correspond à aucune rubrique de cet espace.</p>
+  <div className="flex flex-wrap gap-3">
+   <Button asChild><a href="#/">Retour à l’accueil</a></Button>
   </div>
  </main>,
 });

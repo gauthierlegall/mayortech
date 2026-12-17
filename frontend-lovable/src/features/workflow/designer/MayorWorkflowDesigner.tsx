@@ -42,15 +42,15 @@ import { BpmnTaskNode, BpmnTaskNodeData } from '../pixelflow/BpmnTaskNode';
 import { ConnectorTaskNode } from '../pixelflow/ConnectorTaskNode';
 import { BpmnGatewayNode, BpmnGatewayNodeData } from '../pixelflow/BpmnGatewayNode';
 import { BpmnEndNode, BpmnEndNodeData } from '../pixelflow/BpmnEndNode';
-import { BpmnLivingEdge, BpmnLivingEdgeData } from '../pixelflow/BpmnLivingEdge';
-import { useOrganizationModules } from '@/features/workspace/organization-modules-context';
+import { BpmnLivingEdge } from '../pixelflow/BpmnLivingEdge';
 import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-} from '@/components/ui/sheet';
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
 const nodeTypes = {
   bpmnTask: BpmnTaskNode,
@@ -76,13 +76,11 @@ interface MayorWorkflowDesignerProps {
 }
 
 function InnerMayorWorkflowDesigner({ onLaunchSimulation, canEdit = false }: MayorWorkflowDesignerProps) {
-  const { hasModule } = useOrganizationModules();
   const [viewMode, setViewMode] = useState<'list' | 'bpmn'>('list');
   const [promptText, setPromptText] = useState(PRESET_MODELS["Permis de Construire (ADS)"]);
-  const [isAiSheetOpen, setIsAiSheetOpen] = useState(false);
-  const [isGenerating, setIsGenerating] = useState(false);
   const [workflowTitle, setWorkflowTitle] = useState("Permis de Construire (ADS)");
   const [workflowCategory, setWorkflowCategory] = useState("urbanisme");
+  const [deleteCandidate, setDeleteCandidate] = useState<{ id: string; title: string } | null>(null);
 
   const { fitView } = useReactFlow();
 
@@ -238,6 +236,33 @@ function InnerMayorWorkflowDesigner({ onLaunchSimulation, canEdit = false }: May
   const [nodes, setNodes, onNodesChange] = useNodesState(initialParsed.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialParsed.edges);
 
+  const moveTaskStep = useCallback((taskArray: Node[], index: number, delta: -1 | 1) => {
+    const targetIdx = index + delta;
+    if (targetIdx < 0 || targetIdx >= taskArray.length) return;
+    const id1 = taskArray[index].id;
+    const id2 = taskArray[targetIdx].id;
+    setNodes(prev => {
+      const next = prev.map(n => ({ ...n, data: { ...n.data }, position: { ...n.position } }));
+      const idx1 = next.findIndex(n => n.id === id1);
+      const idx2 = next.findIndex(n => n.id === id2);
+      if (idx1 < 0 || idx2 < 0) return prev;
+      const pos1 = next[idx1].position;
+      next[idx1].position = next[idx2].position;
+      next[idx2].position = pos1;
+      const num1 = (next[idx1].data as any).stepNumber;
+      (next[idx1].data as any).stepNumber = (next[idx2].data as any).stepNumber;
+      (next[idx2].data as any).stepNumber = num1;
+      [next[idx1], next[idx2]] = [next[idx2], next[idx1]];
+      return next;
+    });
+    setEdges(prev => prev.map(edge => ({
+      ...edge,
+      source: edge.source === id1 ? id2 : edge.source === id2 ? id1 : edge.source,
+      target: edge.target === id1 ? id2 : edge.target === id2 ? id1 : edge.target,
+    })));
+    toast.success('Ordre des étapes et liaisons BPMN mis à jour.');
+  }, [setEdges, setNodes]);
+
   const cumulativeSla = useMemo(() => {
     let totalHours = 0;
     nodes.forEach((n) => {
@@ -280,29 +305,25 @@ function InnerMayorWorkflowDesigner({ onLaunchSimulation, canEdit = false }: May
     const textToUse = overrideText || promptText;
     if (!textToUse.trim()) return;
 
-    setIsGenerating(true);
-    setTimeout(() => {
-      const parsed = parsePromptToNodesAndEdges(textToUse);
-      setNodes(parsed.nodes);
-      setEdges(parsed.edges);
-      setIsGenerating(false);
+    const parsed = parsePromptToNodesAndEdges(textToUse);
+    setNodes(parsed.nodes);
+    setEdges(parsed.edges);
 
-      if (textToUse.toLowerCase().includes('voirie')) {
-        setWorkflowTitle("Arrêté de Voirie (CTM)");
-        setWorkflowCategory("voirie");
-      } else if (textToUse.toLowerCase().includes('marché') || textToUse.toLowerCase().includes('cao')) {
-        setWorkflowTitle("Marché Public (CAO)");
-        setWorkflowCategory("finances");
-      } else if (textToUse.toLowerCase().includes('ccas') || textToUse.toLowerCase().includes('social') || textToUse.toLowerCase().includes('urgence')) {
-        setWorkflowTitle("Aide d'Urgence CCAS");
-        setWorkflowCategory("social");
-      } else {
-        setWorkflowTitle("Permis de Construire (ADS)");
-        setWorkflowCategory("urbanisme");
-      }
+    if (textToUse.toLowerCase().includes('voirie')) {
+      setWorkflowTitle("Arrêté de Voirie (CTM)");
+      setWorkflowCategory("voirie");
+    } else if (textToUse.toLowerCase().includes('marché') || textToUse.toLowerCase().includes('cao')) {
+      setWorkflowTitle("Marché Public (CAO)");
+      setWorkflowCategory("finances");
+    } else if (textToUse.toLowerCase().includes('ccas') || textToUse.toLowerCase().includes('social') || textToUse.toLowerCase().includes('urgence')) {
+      setWorkflowTitle("Aide d'Urgence CCAS");
+      setWorkflowCategory("social");
+    } else {
+      setWorkflowTitle("Permis de Construire (ADS)");
+      setWorkflowCategory("urbanisme");
+    }
 
-      setTimeout(() => fitView({ padding: 0.15, duration: 400 }), 100);
-    }, 350);
+    setTimeout(() => fitView({ padding: 0.15, duration: 400 }), 100);
   };
 
   // Mini toolbar manual node handlers
@@ -414,107 +435,15 @@ function InnerMayorWorkflowDesigner({ onLaunchSimulation, canEdit = false }: May
   };
 
   return (
-    <div className="space-y-4 font-sans text-[#171614]">
-      {/* Lateral Sheet for Prompt-to-BPMN */}
-      <Sheet open={isAiSheetOpen} onOpenChange={setIsAiSheetOpen}>
-        <SheetContent side="right" className="bg-[#FCFBF8] border-l border-[#DDD7CB] text-[#171614] sm:max-w-md p-6 space-y-5">
-          <SheetHeader className="text-left space-y-1">
-            <SheetTitle className="font-serif text-lg font-normal text-[#171614]">
-              Prévisualiser un modèle
-            </SheetTitle>
-            <SheetDescription className="text-xs text-[#706B62]">
-              Le texte sert à choisir un exemple local. Les étapes et les délais sont fictifs.
-            </SheetDescription>
-          </SheetHeader>
-
-          <div className="space-y-4 pt-2">
-            <div>
-              <label className="block text-xs font-medium text-[#706B62] mb-1.5">
-                Description textuelle du circuit :
-              </label>
-              <textarea
-                rows={4}
-                value={promptText}
-                onChange={(e) => setPromptText(e.target.value)}
-                placeholder="Ex : Instruction Permis de Construire : Guichet Cerfa 13406*12, Complétude 48h, Consultation ABF 15j, Visa Adjoint aux Travaux 72h..."
-                className="w-full p-3 rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] text-xs text-[#171614] font-mono focus:outline-none focus:border-[#171614] resize-none"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <span className="text-[11px] font-mono uppercase tracking-wider text-[#706B62]">
-                Exemples types :
-              </span>
-              <div className="flex flex-col gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const p = PRESET_MODELS["Permis de Construire (ADS)"];
-                    setPromptText(p);
-                    setWorkflowTitle("Permis de Construire (ADS)");
-                  }}
-                  className="text-left p-2.5 rounded-[4px] border border-[#DDD7CB] bg-[#F4F1EA] hover:bg-[#ECE7DC] text-xs text-[#171614] transition-colors cursor-pointer"
-                >
-                  Permis de Construire (ADS & ABF 15j)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const p = PRESET_MODELS["Arrêté de Voirie (CTM)"];
-                    setPromptText(p);
-                    setWorkflowTitle("Arrêté de Voirie (CTM)");
-                  }}
-                  className="text-left p-2.5 rounded-[4px] border border-[#DDD7CB] bg-[#F4F1EA] hover:bg-[#ECE7DC] text-xs text-[#171614] transition-colors cursor-pointer"
-                >
-                  Arrêté de Voirie (CTM 8j)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const p = PRESET_MODELS["Marché Public (CAO)"];
-                    setPromptText(p);
-                    setWorkflowTitle("Marché Public (CAO)");
-                  }}
-                  className="text-left p-2.5 rounded-[4px] border border-[#DDD7CB] bg-[#F4F1EA] hover:bg-[#ECE7DC] text-xs text-[#171614] transition-colors cursor-pointer"
-                >
-                  Marché Public (CAO)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const p = PRESET_MODELS["Aide d'Urgence CCAS"];
-                    setPromptText(p);
-                    setWorkflowTitle("Aide d'Urgence CCAS");
-                  }}
-                  className="text-left p-2.5 rounded-[4px] border border-[#DDD7CB] bg-[#F4F1EA] hover:bg-[#ECE7DC] text-xs text-[#171614] transition-colors cursor-pointer"
-                >
-                  Aide d'Urgence CCAS (Secret L.226-13)
-                </button>
-              </div>
-            </div>
-
-            <Button
-              onClick={() => {
-                handleGenerateFromPrompt(promptText);
-                setIsAiSheetOpen(false);
-              }}
-              disabled={isGenerating}
-              className="w-full bg-[#171614] hover:bg-[#33312E] text-[#FCFBF8] text-xs font-medium py-2 rounded-[4px] cursor-pointer"
-            >
-              <GitBranch className={`w-3.5 h-3.5 mr-1.5 ${isGenerating ? 'animate-spin' : ''}`} />
-              <span>{isGenerating ? 'Génération...' : 'Générer le circuit'}</span>
-            </Button>
-          </div>
-        </SheetContent>
-      </Sheet>
-
+    <div className="space-y-4 pb-20 sm:pb-4 font-sans text-[#171614]">
       <p className="text-xs text-[#4D4942]">
         {canEdit ? 'Modèle de recette modifiable dans cette session' : 'Modèles fictifs en consultation'}
       </p>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#DDD7CB]">
-        <div className="flex items-center gap-3 flex-wrap">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 pb-3 border-b border-[#DDD7CB]">
+        <div className="flex items-center gap-2.5 flex-wrap min-w-0">
           <div className="relative">
             <select
+              aria-label="Modèle de circuit"
               value={workflowTitle}
               onChange={(e) => {
                 const title = e.target.value;
@@ -524,23 +453,23 @@ function InnerMayorWorkflowDesigner({ onLaunchSimulation, canEdit = false }: May
                   handleGenerateFromPrompt(PRESET_MODELS[title]);
                 }
               }}
-              className="font-serif text-xl sm:text-2xl text-[#171614] bg-transparent border-none focus:outline-none cursor-pointer pr-1 py-0 font-normal"
+              className="font-serif text-lg sm:text-xl text-[#171614] bg-transparent border-none focus:outline-none cursor-pointer pr-6 py-0 font-normal"
             >
-              <option value="Permis de Construire (ADS)">Permis de Construire (ADS) ▾</option>
-              <option value="Arrêté de Voirie (CTM)">Arrêté de Voirie (CTM) ▾</option>
-              <option value="Marché Public (CAO)">Marché Public (CAO) ▾</option>
-              <option value="Aide d'Urgence CCAS">Aide d'Urgence CCAS ▾</option>
+              <option value="Permis de Construire (ADS)">Permis de Construire (ADS)</option>
+              <option value="Arrêté de Voirie (CTM)">Arrêté de Voirie (CTM)</option>
+              <option value="Marché Public (CAO)">Marché Public (CAO)</option>
+              <option value="Aide d'Urgence CCAS">Aide d'Urgence CCAS</option>
             </select>
           </div>
-          <span className="font-mono text-xs text-[#706B62] shrink-0">
+          <span className="font-mono text-xs text-[#706B62] shrink-0 whitespace-nowrap">
             {nodes.filter(n => n.type === 'bpmnTask' || n.type === 'connectorTask').length} étapes
           </span>
-          <span className="font-mono text-xs px-2 py-0.5 rounded-[2px] bg-[#F4F1EA] border border-[#DDD7CB] text-[#171614] shrink-0">
+          <span className="font-mono text-xs px-2 py-0.5 rounded-[2px] bg-[#F4F1EA] border border-[#DDD7CB] text-[#171614] shrink-0 whitespace-nowrap">
             SLA cumulé prévisionnel : {cumulativeSla}
           </span>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap xl:flex-nowrap shrink-0">
           {/* Dual View Segmented Control */}
           <div className="flex items-center border border-[#DDD7CB] rounded-[4px] p-0.5 bg-[#F4F1EA]">
             <button
@@ -558,7 +487,7 @@ function InnerMayorWorkflowDesigner({ onLaunchSimulation, canEdit = false }: May
               type="button"
               onClick={() => {
                 setViewMode('bpmn');
-                setTimeout(() => fitView({ padding: 0.2 }), 50);
+                setTimeout(() => fitView({ padding: 0.22 }), 50);
               }}
               className={`px-3 py-1 rounded-[2px] text-xs transition-colors cursor-pointer ${
                 viewMode === 'bpmn'
@@ -573,22 +502,11 @@ function InnerMayorWorkflowDesigner({ onLaunchSimulation, canEdit = false }: May
           {canEdit && <button
             type="button"
             onClick={handleDownloadModel}
-            className="px-3.5 py-1.5 rounded-[4px] bg-[#16379E] hover:bg-[#122B80] text-[#FCFBF8] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-3 py-1.5 rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-[#171614] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Save className="w-3.5 h-3.5" />
-            <span>Télécharger le modèle JSON</span>
+            <Save className="w-3.5 h-3.5 text-[#706B62]" aria-hidden="true" />
+            <span>Exporter JSON</span>
           </button>}
-
-          {canEdit && hasModule('ai_assistant') && (
-            <button
-              type="button"
-              onClick={() => setIsAiSheetOpen(true)}
-              className="px-3 py-1.5 rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC] text-[#171614] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[#706B62]" />
-              <span>Choisir un exemple par texte</span>
-            </button>
-          )}
 
           {onLaunchSimulation && (
             <button
@@ -642,67 +560,38 @@ function InnerMayorWorkflowDesigner({ onLaunchSimulation, canEdit = false }: May
                     </div>
                   </div>
 
-                  {/* Hover-reveal actions */}
-                  {canEdit && <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-1.5 shrink-0">
+                  {/* Always visible on touch viewports; hover-reveal on desktop */}
+                  {canEdit && <div className="opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity flex items-center gap-1 shrink-0">
                     <button
                       type="button"
-                      onClick={() => {
-                        if (index === 0) return;
-                        const newNodes = [...nodes];
-                        const idx1 = nodes.findIndex(n => n.id === node.id);
-                        const prevTask = taskArray[index - 1];
-                        const idx2 = nodes.findIndex(n => n.id === prevTask.id);
-                        const tempPos = newNodes[idx1].position;
-                        newNodes[idx1].position = newNodes[idx2].position;
-                        newNodes[idx2].position = tempPos;
-                        const temp = newNodes[idx1];
-                        newNodes[idx1] = newNodes[idx2];
-                        newNodes[idx2] = temp;
-                        setNodes(newNodes);
-                        toast.success('Ordre des étapes mis à jour.');
-                      }}
+                      onClick={() => moveTaskStep(taskArray, index, -1)}
                       disabled={index === 0}
-                      className="p-1 text-[#706B62] hover:text-[#171614] disabled:opacity-20 cursor-pointer"
+                      className="min-w-9 min-h-9 p-2 inline-flex items-center justify-center rounded-[3px] text-[#706B62] hover:text-[#171614] hover:bg-[#FCFBF8] disabled:opacity-20 cursor-pointer"
+                      aria-label={`Monter l’étape ${d.title || index + 1}`}
                       title="Monter"
                     >
-                      <ArrowUp className="w-3.5 h-3.5" />
+                      <ArrowUp className="w-4 h-4" aria-hidden="true" />
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => {
-                        if (index === taskArray.length - 1) return;
-                        const newNodes = [...nodes];
-                        const idx1 = nodes.findIndex(n => n.id === node.id);
-                        const nextTask = taskArray[index + 1];
-                        const idx2 = nodes.findIndex(n => n.id === nextTask.id);
-                        const tempPos = newNodes[idx1].position;
-                        newNodes[idx1].position = newNodes[idx2].position;
-                        newNodes[idx2].position = tempPos;
-                        const temp = newNodes[idx1];
-                        newNodes[idx1] = newNodes[idx2];
-                        newNodes[idx2] = temp;
-                        setNodes(newNodes);
-                        toast.success('Ordre des étapes mis à jour.');
-                      }}
+                      onClick={() => moveTaskStep(taskArray, index, 1)}
                       disabled={index === taskArray.length - 1}
-                      className="p-1 text-[#706B62] hover:text-[#171614] disabled:opacity-20 cursor-pointer"
+                      className="min-w-9 min-h-9 p-2 inline-flex items-center justify-center rounded-[3px] text-[#706B62] hover:text-[#171614] hover:bg-[#FCFBF8] disabled:opacity-20 cursor-pointer"
+                      aria-label={`Descendre l’étape ${d.title || index + 1}`}
                       title="Descendre"
                     >
-                      <ArrowDown className="w-3.5 h-3.5" />
+                      <ArrowDown className="w-4 h-4" aria-hidden="true" />
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setNodes(prev => prev.filter(n => n.id !== node.id));
-                        setEdges(prev => prev.filter(e => e.source !== node.id && e.target !== node.id));
-                        toast.info(`Étape « ${d.title} » supprimée.`);
-                      }}
-                      className="p-1 text-[#706B62] hover:text-[#A62A22] transition-colors cursor-pointer"
+                      onClick={() => setDeleteCandidate({ id: node.id, title: d.title || 'Étape sans titre' })}
+                      className="min-w-9 min-h-9 p-2 inline-flex items-center justify-center rounded-[3px] text-[#706B62] hover:text-[#A62A22] hover:bg-[#FAF0EE] transition-colors cursor-pointer"
+                      aria-label={`Supprimer l’étape ${d.title || index + 1}`}
                       title="Supprimer cette étape"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>}
                 </div>
@@ -720,16 +609,16 @@ function InnerMayorWorkflowDesigner({ onLaunchSimulation, canEdit = false }: May
         </div>
       ) : (
         /* Unified React Flow Canvas */
-        <div className="relative w-full h-[580px] bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] overflow-hidden">
-          {/* Discrete Mini-Toolbar in Top-Left Corner */}
-          {canEdit && <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-1 shadow-none">
+        <div className="relative w-full h-[380px] sm:h-[580px] mb-4 md:mb-0 bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] overflow-hidden">
+          {/* Discrete Mini-Toolbar in Top-Left Corner : 2 boutons essentiels */}
+          {canEdit && <div className="absolute top-3 left-3 right-3 sm:right-auto z-10 flex flex-wrap items-center gap-1 bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] p-1 shadow-none w-fit max-w-[calc(100%-1.5rem)]">
             <button
               type="button"
               onClick={handleAddStepNode}
               className="flex items-center gap-1 px-2.5 py-1 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium text-xs transition-colors cursor-pointer"
-              title="Ajouter une tâche manuelle"
+              title="Ajouter une étape manuelle"
             >
-              <Plus className="w-3 h-3 text-[#171614]" />
+              <Plus className="w-3 h-3 text-[#171614]" aria-hidden="true" />
               <span>Étape</span>
             </button>
             <div className="w-px h-3.5 bg-[#DDD7CB]" />
@@ -737,20 +626,10 @@ function InnerMayorWorkflowDesigner({ onLaunchSimulation, canEdit = false }: May
               type="button"
               onClick={handleAddXorGateway}
               className="flex items-center gap-1 px-2.5 py-1 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium text-xs transition-colors cursor-pointer"
-              title="Ajouter une passerelle exclusive XOR"
+              title="Ajouter une décision exclusive (XOR)"
             >
-              <Plus className="w-3 h-3 text-[#945A14]" />
-              <span>Passerelle XOR</span>
-            </button>
-            <div className="w-px h-3.5 bg-[#DDD7CB]" />
-            <button
-              type="button"
-              onClick={handleAddAndGateway}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium text-xs transition-colors cursor-pointer"
-              title="Ajouter une passerelle parallèle AND"
-            >
-              <Plus className="w-3 h-3 text-[#1E5A3B]" />
-              <span>Parallèle AND</span>
+              <Plus className="w-3 h-3 text-[#171614]" aria-hidden="true" />
+              <span>Décision (XOR)</span>
             </button>
           </div>}
 
@@ -763,20 +642,72 @@ function InnerMayorWorkflowDesigner({ onLaunchSimulation, canEdit = false }: May
             nodesConnectable={canEdit}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
-            minZoom={0.3}
+            minZoom={0.2}
             maxZoom={1.5}
             fitView
+            fitViewOptions={{ padding: 0.22 }}
             proOptions={{ hideAttribution: true }}
             className="bg-transparent"
           >
             <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="#DDD7CB" />
             <Controls 
               showInteractive={false} 
-              className="!bg-[#FCFBF8] !border !border-[#DDD7CB] !shadow-none !rounded-[4px] !text-[#171614] m-4" 
+              className="!bg-[#FCFBF8] !border !border-[#DDD7CB] !shadow-none !rounded-[4px] !text-[#171614] m-2 sm:m-4" 
             />
           </ReactFlow>
         </div>
       )}
+
+      <Dialog open={Boolean(deleteCandidate)} onOpenChange={open => { if (!open) setDeleteCandidate(null); }}>
+        <DialogContent className="bg-[#FCFBF8] border-[#DDD7CB] text-[#171614]">
+          <DialogHeader>
+            <DialogTitle>Supprimer l’étape « {deleteCandidate?.title} » ?</DialogTitle>
+            <DialogDescription>
+              Les liaisons précédentes et suivantes seront automatiquement raccordées pour préserver la continuité du circuit.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteCandidate(null)}>Annuler</Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (!deleteCandidate) return;
+                const victim = deleteCandidate;
+                setEdges(prev => {
+                  const incoming = prev.filter(e => e.target === victim.id);
+                  const outgoing = prev.filter(e => e.source === victim.id);
+                  const remaining = prev.filter(e => e.source !== victim.id && e.target !== victim.id);
+                  const existingPairs = new Set(remaining.map(e => `${e.source}->${e.target}`));
+                  const reconnected: Edge[] = [];
+                  for (const inc of incoming) {
+                    for (const out of outgoing) {
+                      if (inc.source === out.target) continue;
+                      const key = `${inc.source}->${out.target}`;
+                      if (existingPairs.has(key)) continue;
+                      existingPairs.add(key);
+                      reconnected.push({
+                        id: `e-${inc.source}-${out.target}`,
+                        source: inc.source,
+                        sourceHandle: inc.sourceHandle || 'right',
+                        target: out.target,
+                        targetHandle: out.targetHandle || 'left',
+                        type: 'bpmnLiving',
+                        data: out.data || inc.data || { color: 'blue', curveType: 'smoothstep' },
+                      });
+                    }
+                  }
+                  return [...remaining, ...reconnected];
+                });
+                setNodes(prev => prev.filter(n => n.id !== victim.id));
+                setDeleteCandidate(null);
+                toast.info(`Étape « ${victim.title} » supprimée.`);
+              }}
+            >
+              Supprimer l’étape
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
     </div>
   );

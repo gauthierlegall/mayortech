@@ -461,7 +461,7 @@ const initialEdges: Edge[] = [
     target: 'depot',
     targetHandle: 'top',
     type: 'bpmnLiving',
-    data: { label: '[NON] Relance pièces · 3 mois (Délai suspendu)', color: 'amber', curveType: 'bezier' }
+    data: { label: '[NON] Relance pièces · 3 mois (Délai suspendu)', color: 'amber', curveType: 'bezier', customLabelPos: { x: 470, y: 34 } }
   },
   // Exit: gw1 -> rejet_tacite (If no answer within 3 months)
   {
@@ -633,7 +633,6 @@ function InnerPixelFlowCanvas({
   const [selectedScenario, setSelectedScenario] = useState<BPMNScenario>('nominal');
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [speedMultiplier, setSpeedMultiplier] = useState<1 | 2 | 4>(1);
   const [selectedDrawerNode, setSelectedDrawerNode] = useState<BpmnDrawerDetails | null>(null);
 
   const activeDossier = dossiers.find(dossier => dossier.id === selectedDossierId) ?? dossiers[0];
@@ -657,9 +656,13 @@ function InnerPixelFlowCanvas({
   // Wait for the simulation canvas to mount before fitting it.
   useEffect(() => {
     if (!isDemoMode) return;
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const timer = setTimeout(() => {
-      fitView({ padding: 0.1, duration: 400 });
-    }, 200);
+      fitView({ padding: 0.14, duration: reduced ? 0 : 250 });
+    }, 180);
     return () => clearTimeout(timer);
   }, [fitView, selectedScenario, isDemoMode]);
 
@@ -670,9 +673,9 @@ function InnerPixelFlowCanvas({
       const next = currentStepIndex + 1;
       setCurrentStepIndex(next);
       if (next === activeSteps.length) setIsPlaying(false);
-    }, 2000 / speedMultiplier);
+    }, 1400);
     return () => clearTimeout(timer);
-  }, [isPlaying, speedMultiplier, activeSteps, isDemoMode, currentStepIndex, simulationFinished]);
+  }, [isPlaying, activeSteps, isDemoMode, currentStepIndex, simulationFinished]);
 
   // Sync active node, traversed completed nodes, overdue badges & edges highlight
   useEffect(() => {
@@ -895,41 +898,17 @@ function InnerPixelFlowCanvas({
   return (
     <div className={`relative flex w-full flex-col overflow-hidden rounded-[4px] border border-[#DDD7CB] bg-[#FCFBF8] font-sans shadow-xs ${isDemoMode ? 'h-[calc(100vh-210px)] min-h-[620px]' : ''}`}>
       {/* Top Dossier Switcher Bar */}
-      <div className="p-2.5 sm:p-3 bg-[#FCFBF8] border-b border-[#DDD7CB] flex items-center justify-between gap-2 z-20">
-        {/* Desktop View: Pills */}
-        {!isDemoMode && <div className="hidden md:flex items-center gap-2 flex-wrap text-xs">
-          <span className="font-mono text-[#706B62] uppercase tracking-wider text-[10px] mr-1">
-            Dossier
-          </span>
-          {dossiers.map((d) => {
-            const isSel = d.id === activeDossier?.id;
-            return (
-              <button
-                key={d.id}
-                aria-pressed={isSel}
-                onClick={() => onSelectDossierId(d.id)}
-                className={`px-2.5 py-1 rounded-[2px] font-mono text-xs transition-colors cursor-pointer border ${
-                  isSel
-                    ? 'bg-[#171614] text-[#FCFBF8] border-[#171614] font-medium'
-                    : 'bg-[#ECE7DC] text-[#4D4942] border-[#DDD7CB] hover:bg-[#DDD7CB]'
-                }`}
-              >
-                <span className="font-mono font-medium mr-1.5">{d.id}</span>
-                <span>{d.circuitLabel}</span>
-              </button>
-            );
-          })}
-        </div>}
-        {isDemoMode && <h1 className="text-xs font-medium md:text-sm">Simulation du permis de construire</h1>}
-
-        {/* Mobile View: 1-line Compact <select> + Small Demo Button */}
-        <div className={`flex items-center justify-between gap-2 md:hidden ${isDemoMode ? 'shrink-0' : 'w-full'}`}>
-          {!isDemoMode && <div className="flex-1 min-w-0">
+      <div className="p-2.5 sm:p-3 bg-[#FCFBF8] border-b border-[#DDD7CB] flex flex-wrap items-center justify-between gap-2 z-20">
+        {!isDemoMode ? (
+          <label className="flex items-center gap-2 min-w-0 flex-1 max-w-md">
+            <span className="hidden sm:inline font-mono text-[#706B62] uppercase tracking-wider text-[10px] shrink-0">
+              Dossier
+            </span>
             <select
               aria-label="Dossier"
               value={activeDossier?.id ?? ''}
               onChange={(e) => onSelectDossierId(e.target.value)}
-              className="w-full text-xs font-medium text-[#171614] bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-[#16379E] truncate"
+              className="w-full min-w-0 text-xs font-medium text-[#171614] bg-[#FFFFFF] border border-[#DDD7CB] rounded-[2px] px-2.5 py-1.5 focus:outline-none focus:border-[#171614] truncate cursor-pointer"
             >
               {dossiers.map((d) => (
                 <option key={d.id} value={d.id}>
@@ -937,45 +916,37 @@ function InnerPixelFlowCanvas({
                 </option>
               ))}
             </select>
-          </div>}
+          </label>
+        ) : (
+          <h1 className="text-xs font-medium md:text-sm text-[#171614]">Simulation du permis de construire</h1>
+        )}
 
-          {showSimulation && <button
-            onClick={toggleSimulation}
-            className={`px-2.5 py-1.5 rounded-[2px] border text-[10px] font-medium transition-colors flex items-center gap-1 shrink-0 ${
-              isDemoMode
-                ? 'bg-[#171614] text-[#FCFBF8] border-[#171614]'
-                : 'bg-[#FCFBF8] text-[#706B62] border-[#DDD7CB]'
-            }`}
-          >
-            <SlidersHorizontal className="w-3 h-3 text-[#706B62]" />
-            <span>{isDemoMode ? 'Quitter' : 'Simuler le permis'}</span>
-          </button>}
-        </div>
-
-        {/* Desktop Action & Demo Buttons */}
-        <div className="hidden md:flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           {!isDemoMode && activeDossier && (
             <button
+              type="button"
               onClick={openDossier}
-              className="px-3 py-1.5 rounded-[2px] bg-[#171614] hover:bg-[#2D2A26] text-[#FCFBF8] font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              className="px-3 py-1.5 rounded-[4px] bg-[#171614] hover:bg-[#2D2A26] text-[#FCFBF8] font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#1E5A3B]" />
-              <span>Consulter le dossier</span>
+              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Ouvrir le dossier</span>
             </button>
           )}
 
-          {/* Toggle Mode Démo / Simulation Desktop */}
-          {showSimulation && <button
-            onClick={toggleSimulation}
-            className={`px-2.5 py-1.5 rounded-[2px] border text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-              isDemoMode
-                ? 'bg-[#ECE7DC] text-[#171614] border-[#BFB7A8]'
-                : 'bg-[#FCFBF8] text-[#706B62] border-[#DDD7CB] hover:bg-[#ECE7DC]'
-            }`}
-          >
-            <SlidersHorizontal className="w-3 h-3 text-[#706B62]" />
-            <span>{isDemoMode ? 'Quitter la simulation' : 'Simuler le permis'}</span>
-          </button>}
+          {showSimulation && (
+            <button
+              type="button"
+              onClick={toggleSimulation}
+              className={`px-2.5 py-1.5 rounded-[4px] border text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                isDemoMode
+                  ? 'bg-[#ECE7DC] text-[#171614] border-[#BFB7A8]'
+                  : 'bg-[#FCFBF8] text-[#171614] border-[#DDD7CB] hover:bg-[#ECE7DC]'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#706B62]" aria-hidden="true" />
+              <span>{isDemoMode ? 'Quitter la simulation' : 'Simuler le permis'}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -987,75 +958,67 @@ function InnerPixelFlowCanvas({
           </div>)}
 
       {isDemoMode && <>
-        <div className="px-4 py-2 bg-[#ECE7DC] border-b border-[#DDD7CB] flex flex-wrap items-center justify-between gap-3 text-xs z-20">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="font-mono text-[#4D4942] text-[11px] mr-1">Scénario de test :</span>
-            {SCENARIOS.map((sc) => (
-              <button
-                key={sc.id}
-                onClick={() => {
-                  setSelectedScenario(sc.id);
-                  setCurrentStepIndex(sc.id === 'sla_escalation' ? 2 : 0);
-                  setIsPlaying(false);
-                }}
-                className={`px-2 py-0.5 rounded-[2px] font-medium text-[11px] border transition-colors ${
-                  selectedScenario === sc.id
-                    ? 'bg-[#171614] text-[#FCFBF8] border-[#171614]'
-                    : 'bg-[#FCFBF8] text-[#4D4942] border-[#DDD7CB] hover:bg-[#ECE7DC]'
-                }`}
-              >
-                {sc.label}
-              </button>
-            ))}
-          </div>
+        <div className="px-3 sm:px-4 py-2 bg-[#ECE7DC] border-b border-[#DDD7CB] flex flex-wrap items-center justify-between gap-2 text-xs z-20">
+          <label className="flex items-center gap-2 min-w-0">
+            <span className="font-mono text-[#4D4942] text-[11px] shrink-0">Scénario :</span>
+            <select
+              aria-label="Scénario de simulation"
+              value={selectedScenario}
+              onChange={(e) => {
+                const next = e.target.value as BPMNScenario;
+                setSelectedScenario(next);
+                setCurrentStepIndex(next === 'sla_escalation' ? 2 : 0);
+                setIsPlaying(false);
+              }}
+              className="text-xs font-medium text-[#171614] bg-[#FCFBF8] border border-[#DDD7CB] rounded-[2px] px-2.5 py-1 focus:outline-none focus:border-[#171614] cursor-pointer"
+            >
+              {SCENARIOS.map((sc) => (
+                <option key={sc.id} value={sc.id}>
+                  {sc.label}
+                </option>
+              ))}
+            </select>
+          </label>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <button
+              type="button"
               disabled={simulationFinished}
               onClick={() => setIsPlaying(!isPlaying)}
-              className="p-1.5 rounded-[2px] bg-[#171614] text-[#FCFBF8] hover:bg-[#2D2A26] flex items-center gap-1 font-medium text-[11px] px-2.5 disabled:opacity-50"
+              className="rounded-[4px] bg-[#171614] text-[#FCFBF8] hover:bg-[#2D2A26] flex items-center gap-1 font-medium text-[11px] px-2.5 py-1 disabled:opacity-50 cursor-pointer"
             >
-              {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+              {isPlaying ? <Pause className="w-3 h-3" aria-hidden="true" /> : <Play className="w-3 h-3" aria-hidden="true" />}
               <span>{isPlaying ? 'Pause' : 'Lecture'}</span>
             </button>
             <button
+              type="button"
               disabled={simulationFinished}
               onClick={() => {
                 setIsPlaying(false);
                 setCurrentStepIndex((prev) => Math.min(activeSteps.length, prev + 1));
               }}
-              className="p-1.5 rounded-[2px] bg-[#FCFBF8] border border-[#DDD7CB] text-[#171614] hover:bg-[#ECE7DC] text-[11px] flex items-center gap-1 disabled:opacity-50"
+              className="px-2.5 py-1 rounded-[4px] bg-[#FCFBF8] border border-[#DDD7CB] text-[#171614] hover:bg-[#F4F1EA] text-[11px] font-medium flex items-center gap-1 disabled:opacity-50 cursor-pointer"
             >
-              <StepForward className="w-3 h-3" />
-              <span>Pas à pas</span>
+              <StepForward className="w-3 h-3" aria-hidden="true" />
+              <span>Étape suivante</span>
             </button>
             <button
+              type="button"
               onClick={() => {
                 setCurrentStepIndex(selectedScenario === 'sla_escalation' ? 2 : 0);
                 setIsPlaying(false);
               }}
-              className="p-1.5 rounded-[2px] bg-[#FCFBF8] border border-[#DDD7CB] text-[#706B62] hover:bg-[#ECE7DC]"
-              title="Réinitialiser"
+              className="px-2.5 py-1 rounded-[4px] bg-[#FCFBF8] border border-[#DDD7CB] text-[#4D4942] hover:bg-[#F4F1EA] text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+              title="Réinitialiser la simulation"
             >
-              <RotateCcw className="w-3 h-3" />
+              <RotateCcw className="w-3 h-3" aria-hidden="true" />
+              <span>Réinitialiser</span>
             </button>
-            <div className="flex items-center border border-[#DDD7CB] rounded-[2px] overflow-hidden bg-[#FCFBF8] text-[10px]">
-              {([1, 2, 4] as const).map((spd) => (
-                <button
-                  key={spd}
-                  onClick={() => setSpeedMultiplier(spd)}
-                  className={`px-2 py-1 font-mono font-medium ${
-                    speedMultiplier === spd ? 'bg-[#171614] text-[#FCFBF8]' : 'text-[#706B62] hover:bg-[#ECE7DC]'
-                  }`}
-                >
-                  {spd}x
-                </button>
-              ))}
-            </div>
-            {simulationFinished && <span role="status">Simulation terminée</span>}
+            {simulationFinished && <span role="status" className="font-mono text-[11px] text-[#1E5A3B] ml-1">Simulation terminée</span>}
           </div>
         </div>
 
+      <div className="relative flex-1 min-h-0 flex flex-col">
       {/* Desktop View: Full React Flow Canvas */}
       <div className="hidden md:block relative z-10 w-full h-full flex-1">
         <ReactFlow
@@ -1120,12 +1083,12 @@ function InnerPixelFlowCanvas({
                   key={idx}
                   type="button"
                   onClick={() => setSelectedDrawerNode(details)}
-                  className="relative z-10 flex w-full items-start gap-3 pl-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16379E]"
+                  className="relative z-10 flex w-full items-start gap-3 pl-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171614]"
                 >
                   {/* Step Dot on continuous line */}
                   <span className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-2 border ${
                     isCurrent
-                      ? 'bg-[#16379E] border-[#16379E] ring-2 ring-[#16379E]/20 text-white'
+                      ? 'bg-[#171614] border-[#171614] ring-2 ring-[#171614]/15 text-[#FCFBF8]'
                       : isCompleted
                       ? 'bg-[#1E5A3B] border-[#1E5A3B] text-white'
                       : 'bg-[#FCFBF8] border-[#DDD7CB] text-[#706B62]'
@@ -1140,7 +1103,7 @@ function InnerPixelFlowCanvas({
                   {/* Card Content */}
                   <span className={`flex-1 bg-[#FCFBF8] rounded-[3px] border p-3 transition-all ${
                     isCurrent
-                      ? 'border-[#16379E] ring-1 ring-[#16379E]/20'
+                      ? 'border-[#171614] ring-1 ring-[#171614]/15'
                       : isCompleted
                       ? 'border-[#1E5A3B]/30 bg-[#F4F9F5]'
                       : 'border-[#DDD7CB]'
@@ -1155,7 +1118,7 @@ function InnerPixelFlowCanvas({
                           <span>{stepId === 'scellement' ? 'Scellement simulé' : 'Validé'}</span>
                         </span>
                       ) : isCurrent ? (
-                        <span className="bg-[#F5F7FD] text-[#16379E] border border-[#16379E]/30 text-[9px] font-medium px-1.5 py-0.5 rounded-[2px] flex items-center gap-0.5 shrink-0 ">
+                        <span className="bg-[#ECE7DC] text-[#171614] border border-[#DDD7CB] text-[9px] font-medium px-1.5 py-0.5 rounded-[2px] flex items-center gap-0.5 shrink-0 ">
                           <span>En cours</span>
                         </span>
                       ) : (
@@ -1176,12 +1139,13 @@ function InnerPixelFlowCanvas({
 
       </div>
 
-      {/* Lateral Drawer for Node Inspection (Never cuts header) */}
+      {/* Lateral Drawer for Node Inspection (anchored inside canvas below controls) */}
       <BpmnDrawer
         details={selectedDrawerNode}
         onClose={() => setSelectedDrawerNode(null)}
         onOpenDecision={openDossier}
       />
+      </div>
       </>}
     </div>
   );

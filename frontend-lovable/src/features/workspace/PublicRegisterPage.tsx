@@ -447,7 +447,7 @@ export function PublicRegisterPage({ initialRef }: { initialRef?: string }) {
                           <CheckCircle2 size={13} />
                           <span>Exécutoire</span>
                         </span>
-                        <span className="text-xs text-[#706B62] group-hover:text-[#16379E] group-hover:translate-x-0.5 transition-all">
+                        <span className="text-xs text-[#706B62] group-hover:text-[#16379E] group-hover:translate-x-0.5 transition-transform">
                           →
                         </span>
                       </div>

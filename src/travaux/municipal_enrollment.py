@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .domain import DomainError, canonical_json, normalized, payload_hash, utc_now
 from .enrollment_outline import identifier, prepare_outline, relations
-from .organization_modules import ALL_MODULE_KEYS
+from .organization_modules import ALL_MODULE_KEYS, CORE_LOCKED_KEYS
 
 
 MAX_UPLOAD = 2_000_000
@@ -528,8 +528,11 @@ class MunicipalEnrollment:
             if (previous["version"] if previous else None) != state["_publication_base"]:
                 raise DomainError("stale_revision", "Une autre configuration a été publiée. Contactez le référent de votre collectivité pour la relire.")
             now = utc_now()
+            commune_name = (state.get("commune") or {}).get("name") or ""
             result = {"version": uuid4().hex, "commune": state["commune"], "items": accepted, "published_at": now}
-            self._activate_modules(db, accepted, now)
+            self._activate_modules(db, accepted, now, commune_name=commune_name)
+            if commune_name and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='organization_profiles'").fetchone():
+                db.execute("UPDATE organization_profiles SET name=? WHERE tenant_id=?", (commune_name, self.tenant))
             db.execute("""INSERT INTO municipal_enrollment_publications(tenant_id,payload) VALUES(?,?)
                 ON CONFLICT(tenant_id) DO UPDATE SET payload=excluded.payload""", (self.tenant, canonical_json(result)))
             db.execute("INSERT INTO organization_audit VALUES(?,?,?,?,?,?,?)", (
@@ -537,21 +540,47 @@ class MunicipalEnrollment:
                 canonical_json({"version": state["_publication_base"]}),
                 canonical_json({"version": result["version"], "items": len(accepted), "digest": payload_hash(result)}), now,
             ))
-            state.update(stage="published", published_at=now, published_items=accepted)
+            state.update(stage="published", published_at=now, published_items=accepted, _publication_base=result["version"])
             return self._save(db, current, state)
 
-    def _activate_modules(self, db, accepted, now):
+    def reopen(self, current, body):
+        with self.repo._transaction() as db:
+            state = self._state(db, current)
+            self._assert_revision(state, body.revision, allow_research_update=False)
+            if state["stage"] != "published":
+                raise DomainError("invalid_state", "Cette configuration est déjà ouverte pour modification.")
+            previous = _published(db, self.tenant)
+            state["stage"] = "review"
+            state["_publication_base"] = previous["version"] if previous else state.get("_publication_base")
+            now = utc_now()
+            db.execute("INSERT INTO organization_audit VALUES(?,?,?,?,?,?,?)", (
+                uuid4().hex, self.tenant, "enrollment.reopen", self._authorize(current),
+                canonical_json({"version": state["_publication_base"]}),
+                canonical_json({"stage": "review"}), now,
+            ))
+            return self._save(db, current, state)
+
+    def _activate_modules(self, db, accepted, now, *, commune_name: str = ""):
         modules = {item.get("module_key") for item in accepted if item["group"] == "modules"} & set(ALL_MODULE_KEYS)
         if not modules:
             return
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='organization_module_configs'").fetchone():
+            return
         row = db.execute("SELECT enabled_modules_json FROM organization_module_configs WHERE tenant_id=?", (self.tenant,)).fetchone()
-        # A missing row uses the existing all-modules default on first read.
         if not row:
+            initial = sorted(set(CORE_LOCKED_KEYS) | modules)
+            db.execute(
+                """INSERT INTO organization_module_configs
+                   (tenant_id, name, insee_code, stratum, email_domain, enabled_modules_json, created_at, updated_at)
+                   VALUES (?, ?, '', '3500-15000', '', ?, ?, ?)""",
+                (self.tenant, commune_name or "Collectivité territoriale", canonical_json(initial), now, now),
+            )
             return
         enabled = set(json.loads(row["enabled_modules_json"]))
-        if modules - enabled:
+        desired = set(CORE_LOCKED_KEYS) | enabled | modules
+        if desired != enabled:
             db.execute("UPDATE organization_module_configs SET enabled_modules_json=?,updated_at=? WHERE tenant_id=?",
-                       (canonical_json(sorted(enabled | modules)), now, self.tenant))
+                       (canonical_json(sorted(desired)), now, self.tenant))
 
 
 def register_municipal_enrollment_routes(app, repo, settings, actor):
@@ -585,6 +614,10 @@ def register_municipal_enrollment_routes(app, repo, settings, actor):
     @router.post("/publish")
     def publish_enrollment(body: RevisionInput, current=Depends(actor)):
         return service.publish(current, body)
+
+    @router.post("/reopen")
+    def reopen_enrollment(body: RevisionInput, current=Depends(actor)):
+        return service.reopen(current, body)
 
     app.include_router(router)
     return service

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .domain import DomainError
 from .mandat_demo import DEMO_PERSONA_POSTS, DIRECTORY_PEOPLE, fictionalize_fixture, is_mandat_demo
+from .project_access import access_scope
 
 
 class MunicipalInput(BaseModel):
@@ -477,7 +478,7 @@ class MunicipalDirectoryRepository:
                     code_organisation, status, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)
                 """,
-                (req_id, tenant_id, email.strip().lower(), nom.strip().upper(), prenom.strip().title(), poste_souhaite, clean_code, now)
+                (req_id, tenant_id, email.strip().lower(), nom.strip().upper(), prenom.strip().title(), poste_souhaite, "", now)
             )
             self._db.commit()
         return self.get_join_request(tenant_id, req_id)
@@ -505,7 +506,7 @@ class MunicipalDirectoryRepository:
             "nom": row[3],
             "prenom": row[4],
             "poste_souhaite": row[5],
-            "code_organisation": row[6],
+            "code_organisation": "",
             "status": row[7],
             "assigned_commission": row[8],
             "assigned_level": row[9],
@@ -541,7 +542,7 @@ class MunicipalDirectoryRepository:
                 "nom": r[3],
                 "prenom": r[4],
                 "poste_souhaite": r[5],
-                "code_organisation": r[6],
+                "code_organisation": "",
                 "status": r[7],
                 "assigned_commission": r[8],
                 "assigned_level": r[9],
@@ -719,6 +720,13 @@ def register_municipal_directory_routes(
     settings=None,
     sessions=None,
 ):
+    def _sanitize_directory_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            k: v
+            for k, v in entry.items()
+            if k not in {"email", "telephone", "matricule", "arrete_delegation"}
+        }
+
     @app.get("/api/v1/municipal/directory")
     def list_municipal_directory(
         commission_id: Optional[str] = None,
@@ -727,7 +735,15 @@ def register_municipal_directory_routes(
         active_only: bool = True,
         current=Depends(actor_dep)
     ):
-        return directory.list_entries(tenant_id, commission_id=commission_id, direction=direction, statut=statut, active_only=active_only)
+        entries = directory.list_entries(tenant_id, commission_id=commission_id, direction=direction, statut=statut, active_only=active_only)
+        if settings is not None and getattr(settings, "auth_required", False) and current.get("role") != "admin":
+            can_read_ccas = access_scope(repo, current).commission_capabilities("commission-2").get("can_read", False)
+            entries = [
+                _sanitize_directory_entry(e)
+                for e in entries
+                if can_read_ccas or e.get("commission_id") != "commission-2"
+            ]
+        return entries
 
     @app.post("/api/v1/municipal/directory", status_code=status.HTTP_201_CREATED)
     def create_municipal_entry(body: MunicipalEntryInput, current=Depends(actor_dep)):
@@ -737,7 +753,12 @@ def register_municipal_directory_routes(
 
     @app.get("/api/v1/municipal/directory/{entry_id}")
     def get_municipal_entry(entry_id: str, current=Depends(actor_dep)):
-        return directory.get_entry(tenant_id, entry_id)
+        entry = directory.get_entry(tenant_id, entry_id)
+        if settings is not None and getattr(settings, "auth_required", False) and current.get("role") != "admin":
+            if entry.get("commission_id") == "commission-2" and not access_scope(repo, current).commission_capabilities("commission-2").get("can_read", False):
+                raise DomainError("forbidden", "Accès refusé aux agents habilités CCAS.")
+            return _sanitize_directory_entry(entry)
+        return entry
 
     @app.patch("/api/v1/municipal/directory/{entry_id}")
     def update_municipal_entry(entry_id: str, body: MunicipalEntryUpdate, current=Depends(actor_dep)):
@@ -763,6 +784,8 @@ def register_municipal_directory_routes(
 
     @app.post("/api/v1/organization/join-requests", status_code=status.HTTP_201_CREATED)
     def submit_join_request(request: Request, body: JoinRequestSubmission):
+        if settings is not None and (getattr(settings, "auth_required", False) or getattr(settings, "mode", None) == "public_demo"):
+            raise DomainError("forbidden", "Utilisez le parcours d’adhésion authentifié pour rejoindre cette collectivité.")
         client_ip = request.client.host if request.client else "127.0.0.1"
         if sessions is not None:
             if not sessions.allow_attempt(f"join:{client_ip}"):

@@ -34,12 +34,28 @@ def create_with_profile(
         if value:
             prepared.append((field, normalize_value(kind, value), label, kind))
     with repo._transaction() as db:
-        if scope is not None and not (
-            scope.all_projects or scope.commission_capabilities(commission_id or "commission-3")["can_edit"]
+        target_commission = commission_id or "commission-3"
+        has_commissions = (
+            db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='commissions'"
+            ).fetchone()
+            is not None
+        )
+        if has_commissions:
+            comm_exists = db.execute(
+                "SELECT 1 FROM commissions WHERE tenant_id=? AND id=? AND active=1",
+                (tenant, target_commission),
+            ).fetchone()
+            if comm_exists is None:
+                raise DomainError("invalid_input", "Commission introuvable ou inactive.")
+        if scope is not None and (
+            not scope.commission_capabilities(target_commission)["can_edit"]
+            if scope.restricted
+            else not (scope.all_projects or scope.commission_capabilities(target_commission)["can_edit"])
         ):
             raise DomainError(
                 "forbidden",
-                "La création d’un dossier exige un administrateur ou les droits d'édition dans cette commission.",
+                "La création d’un dossier exige les droits d'édition dans cette commission.",
             )
         existing = db.execute(
             "SELECT id FROM projects WHERE tenant_id=? AND reference=? COLLATE NOCASE",

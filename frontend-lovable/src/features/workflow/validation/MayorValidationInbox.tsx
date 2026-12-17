@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { useRouter } from '@tanstack/react-router';
 import {
   CheckCircle2,
   Clock,
@@ -52,6 +51,8 @@ import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { QrCodeModal } from './QrCodeModal';
 import { ClickToCopyRef } from '@/components/ClickToCopyRef';
 import { useWorkspace } from '../../workspace/context';
+import { citationForCircuit } from '../../workspace/legalCitations';
+import { LegalCitationBadge } from '../../workspace/LegalCitationBadge';
 import { workflowPresentation } from '../workflow-presentation.mjs';
 import './validation-reader.css';
 
@@ -88,7 +89,7 @@ const stepStatuses = {
   returned: 'Renvoyée',
 } satisfies Record<ValidationStep['status'], string>;
 
-type DossierFilter = 'all_pending' | 'service_pool' | 'pending_dgs' | 'history';
+type DossierFilter = 'all_pending' | 'history';
 type ActViewMode = 'final' | 'diff';
 
 function readActView(): ActViewMode {
@@ -107,7 +108,6 @@ export function MayorValidationInbox({
   onViewBpmn,
 }: MayorValidationInboxProps) {
   const {session, bootstrap, activeCommissionId} = useWorkspace();
-  const {history} = useRouter();
   const canSimulateSignature = workflowPresentation(session, bootstrap?.access) === 'simulation';
   const [selectedDossierId, setSelectedDossierId] = useState(() =>
     dossierFromHash(dossiers, workflowHashParams())?.id ?? initialDossierId ?? dossiers[0]?.id ?? '');
@@ -118,15 +118,37 @@ export function MayorValidationInbox({
   const [searchQuery, setSearchQuery] = useState('');
 
   function replaceReaderSearch(params: URLSearchParams) {
-    const {pathname, state} = history.location;
-    history.replace(`${pathname}?${params}`, state);
+    if (typeof window === 'undefined') return;
+    const raw = window.location.hash.replace(/^#/, '');
+    const qIndex = raw.indexOf('?');
+    const pathPart = qIndex < 0 ? (raw || '/workflows') : raw.slice(0, qIndex);
+    const nextHash = `#${pathPart}${params.size ? '?' + params.toString() : ''}`;
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(window.history.state, '', nextHash);
+    }
+  }
+
+  function closeParapheur() {
+    setIsParapheurModeOpen(false);
+    const params = workflowHashParams();
+    if (params.has('parapheur')) {
+      params.delete('parapheur');
+      replaceReaderSearch(params);
+    }
   }
 
   function selectDossier(dossierId: string) {
+    const changed = dossierId !== selectedDossierId;
     setSelectedDossierId(dossierId);
+    if (changed) {
+      setActViewMode('final');
+      setIsEditingArticle(false);
+      setShowAttachedDocuments(false);
+      setSignFeedbackState('idle');
+    }
     const params = workflowHashParams();
     params.set('dossier', dossierId);
-    if (dossierId !== selectedDossierId) params.delete('lecture');
+    if (changed) params.delete('lecture');
     replaceReaderSearch(params);
   }
 
@@ -139,9 +161,8 @@ export function MayorValidationInbox({
   const [decisionComment, setDecisionComment] = useState('');
   const [isObservationOpen, setIsObservationOpen] = useState(false);
   const [isRollbackModalOpen, setIsRollbackModalOpen] = useState(false);
-  const [rollbackTargetStep, setRollbackTargetStep] = useState<string>('step-ctm');
-  const [isDirectRollbackException, setIsDirectRollbackException] = useState(true);
-  const [rollbackReason, setRollbackReason] = useState('Précisions requises sur les servitudes de recul et l’altimétrie du faîtage.');
+  const [rollbackTargetStep, setRollbackTargetStep] = useState<string>('');
+  const [rollbackReason, setRollbackReason] = useState('');
 
   // Rejection modal state (no browser prompt)
   const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
@@ -169,6 +190,27 @@ export function MayorValidationInbox({
   // Current selected dossier
   const selectedDossier = dossiers.find((d) => d.id === selectedDossierId) || dossiers[0];
   const pendingDossiers = dossiers.filter((d) => d.status === 'pending');
+  const upstreamSteps = selectedDossier
+    ? selectedDossier.steps.slice(0, Math.max(1, selectedDossier.currentStepIndex))
+    : [];
+
+  const openRollbackModalForDossier = (dossier = selectedDossier) => {
+    const steps = dossier
+      ? dossier.steps.slice(0, Math.max(1, dossier.currentStepIndex))
+      : [];
+    const defaultTarget = steps[steps.length - 1]?.id || dossier?.steps[0]?.id || '';
+    setRollbackTargetStep(defaultTarget);
+    setIsObservationOpen(true);
+    setIsRollbackModalOpen(true);
+  };
+
+  React.useEffect(() => {
+    if (pendingDossiers.length === 0) {
+      if (parapheurIndex !== 0) setParapheurIndex(0);
+    } else if (parapheurIndex >= pendingDossiers.length) {
+      setParapheurIndex(pendingDossiers.length - 1);
+    }
+  }, [pendingDossiers.length, parapheurIndex]);
   const auditTrail = selectedDossier?.auditTrail.map(entry => ({entry, time: auditTime(entry.timestamp)})) ?? [];
   if (auditTrail.every(item => item.time)) auditTrail.sort((a, b) => a.time.localeCompare(b.time));
 
@@ -253,11 +295,19 @@ export function MayorValidationInbox({
     if (selectedDossier) {
       setEditedArticleText(selectedDossier.previewArticle);
       setIsEditingArticle(false);
-      setActViewMode(readActView());
       setShowAttachedDocuments(false);
       setSignFeedbackState('idle');
     }
   }, [selectedDossier?.id]);
+
+  // Keep background selection synced with active Parapheur dossier
+  React.useEffect(() => {
+    if (!isParapheurModeOpen) return;
+    const currentParapheurDossier = pendingDossiers[parapheurIndex];
+    if (currentParapheurDossier && currentParapheurDossier.id !== selectedDossierId) {
+      setSelectedDossierId(currentParapheurDossier.id);
+    }
+  }, [isParapheurModeOpen, parapheurIndex, pendingDossiers, selectedDossierId]);
 
   // Handle URL hash parameters (e.g. #/workflows?dossier=PC-2026-042 or ?parapheur=1)
   React.useEffect(() => {
@@ -270,6 +320,11 @@ export function MayorValidationInbox({
         setActiveFilter(filter => target.status !== 'pending' ? 'history' : filter === 'history' ? 'all_pending' : filter);
       }
       if (canSimulateSignature && params.get('parapheur') === '1') {
+        const preferredId = target?.id || selectedDossierId;
+        const idx = dossiers
+          .filter(d => d.status === 'pending')
+          .findIndex(d => d.id === preferredId);
+        if (idx >= 0) setParapheurIndex(idx);
         setIsParapheurModeOpen(true);
       }
     };
@@ -277,7 +332,7 @@ export function MayorValidationInbox({
     updateFromHash();
     window.addEventListener('hashchange', updateFromHash);
     return () => window.removeEventListener('hashchange', updateFromHash);
-  }, [dossiers, canSimulateSignature]);
+  }, [canSimulateSignature]);
 
   const handleSaveTypoFix = () => {
     if (!selectedDossier || !canSimulateSignature) return;
@@ -312,7 +367,7 @@ export function MayorValidationInbox({
     if (!isParapheurModeOpen || !canSimulateSignature) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setIsParapheurModeOpen(false);
+        closeParapheur();
       } else if (e.key === 'v' || e.key === 'V') {
         if (parapheurIndex < pendingDossiers.length) {
           const cur = pendingDossiers[parapheurIndex];
@@ -322,14 +377,14 @@ export function MayorValidationInbox({
             currentStepIndex: cur.steps.length - 1
           });
           toast.success('Visa simulé dans l’exemple de recette.');
-          setParapheurIndex(prev => prev + 1);
+          setParapheurIndex(prev => Math.max(0, Math.min(prev, pendingDossiers.length - 2)));
         }
       } else if (e.key === 'ArrowRight') {
-        setParapheurIndex(prev => Math.min(pendingDossiers.length - 1, prev + 1));
+        setParapheurIndex(prev => Math.max(0, Math.min(pendingDossiers.length - 1, prev + 1)));
       } else if (e.key === 'r' || e.key === 'R') {
         if (parapheurIndex < pendingDossiers.length) {
           selectDossier(pendingDossiers[parapheurIndex].id);
-          setIsParapheurModeOpen(false);
+          closeParapheur();
           setIsRollbackModalOpen(true);
         }
       }
@@ -350,12 +405,6 @@ export function MayorValidationInbox({
 
     if (activeFilter === 'all_pending') {
       return d.status === 'pending';
-    }
-    if (activeFilter === 'service_pool') {
-      return d.status === 'pending' && d.currentStepIndex < 2; // Earlier service steps
-    }
-    if (activeFilter === 'pending_dgs') {
-      return d.status === 'pending' && d.currentStepIndex >= 2;
     }
     if (activeFilter === 'history') {
       return d.status === 'signed' || d.status === 'rejected' || d.status === 'returned';
@@ -479,8 +528,7 @@ export function MayorValidationInbox({
       }
       if (canSimulateSignature && (e.key === 'r' || e.key === 'R')) {
         e.preventDefault();
-        setIsObservationOpen(true);
-        setIsRollbackModalOpen(true);
+        openRollbackModalForDossier();
         return;
       }
       if (e.key === 'p' || e.key === 'P') {
@@ -566,8 +614,12 @@ export function MayorValidationInbox({
       return;
     }
 
-    const targetIdx = selectedDossier.steps.findIndex((s) => s.id === rollbackTargetStep);
-    if (targetIdx < 0) return;
+    const matchedIdx = selectedDossier.steps.findIndex((s) => s.id === rollbackTargetStep);
+    const targetIdx =
+      matchedIdx >= 0
+        ? matchedIdx
+        : Math.max(0, Math.min(selectedDossier.currentStepIndex - 1, selectedDossier.steps.length - 1));
+    if (targetIdx < 0 || !selectedDossier.steps[targetIdx]) return;
 
     const targetStep = selectedDossier.steps[targetIdx];
     const nowStr = new Date().toLocaleDateString('fr-FR') + ' à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
@@ -598,7 +650,7 @@ export function MayorValidationInbox({
         role: 'Direction Générale',
         action: 'renvoi' as const,
         stepName: `Renvoi vers ${targetStep.label}`,
-        comment: `Dossier renvoyé pour réexamen : ${rollbackReason.trim()}${isDirectRollbackException ? ' [Renvoi direct exceptionnel]' : ''}`,
+        comment: `Dossier renvoyé pour réexamen : ${rollbackReason.trim()}`,
       },
     ];
 
@@ -666,7 +718,7 @@ export function MayorValidationInbox({
 
   return (
     <div className="validation-workspace w-full h-full relative flex flex-col font-sans text-[#171614] overflow-hidden">
-      {canSimulateSignature&&<p className="shrink-0 px-4 py-2 text-xs text-[#4D4942]">Simulation de circuits</p>}
+      {canSimulateSignature&&<div className="shrink-0 px-4 py-1.5 bg-[#F4F1EA] border-b border-[#DDD7CB] text-[11px] font-mono text-[#706B62]">Simulation de circuits · Jeu de recette municipal</div>}
       <div className="flex flex-1 min-h-0 flex-col md:flex-row overflow-hidden bg-[#FCFBF8]">
         <aside className="validation-inbox w-full max-h-[32vh] md:max-h-none shrink-0 border-b md:border-b-0 md:border-r border-[#DDD7CB] bg-[#FCFBF8] flex flex-col" aria-label="File des dossiers">
           <div className="validation-inbox-tools">
@@ -678,8 +730,6 @@ export function MayorValidationInbox({
             <div role="group" aria-label="Filtrer les dossiers" className="validation-inbox-filters">
               {([
                 { id: 'all_pending', label: `En cours (${pendingDossiers.length})` },
-                { id: 'service_pool', label: `Instruction (${pendingDossiers.filter(d => d.currentStepIndex < 2).length})` },
-                { id: 'pending_dgs', label: `Visa et signature (${pendingDossiers.filter(d => d.currentStepIndex >= 2).length})` },
                 { id: 'history', label: 'Historique' },
               ] satisfies {id: DossierFilter; label: string}[]).map(tab => <button
                 key={tab.id}
@@ -771,13 +821,15 @@ export function MayorValidationInbox({
               <div className="validation-reader-layout">
               <div className="validation-reader-document">
               <div className="validation-reader-toolbar">
-                <div role="group" aria-label="Présentation de l’acte" className="validation-segmented">
-                  <button type="button" aria-pressed={actViewMode === 'final'} onClick={() => changeActView('final')}>Texte final</button>
-                  <button type="button" aria-pressed={actViewMode === 'diff'} onClick={() => changeActView('diff')}>Comparatif</button>
-                </div>
+                {selectedDossier.originalArticle ? (
+                  <div role="group" aria-label="Présentation de l’acte" className="validation-segmented">
+                    <button type="button" aria-pressed={actViewMode === 'final'} onClick={() => changeActView('final')}>Texte final</button>
+                    <button type="button" aria-pressed={actViewMode === 'diff'} onClick={() => changeActView('diff')}>Comparatif</button>
+                  </div>
+                ) : <div />}
 
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                  {selectedDossier.isConfidentialCCAS || selectedDossier.commissionId === 'commission-2' ? (
+                  {(selectedDossier.isConfidentialCCAS || selectedDossier.commissionId === 'commission-2') && (
                     <span
                       className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-[#A62A22] bg-[#FAF0EE] border border-[#DDD7CB] rounded-[2px]"
                       title="Dossier d'action sociale / CCAS couvert par le secret professionnel (Art. L. 226-13 du Code Pénal)"
@@ -785,17 +837,7 @@ export function MayorValidationInbox({
                       <Lock size={11} />
                       <span>Non publiable · Secret L.226-13</span>
                     </span>
-                  ) : canSimulateSignature ? (
-                    <button
-                      type="button"
-                      onClick={() => setIsAnonymizationModalOpen(true)}
-                      className="text-[#4D4942] hover:text-[#16379E] text-xs font-medium flex items-center gap-1 cursor-pointer"
-                      title="Prévisualiser le masquage des données"
-                    >
-                      <EyeOff size={13} />
-                      <span>Aperçu anonymisé</span>
-                    </button>
-                  ) : null}
+                  )}
                   <button
                     ref={attachmentsTrigger}
                     type="button"
@@ -807,15 +849,6 @@ export function MayorValidationInbox({
                     <Paperclip size={15} aria-hidden="true" />
                     <span>Pièces ({selectedDossier.documents.length})</span>
                   </button>
-                  {canSimulateSignature && <button
-                    type="button"
-                    onClick={handleDownloadPdf}
-                    className="text-[#4D4942] hover:text-[#16379E] text-xs font-medium flex items-center gap-1 cursor-pointer"
-                    title="Télécharger le PDF de recette"
-                  >
-                    <Download size={13} />
-                    <span>PDF de recette</span>
-                  </button>}
                 </div>
               </div>
 
@@ -857,10 +890,12 @@ export function MayorValidationInbox({
                     ? "Vu le Code Général des Collectivités Territoriales et le Code de la Route ;"
                     : "Vu le Code Général des Collectivités Territoriales et le Code de l’Urbanisme ;";
 
+                  const citations = citationForCircuit(selectedDossier.circuitType, isCcas);
+
                   return (
-                    <div className="text-center pb-4 mb-5 border-b border-[#DDD7CB] font-sans text-xs space-y-1">
+                    <div className="text-center pb-4 mb-5 border-b border-[#DDD7CB] font-sans text-xs space-y-1.5">
                       <p className="font-semibold uppercase tracking-widest text-[#171614] text-[11px]">
-                        RÉPUBLIQUE FRANÇAISE · DÉPARTEMENT DU VALLÉE DES RIVES · VILLE DE KERAVEL-SUR-RIVE
+                        RÉPUBLIQUE FRANÇAISE · DÉPARTEMENT DE LA VALLÉE DES RIVES · VILLE DE KERAVEL-SUR-RIVE
                       </p>
                       <p className="text-[11px] text-[#706B62] font-mono">
                         {headerPole}
@@ -868,6 +903,11 @@ export function MayorValidationInbox({
                       <p className="text-[11px] text-[#706B62] italic mt-1 font-serif">
                         {legalVisas}
                       </p>
+                      <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+                        {citations.map((cit) => (
+                          <LegalCitationBadge key={cit.id} citation={cit} />
+                        ))}
+                      </div>
                     </div>
                   );
                 })()}
@@ -890,18 +930,12 @@ export function MayorValidationInbox({
                     </div>
                   </div>
                 ) : (
-                  <>
-                    {canSimulateSignature && <button type="button" className="validation-secondary-button mb-3" onClick={() => {
-                      setEditedArticleText(selectedDossier.previewArticle);
-                      setIsEditingArticle(true);
-                    }}><Pencil size={14} aria-hidden="true" /> Corriger le texte</button>}
-                    <div className="validation-act-text">
-                      {splitActSections(selectedDossier.previewArticle).map(section => <section className="validation-act-section" key={section.id}>
-                        {section.label && <h2>{section.label}</h2>}
-                        <p className="act-paragraph">{section.content}</p>
-                      </section>)}
-                    </div>
-                  </>
+                  <div className="validation-act-text">
+                    {splitActSections(selectedDossier.previewArticle).map(section => <section className="validation-act-section" key={section.id}>
+                      {section.label && <h2>{section.label}</h2>}
+                      <p className="act-paragraph">{section.content}</p>
+                    </section>)}
+                  </div>
                 )}
 
                 {/* Bloc de signature officiel */}
@@ -914,7 +948,7 @@ export function MayorValidationInbox({
                           ? 'Pour le Président du CCAS de Keravel-sur-Rive empêché et par délégation,'
                           : 'Pour le Maire empêché et par délégation,'}
                       </p>
-                      <p className="font-semibold text-[#16379E] text-xs">{delegationInfo.delegate.split('·')[0].trim()}</p>
+                      <p className="font-semibold text-[#171614] text-xs">{delegationInfo.delegate.split('·')[0].trim()}</p>
                       <p className="text-[10px] text-[#706B62] italic">
                         {selectedDossier.status === 'signed'
                           ? 'Exemple de suppléance · Visa simulé'
@@ -928,7 +962,7 @@ export function MayorValidationInbox({
                           ? 'Pour le Président du CCAS de Keravel-sur-Rive,'
                           : 'Le Maire de Keravel-sur-Rive,'}
                       </p>
-                      <p className="font-semibold text-[#16379E] text-xs">Camille Rivel</p>
+                      <p className="font-semibold text-[#171614] text-xs">Camille Rivel</p>
                       <p className="text-[10px] text-[#706B62] italic">
                         {selectedDossier.status === 'signed'
                           ? (selectedDossier.isConfidentialCCAS
@@ -1046,11 +1080,24 @@ export function MayorValidationInbox({
                   <div className="absolute bottom-full left-0 mb-2 w-56 bg-[#FCFBF8] border border-[#DDD7CB] rounded-[4px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] p-1.5 z-50 text-xs space-y-1 animate-in zoom-in-95 duration-100 font-sans">
                     <button
                       type="button"
+                      onClick={() => {
+                        setIsMoreActionsOpen(false);
+                        setEditedArticleText(selectedDossier.previewArticle);
+                        setActViewMode('final');
+                        setIsEditingArticle(true);
+                      }}
+                      className="w-full p-2 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium flex items-center gap-2 text-left cursor-pointer"
+                    >
+                      <Pencil size={14} className="text-[#4D4942]" aria-hidden="true" />
+                      <span>Corriger le texte</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => { setIsMoreActionsOpen(false); void handlePushToParapheur(); }}
                       disabled={isPushingParapheur}
                       className="w-full p-2 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium flex items-center gap-2 text-left cursor-pointer"
                     >
-                      <Cpu size={14} className="text-[#16379E]" />
+                      <Cpu size={14} className="text-[#4D4942]" aria-hidden="true" />
                       <span>{isPushingParapheur ? "Envoi en cours..." : "i-Parapheur (Bac à sable)"}</span>
                     </button>
                     <button
@@ -1058,7 +1105,7 @@ export function MayorValidationInbox({
                       onClick={() => { setIsMoreActionsOpen(false); handleDownloadPdf(); }}
                       className="w-full p-2 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium flex items-center gap-2 text-left cursor-pointer"
                     >
-                      <Download size={14} className="text-[#16379E]" />
+                      <Download size={14} className="text-[#4D4942]" aria-hidden="true" />
                       <span>Télécharger le PDF de recette</span>
                     </button>
                     <button
@@ -1066,7 +1113,7 @@ export function MayorValidationInbox({
                       onClick={() => { setIsMoreActionsOpen(false); void handleDownloadProofBundle(); }}
                       className="w-full p-2 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium flex items-center gap-2 text-left cursor-pointer"
                     >
-                      <Archive size={14} className="text-[#16379E]" />
+                      <Archive size={14} className="text-[#4D4942]" aria-hidden="true" />
                       <span>Dossier de preuve (.zip)</span>
                     </button>
                     {!(selectedDossier.isConfidentialCCAS || selectedDossier.commissionId === 'commission-2') && (
@@ -1075,7 +1122,7 @@ export function MayorValidationInbox({
                         onClick={() => { setIsMoreActionsOpen(false); setIsAnonymizationModalOpen(true); }}
                         className="w-full p-2 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium flex items-center gap-2 text-left cursor-pointer"
                       >
-                        <EyeOff size={14} className="text-[#16379E]" />
+                        <EyeOff size={14} className="text-[#4D4942]" aria-hidden="true" />
                         <span>Version anonymisée RGPD</span>
                       </button>
                     )}
@@ -1084,7 +1131,7 @@ export function MayorValidationInbox({
                       onClick={() => { setIsMoreActionsOpen(false); setIsQrCodeModalOpen(true); }}
                       className="w-full p-2 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium flex items-center gap-2 text-left cursor-pointer"
                     >
-                      <QrCode size={14} className="text-[#16379E]" />
+                      <QrCode size={14} className="text-[#4D4942]" aria-hidden="true" />
                       <span>Afficher le code QR de recette</span>
                     </button>
                     <button
@@ -1092,7 +1139,7 @@ export function MayorValidationInbox({
                       onClick={() => void copyReviewLink()}
                       className="w-full p-2 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium flex items-center gap-2 text-left cursor-pointer"
                     >
-                      <Smartphone size={14} className="text-[#16379E]" />
+                      <Smartphone size={14} className="text-[#4D4942]" aria-hidden="true" />
                       <span>Copier le lien de recette</span>
                     </button>
                     <button
@@ -1100,7 +1147,7 @@ export function MayorValidationInbox({
                       onClick={() => { setIsMoreActionsOpen(false); setIsShortcutsModalOpen(true); }}
                       className="w-full p-2 rounded-[2px] hover:bg-[#ECE7DC] text-[#171614] font-medium flex items-center gap-2 text-left cursor-pointer"
                     >
-                      <Command size={14} className="text-[#16379E]" />
+                      <Command size={14} className="text-[#4D4942]" aria-hidden="true" />
                       <span>Raccourcis clavier (?)</span>
                     </button>
                     <button
@@ -1108,7 +1155,7 @@ export function MayorValidationInbox({
                       onClick={() => { setIsMoreActionsOpen(false); handleOpenRejectModal(); }}
                       className="w-full p-2 rounded-[2px] hover:bg-[#FAF0EE] text-[#4D4942] hover:text-[#A62A22] font-semibold flex items-center gap-2 text-left cursor-pointer border-t border-[#DDD7CB]"
                     >
-                      <XCircle size={14} className="text-[#A62A22]" />
+                      <XCircle size={14} className="text-[#A62A22]" aria-hidden="true" />
                       <span>Refuser le dossier</span>
                     </button>
                   </div>
@@ -1116,9 +1163,9 @@ export function MayorValidationInbox({
               </div>
 
               {/* Droite : bouton outline Renvoyer + unique bouton plein primaire Signer et sceller */}
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center justify-end gap-2 min-w-0 max-w-full">
                 {isStepMaire && activeCommissionId !== 'elu-maire' ? (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
                     <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[#ECE7DC] border border-[#DDD7CB] text-xs text-[#4D4942]">
                       <Lock size={13} className="text-[#945A14]" />
                       <span className="font-medium">En attente de signature du Maire</span>
@@ -1127,10 +1174,7 @@ export function MayorValidationInbox({
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => {
-                        setIsObservationOpen(true);
-                        setIsRollbackModalOpen(true);
-                      }}
+                      onClick={() => openRollbackModalForDossier()}
                       className="text-xs font-medium bg-[#FCFBF8] border-[#DDD7CB] hover:bg-[#FAF0EE] text-[#A62A22] rounded-[4px]"
                     >
                       <span>Retirer du parapheur</span>
@@ -1142,7 +1186,7 @@ export function MayorValidationInbox({
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => { setIsObservationOpen(true); setIsRollbackModalOpen(true); }}
+                      onClick={() => openRollbackModalForDossier()}
                       className="text-xs font-medium bg-[#FCFBF8] border-[#DDD7CB] hover:bg-[#ECE7DC] text-[#4D4942] hover:text-[#A62A22] cursor-pointer rounded-[4px]"
                     >
                       <RotateCcw size={14} className="mr-1.5 text-[#706B62]" />
@@ -1150,7 +1194,7 @@ export function MayorValidationInbox({
                     </Button>
 
                     {signFeedbackState === 'signed' ? (
-                      <div className="flex items-center gap-2 bg-[#FCFBF8] border border-[#DDD7CB] px-3 py-1.5 rounded-[2px] animate-in fade-in duration-150">
+                      <div className="flex flex-wrap items-center gap-2 bg-[#FCFBF8] border border-[#DDD7CB] px-3 py-1.5 rounded-[2px] animate-in fade-in duration-150">
                         <CheckCircle2 size={15} className="text-[#1E5A3B] shrink-0" />
                         <div className="text-left">
                           <span className="text-xs font-semibold text-[#1E5A3B] block">Visa simulé</span>
@@ -1176,7 +1220,7 @@ export function MayorValidationInbox({
                         size="sm"
                         disabled={signFeedbackState === 'sealing'}
                         onClick={handleValidateAndSign}
-                        className="text-xs font-medium bg-[#171614] hover:bg-[#2B2925] text-[#FCFBF8] cursor-pointer px-4 py-2 rounded-[4px] flex items-center gap-1.5"
+                        className="text-xs font-medium bg-[#171614] hover:bg-[#2B2925] text-[#FCFBF8] cursor-pointer px-3.5 py-1.5 h-auto min-h-8 whitespace-normal text-left leading-tight rounded-[4px] flex items-center gap-1.5 max-w-full"
                       >
                         {signFeedbackState === 'sealing' ? (
                           <>
@@ -1206,7 +1250,7 @@ export function MayorValidationInbox({
 
       {/* Rollback Directive Modal (Renvoyer à une étape) */}
       {canSimulateSignature && isRollbackModalOpen && selectedDossier && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171614]/40 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" aria-label="Renvoyer le dossier à une étape" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171614]/40 animate-in fade-in duration-150">
           <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[6px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-150 text-[#171614]">
             {/* Modal Header */}
             <div className="px-6 py-4 border-b border-[#DDD7CB] flex items-center justify-between bg-[#FCFBF8]">
@@ -1232,107 +1276,40 @@ export function MayorValidationInbox({
             </div>
 
             {/* Modal Body */}
-            <div className="p-6 space-y-4 text-xs">
-              {/* Upstream Steps Radios */}
-              <div className="space-y-2">
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-[#706B62]">
-                  Sélectionnez l’étape de renvoi (destinataire réel)
-                </label>
-                <div className="space-y-2">
-                  {[
-                    { id: 'step-dgs', label: 'Direction Générale des Services (DGS)', actor: 'Nora Delvaux · Directrice Générale des Services (DGS)', desc: 'Contrôle régalien de régularité juridique et complétude' },
-                    { id: 'step-ctm', label: 'Chef des Services Techniques (CTM)', actor: 'Émile Varenne · Services Techniques', desc: 'Réexamen technique réseaux & voirie' },
-                    { id: 'step-agent', label: 'Agent instructeur / Guichet (ADS)', actor: 'Maël Rivaz · Instructrice ADS', desc: 'Demande de pièces complémentaires Cerfa au pétitionnaire' },
-                  ].map((step) => {
-                    const isSelected = rollbackTargetStep === step.id;
-                    return (
-                      <div
-                        key={step.id}
-                        onClick={() => setRollbackTargetStep(step.id)}
-                        className={`p-3 rounded-[2px] border cursor-pointer transition-all ${
-                          isSelected
-                            ? 'border-[#945A14] bg-[#FCFBF8] ring-1 ring-[#945A14]'
-                            : 'border-[#DDD7CB] bg-[#FCFBF8] hover:bg-[#ECE7DC]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-[#171614]">{step.label}</span>
-                          <input
-                            type="radio"
-                            name="rollbackStep"
-                            checked={isSelected}
-                            onChange={() => setRollbackTargetStep(step.id)}
-                            className="text-[#945A14] focus:ring-[#945A14]"
-                          />
-                        </div>
-                        <p className="text-[11px] text-[#4D4942] mt-0.5">{step.actor}</p>
-                        <p className="text-[10px] text-[#706B62] mt-0.5">{step.desc}</p>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Quick Preset Reasons */}
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#706B62]">
-                  Motifs rapides
+            <div className="p-5 space-y-4 text-xs bg-[#F4F1EA]">
+              <label className="block space-y-1.5">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-[#706B62] block">
+                  Destinataire du renvoi
                 </span>
-                <div className="flex flex-col gap-1.5">
-                  {[
-                    "Complément d'information technique requis (altimétrie et réseaux)",
-                    "Pièce complémentaire Cerfa requise au pétitionnaire (PCMI5)",
-                    "Précision sur l'imputation budgétaire M57 et délibération cadre",
-                  ].map((preset, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setRollbackReason(preset)}
-                      className="text-left text-[11px] px-2.5 py-1.5 rounded-[2px] bg-[#F4F1EA] hover:bg-[#ECE7DC] border border-[#DDD7CB] text-[#4D4942] transition-colors"
-                    >
-                      {preset}
-                    </button>
+                <select
+                  aria-label="Destinataire du renvoi"
+                  value={upstreamSteps.some((st) => st.id === rollbackTargetStep) ? rollbackTargetStep : (upstreamSteps[upstreamSteps.length - 1]?.id || '')}
+                  onChange={(e) => setRollbackTargetStep(e.target.value)}
+                  className="w-full px-3 py-2 rounded-[2px] border border-[#DDD7CB] bg-[#FFFFFF] text-[#171614] font-medium text-xs focus:outline-none focus:border-[#171614]"
+                >
+                  {upstreamSteps.map((step) => (
+                    <option key={step.id} value={step.id}>
+                      {step.label} — {step.actor}
+                    </option>
                   ))}
-                </div>
-              </div>
+                </select>
+              </label>
 
-              {/* Direct Rollback Exception Checkbox */}
-              <div className="p-3 rounded-[2px] bg-[#FCFBF8] border border-[#DDD7CB] space-y-1">
-                <label className="flex items-start gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={isDirectRollbackException}
-                    onChange={(e) => setIsDirectRollbackException(e.target.checked)}
-                    className="mt-0.5 text-[#16379E] rounded-[2px] focus:ring-[#16379E]"
-                  />
-                  <div className="text-xs">
-                    <span className="font-semibold text-[#171614]">
-                      Renvoi direct (exception hors boucle BPMN)
-                    </span>
-                    <p className="text-[11px] text-[#706B62]">
-                      Autorise le recul immédiat du dossier sans exiger de transition cyclique prédéfinie dans le circuit standard.
-                    </p>
-                  </div>
-                </label>
-              </div>
-
-              {/* Mandatory Reason */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-[#706B62] flex items-center gap-1">
+              <label className="block space-y-1.5">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-[#706B62] flex items-center gap-1">
                   <span>Motif obligatoire du renvoi</span>
                   <span className="text-[#A62A22] font-semibold">*</span>
-                </label>
+                </span>
                 <textarea
                   rows={3}
                   required
                   value={rollbackReason}
                   onChange={(e) => setRollbackReason(e.target.value)}
                   placeholder="Expliquez précisément les pièces ou corrections attendues..."
-                  className="w-full px-3 py-2 rounded-[2px] border border-[#DDD7CB] text-[#171614] bg-[#FCFBF8] focus:outline-none focus:border-[#16379E] text-xs font-serif resize-none"
+                  className="w-full px-3 py-2 rounded-[2px] border border-[#DDD7CB] text-[#171614] bg-[#FFFFFF] focus:outline-none focus:border-[#171614] text-xs font-serif resize-none"
                 />
-              </div>
+              </label>
 
-              {/* Actions */}
               <div className="pt-2 flex items-center justify-end gap-2 border-t border-[#DDD7CB]">
                 <Button
                   type="button"
@@ -1348,7 +1325,7 @@ export function MayorValidationInbox({
                   onClick={handleConfirmRollback}
                   className="bg-[#A62A22] hover:bg-[#8A231C] disabled:opacity-40 disabled:cursor-not-allowed text-[#FCFBF8] text-xs font-medium px-4 rounded-[4px] flex items-center gap-1.5"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Confirmer le renvoi</span>
                 </Button>
               </div>
@@ -1359,15 +1336,15 @@ export function MayorValidationInbox({
 
       {/* Confirmation de signature (Ctrl+Enter / Raccourci) */}
       {canSimulateSignature && isSignConfirmModalOpen && selectedDossier && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171614]/40 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" aria-label="Confirmer le visa simulé" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171614]/40 animate-in fade-in duration-150">
           <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[6px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-150 text-[#171614]">
             <div className="px-6 py-4 border-b border-[#DDD7CB] flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-[#16379E]" />
+                <ShieldCheck className="w-4 h-4 text-[#171614]" aria-hidden="true" />
                 <h3 className="text-sm font-semibold text-[#171614]">Confirmer le visa simulé</h3>
               </div>
-              <button onClick={() => setIsSignConfirmModalOpen(false)} className="p-1 text-[#706B62] hover:text-[#171614]">
-                <XCircle className="w-4 h-4" />
+              <button onClick={() => setIsSignConfirmModalOpen(false)} aria-label="Fermer" className="p-1 text-[#706B62] hover:text-[#171614]">
+                <XCircle className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
             <div className="p-6 space-y-3 text-xs">
@@ -1387,7 +1364,7 @@ export function MayorValidationInbox({
                     setIsSignConfirmModalOpen(false);
                     handleValidateAndSign();
                   }}
-                  className="bg-[#16379E] hover:bg-[#122c7f] text-[#FCFBF8] rounded-[4px] font-medium"
+                  className="bg-[#171614] hover:bg-[#2B2925] text-[#FCFBF8] rounded-[4px] font-medium"
                 >
                   Confirmer la simulation
                 </Button>
@@ -1399,7 +1376,7 @@ export function MayorValidationInbox({
 
       {/* Rejection Modal (Refuser le dossier) */}
       {canSimulateSignature && isRejectModalOpen && selectedDossier && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171614]/40 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" aria-label="Refuser et clôturer le dossier" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171614]/40 animate-in fade-in duration-150">
           <div className="bg-[#FCFBF8] border border-[#DDD7CB] rounded-[6px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-150 text-[#171614]">
             {/* Modal Header */}
             <div className="px-6 py-4 border-b border-[#DDD7CB] flex items-center justify-between bg-[#FCFBF8]">
@@ -1469,7 +1446,7 @@ export function MayorValidationInbox({
 
       {/* Fullscreen Mode Parapheur (Traitement en rafale) */}
       {canSimulateSignature && isParapheurModeOpen && (
-        <div className="fixed inset-0 z-50 bg-[#171614]/40 flex flex-col justify-between p-3 sm:p-6 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" aria-label="Mode Parapheur — Traitement en rafale" className="fixed inset-0 z-50 bg-[#171614]/40 flex flex-col justify-between p-3 sm:p-6 animate-in fade-in duration-150">
           <div className="w-full max-w-5xl mx-auto bg-[#FCFBF8] border border-[#DDD7CB] rounded-[6px] shadow-[0_12px_32px_rgba(23,22,20,0.08)] flex flex-col overflow-hidden max-h-[92vh] text-[#171614]">
             {/* Parapheur Header */}
             <div className="px-6 py-4 border-b border-[#DDD7CB] flex items-center justify-between bg-[#FCFBF8]">
@@ -1493,7 +1470,7 @@ export function MayorValidationInbox({
               </div>
 
               <button
-                onClick={() => setIsParapheurModeOpen(false)}
+                onClick={closeParapheur}
                 className="p-1 rounded-[2px] text-[#706B62] hover:text-[#171614] hover:bg-[#ECE7DC] transition-colors cursor-pointer"
                 title="Fermer le mode parapheur"
               >
@@ -1514,7 +1491,7 @@ export function MayorValidationInbox({
                   Vous avez parcouru les dossiers de recette.
                 </p>
                 <Button
-                  onClick={() => setIsParapheurModeOpen(false)}
+                  onClick={closeParapheur}
                   className="bg-[#171614] hover:bg-[#2B2925] text-[#FCFBF8] text-xs font-medium px-4 py-2 rounded-[4px]"
                 >
                   Revenir à la liste
@@ -1523,15 +1500,28 @@ export function MayorValidationInbox({
             ) : (
               (() => {
                 const cur = pendingDossiers[parapheurIndex];
+                const curStep = cur.steps[cur.currentStepIndex] || cur.steps[0];
+                const curIsStepMaire = Boolean(curStep?.label.toLowerCase().includes('maire') || curStep?.role.toLowerCase().includes('maire'));
+                const curPrimaryLabel = curIsStepMaire
+                  ? 'Simuler le visa final [V]'
+                  : 'Simuler le visa et passer au suivant [V]';
                 return (
                   <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-[#F4F1EA]">
-                    {/* Upper row: ID, title, applicant */}
+                    {/* Upper row: ID, title, status, step, applicant */}
                     <div className="p-4 rounded-[2px] bg-[#FCFBF8] border border-[#DDD7CB] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="font-mono text-xs font-medium text-[#16379E] bg-[#EEF1FA] px-2 py-0.5 rounded-[2px] border border-[#DDD7CB]">
+                        <div className="flex items-center flex-wrap gap-2 mb-1">
+                          <span className="font-mono text-xs font-medium text-[#171614] bg-[#F4F1EA] px-2 py-0.5 rounded-[2px] border border-[#DDD7CB]">
                             {cur.id}
                           </span>
+                          <span className="validation-dossier-status" data-status={cur.status}>
+                            {cur.status === 'pending' && curIsStepMaire ? 'En attente de signature' : dossierStatuses[cur.status]}
+                          </span>
+                          {curStep && (
+                            <span className="text-[11px] font-medium px-2 py-0.5 rounded-[2px] bg-[#ECE7DC] text-[#172947]">
+                              Étape : {curStep.label}
+                            </span>
+                          )}
                           <span className="text-xs font-semibold text-[#171614]">{cur.circuitLabel}</span>
                           <span className="text-xs text-[#DDD7CB]">·</span>
                           <span className="text-xs text-[#4D4942] font-medium">{cur.applicant}</span>
@@ -1606,8 +1596,8 @@ export function MayorValidationInbox({
                           size="sm"
                           onClick={() => {
                             selectDossier(cur.id);
-                            setIsParapheurModeOpen(false);
-                            setIsRollbackModalOpen(true);
+                            closeParapheur();
+                            openRollbackModalForDossier(cur);
                           }}
                           className="border-[#DDD7CB] bg-[#FCFBF8] text-[#945A14] hover:bg-[#ECE7DC] text-xs font-medium rounded-[4px]"
                         >
@@ -1624,12 +1614,12 @@ export function MayorValidationInbox({
                               currentStepIndex: cur.steps.length - 1
                             });
                             toast.info(`Visa simulé pour ${cur.id}.`);
-                            setParapheurIndex(prev => prev + 1);
+                            setParapheurIndex(prev => Math.max(0, Math.min(prev, pendingDossiers.length - 2)));
                           }}
                           className="bg-[#171614] hover:bg-[#2B2925] text-[#FCFBF8] font-medium text-xs px-4 rounded-[4px]"
                         >
                           <CheckCircle2 className="w-4 h-4 mr-1.5" />
-                          <span>Simuler le visa et passer au suivant [V]</span>
+                          <span>{curPrimaryLabel}</span>
                         </Button>
                       </div>
                     </div>

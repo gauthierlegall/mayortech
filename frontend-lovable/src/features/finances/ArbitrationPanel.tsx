@@ -209,21 +209,23 @@ export function ArbitrationPanel() {
       <div className="finances-heading">
         <div>
           <h2>
-            <Landmark className="text-primary" size={22} />
+            <Landmark className="text-[#171614]" size={22} />
             Arbitrage Budgétaire · Commission 1 (Finances & Fonctions Supports)
           </h2>
           <p>Examen des demandes d'arbitrage financier et avis délibératifs motivés.</p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void loadTransmissions()}>
-          <RefreshCw size={14} className="mr-1" />
-          Actualiser
-        </Button>
       </div>
 
       {error && (
-        <div className="conflict-alert" role="alert">
-          <AlertTriangle size={18} />
-          <div>{error}</div>
+        <div className="conflict-alert justify-between" role="alert">
+          <div className="flex items-center gap-2">
+            <AlertTriangle size={18} />
+            <div>{error}</div>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void loadTransmissions()}>
+            <RefreshCw size={14} className="mr-1" />
+            Réessayer
+          </Button>
         </div>
       )}
 
@@ -355,7 +357,7 @@ export function ArbitrationPanel() {
                             -{formatCents(subsidies)}
                           </strong>
                         </div>
-                        <div className="flex justify-between font-bold text-sky-900 border-t border-border pt-1">
+                        <div className="flex justify-between font-bold text-[#171614] border-t border-border pt-1">
                           <span>Reste à charge Ville :</span>
                           <strong className="font-mono">{formatCents(remainder)}</strong>
                         </div>
@@ -383,55 +385,24 @@ export function ArbitrationPanel() {
                 </h4>
               </div>
 
-              <div className="decision-radios">
-                <label className="decision-radio-label">
-                  <input
-                    type="radio"
-                    name="opinion"
-                    value="favorable"
-                    checked={opinion === 'favorable'}
-                    onChange={() => updateDecision({opinion: 'favorable'})}
-                    disabled={busy}
-                    required
-                  />
-                  <span>Avis Favorable</span>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={`${fieldId}-opinion`} className="text-xs font-semibold">
+                  Avis de la commission
                 </label>
-
-                <label className="decision-radio-label">
-                  <input
-                    type="radio"
-                    name="opinion"
-                    value="favorable_avec_reserves"
-                    checked={opinion === 'favorable_avec_reserves'}
-                    onChange={() => updateDecision({opinion: 'favorable_avec_reserves'})}
-                    disabled={busy}
-                  />
-                  <span>Favorable avec réserves</span>
-                </label>
-
-                <label className="decision-radio-label">
-                  <input
-                    type="radio"
-                    name="opinion"
-                    value="demande_complements"
-                    checked={opinion === 'demande_complements'}
-                    onChange={() => updateDecision({opinion: 'demande_complements'})}
-                    disabled={busy}
-                  />
-                  <span>Demande de compléments</span>
-                </label>
-
-                <label className="decision-radio-label">
-                  <input
-                    type="radio"
-                    name="opinion"
-                    value="defavorable"
-                    checked={opinion === 'defavorable'}
-                    onChange={() => updateDecision({opinion: 'defavorable'})}
-                    disabled={busy}
-                  />
-                  <span>Avis Défavorable</span>
-                </label>
+                <select
+                  id={`${fieldId}-opinion`}
+                  value={opinion}
+                  onChange={(e) => updateDecision({opinion: e.target.value as Opinion | ''})}
+                  disabled={busy}
+                  required
+                  className="border border-[#DDD7CB] rounded-[4px] p-2 text-sm bg-[#FFFFFF] text-[#171614]"
+                >
+                  <option value="">Choisir un avis…</option>
+                  <option value="favorable">Avis favorable</option>
+                  <option value="favorable_avec_reserves">Favorable avec réserves</option>
+                  <option value="demande_complements">Demande de compléments</option>
+                  <option value="defavorable">Avis défavorable</option>
+                </select>
               </div>
 
               {!needsComplements && <div className="flex flex-col gap-1.5">

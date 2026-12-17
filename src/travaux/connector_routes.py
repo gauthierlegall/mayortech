@@ -66,14 +66,18 @@ class QuickSignPayload(BaseModel):
     signer_name: Optional[str] = "Camille Rivel"
 
 
-def generate_magic_token(dossier_id: str, tenant_id: str, secret: bytes) -> str:
+def generate_magic_token(
+    dossier_id: str, tenant_id: str, secret: bytes, *, purpose: str = "quick_sign"
+) -> str:
     expires_at = int(time.time()) + TOKEN_VALIDITY_SECONDS
-    msg = f"{tenant_id}:{dossier_id}:{expires_at}".encode()
+    msg = f"{purpose}:{tenant_id}:{dossier_id}:{expires_at}".encode()
     sig = hmac.new(secret, msg, hashlib.sha256).hexdigest()
     return f"{dossier_id}.{expires_at}.{sig}"
 
 
-def verify_magic_token(token: str, tenant_id: str, secret: bytes) -> Dict[str, Any]:
+def verify_magic_token(
+    token: str, tenant_id: str, secret: bytes, *, purpose: str = "quick_sign"
+) -> Dict[str, Any]:
     parts = token.split(".")
     if len(parts) != 3:
         raise HTTPException(status_code=400, detail="Format de jeton rapide invalide.")
@@ -86,7 +90,7 @@ def verify_magic_token(token: str, tenant_id: str, secret: bytes) -> Dict[str, A
     if time.time() > expires_at:
         raise HTTPException(status_code=410, detail="Ce lien de visa rapide a expiré (validité 72h).")
 
-    expected_msg = f"{tenant_id}:{dossier_id}:{expires_at}".encode()
+    expected_msg = f"{purpose}:{tenant_id}:{dossier_id}:{expires_at}".encode()
     expected_sig = hmac.new(secret, expected_msg, hashlib.sha256).hexdigest()
 
     if not hmac.compare_digest(sig, expected_sig):
@@ -371,7 +375,7 @@ def register_connector_and_ux_routes(
         secret = get_magic_link_secret(settings)
         expires_at = int(time.time()) + TOKEN_VALIDITY_SECONDS
         nonce = secrets.token_hex(16)
-        token = generate_magic_token(dossier_id, tenant, secret)
+        token = generate_magic_token(dossier_id, tenant, secret, purpose="quick_sign")
 
         if hasattr(app.state, "repo"):
             with app.state.repo._lock:
@@ -400,7 +404,7 @@ def register_connector_and_ux_routes(
     def get_quick_sign_dossier(token: str):
         _require_local_signature_simulation()
         secret = get_magic_link_secret(settings)
-        verified = verify_magic_token(token, tenant, secret)
+        verified = verify_magic_token(token, tenant, secret, purpose="quick_sign")
         dossier_id = verified["dossier_id"]
 
         title = "Projet fictif · Réglementation temporaire du quai des Roseaux"
@@ -423,11 +427,12 @@ def register_connector_and_ux_routes(
                     "SELECT consumed_at, expires_at FROM quick_sign_tokens WHERE token = ? AND tenant_id = ?",
                     (token, tenant),
                 ).fetchone()
-                if row:
-                    if row["consumed_at"]:
-                        raise DomainError("conflict", "Ce jeton de signature a déjà été consommé.")
-                    if int(time.time()) > row["expires_at"]:
-                        raise DomainError("token_expired", "Ce lien de visa rapide a expiré.")
+                if row is None:
+                    raise DomainError("forbidden", "Ce jeton de signature rapide est inconnu ou non émis.")
+                if row["consumed_at"]:
+                    raise DomainError("conflict", "Ce jeton de signature a déjà été consommé.")
+                if int(time.time()) > row["expires_at"]:
+                    raise DomainError("token_expired", "Ce lien de visa rapide a expiré.")
 
                 wf_row = db.execute(
                     "SELECT id, business_key, title, variables_json FROM workflow_instances WHERE tenant_id = ? AND (id = ? OR business_key = ?)",
@@ -480,11 +485,13 @@ def register_connector_and_ux_routes(
     def execute_quick_sign(token: str, payload: QuickSignPayload):
         _require_local_signature_simulation()
         secret = get_magic_link_secret(settings)
-        verified = verify_magic_token(token, tenant, secret)
+        verified = verify_magic_token(token, tenant, secret, purpose="quick_sign")
         now_ts = int(time.time())
 
         if now_ts > verified["expires_at"]:
             raise DomainError("token_expired", "Ce lien de signature rapide a expiré.")
+
+        now_str = datetime.now(timezone.utc).isoformat()
 
         if hasattr(app.state, "repo"):
             with app.state.repo._lock:
@@ -493,26 +500,22 @@ def register_connector_and_ux_routes(
                     "SELECT consumed_at, expires_at FROM quick_sign_tokens WHERE token = ? AND tenant_id = ?",
                     (token, tenant),
                 ).fetchone()
-                if row:
-                    if row["consumed_at"]:
-                        raise DomainError("conflict", "Ce jeton de signature rapide a déjà été utilisé (attaque par rejeu bloquée).")
-                    if now_ts > row["expires_at"]:
-                        raise DomainError("token_expired", "Ce lien de visa rapide a expiré.")
-
-        now_str = datetime.now(timezone.utc).isoformat()
-
-        # Marquer comme consommé immédiatement
-        if hasattr(app.state, "repo"):
-            with app.state.repo._lock:
-                db = app.state.repo._db
-                db.execute(
+                if row is None:
+                    raise DomainError("forbidden", "Ce jeton de signature rapide est inconnu ou non émis.")
+                if row["consumed_at"]:
+                    raise DomainError("conflict", "Ce jeton de signature rapide a déjà été utilisé (attaque par rejeu bloquée).")
+                if now_ts > row["expires_at"]:
+                    raise DomainError("token_expired", "Ce lien de visa rapide a expiré.")
+                updated = db.execute(
                     """
-                    INSERT INTO quick_sign_tokens (token, nonce, dossier_id, tenant_id, expires_at, consumed_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(token) DO UPDATE SET consumed_at = excluded.consumed_at
+                    UPDATE quick_sign_tokens
+                    SET consumed_at = ?
+                    WHERE token = ? AND tenant_id = ? AND consumed_at IS NULL
                     """,
-                    (token, secrets.token_hex(8), verified["dossier_id"], tenant, verified["expires_at"], now_str),
+                    (now_str, token, tenant),
                 )
+                if updated.rowcount != 1:
+                    raise DomainError("conflict", "Ce jeton de signature rapide a déjà été utilisé (attaque par rejeu bloquée).")
                 db.commit()
 
         # Journaliser dans la chaîne d'audit SHA-256
@@ -553,6 +556,14 @@ def register_connector_and_ux_routes(
                 "message": "Décision de recette enregistrée.",
             }
         else:
+            if hasattr(app.state, "repo"):
+                with app.state.repo._lock:
+                    db = app.state.repo._db
+                    db.execute(
+                        "UPDATE workflow_instances SET current_step_name = ?, updated_at = ? WHERE tenant_id = ? AND (id = ? OR business_key = ?)",
+                        ("Renvoyé pour révision", now_str, tenant, verified["dossier_id"], verified["dossier_id"]),
+                    )
+                    db.commit()
             return {
                 "status": "returned",
                 "action": "returned",

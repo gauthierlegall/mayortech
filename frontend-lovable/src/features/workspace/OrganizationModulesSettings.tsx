@@ -115,19 +115,19 @@ export function OrganizationModulesSettings() {
                         </span>
                       ) : isChecked ? (
                         <span className="inline-flex items-center gap-1.5 text-xs text-stone-700 font-medium">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#1E5A3B]" />
                           Actif
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 text-xs text-stone-400">
-                          <span className="w-1.5 h-1.5 rounded-full bg-stone-300" />
+                        <span className="inline-flex items-center gap-1.5 text-xs text-[#57534E]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-stone-400" />
                           Inactif
                         </span>
                       )}
                     </td>
                     {canManageModules&&<td className="py-3 px-4 text-right whitespace-nowrap">
                       {mod.locked ? (
-                        <span className="text-[11px] text-stone-400 font-medium">Obligatoire</span>
+                        <span className="text-[11px] text-[#57534E] font-medium">Obligatoire</span>
                       ) : (
                         <button
                           type="button"

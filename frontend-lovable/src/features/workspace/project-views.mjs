@@ -16,6 +16,6 @@ export function projectViewIds(project, profile, hasModule) {
     if (specialty === 'ports' && hasModule('ports_littoral')) operational = ['urbanisme'];
   }
   if (commission === 'commission-2' && hasModule('enfance_ccas')) operational = ['social'];
-  if (commission === 'commission-4') operational = ['culture'];
+  if (commission === 'commission-4' && hasModule('culture_associations')) operational = ['culture'];
   return [...shared.slice(0, 2), ...operational, ...shared.slice(2)];
 }

@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {FileText,Download,ExternalLink,Check,Mail,RefreshCw} from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
+import {Dialog,DialogContent,DialogTitle,DialogDescription,DialogFooter} from '@/components/ui/dialog';
 import {useWorkspace} from './context';
 import {documentOf,projectOf,resultItems,type DocumentRecord,type ProjectRecord} from './ProjectPanels.types';
 import {formatDate} from './model';
@@ -24,7 +24,7 @@ export function DocumentsPanel({project,documents,reviewDocumentId,onDismissRevi
  const {api,refresh,session,bootstrap}=useWorkspace();
  const signatureEnabled=session?.authenticated===true&&session?.auth_required===true&&session?.public_demo!==true&&bootstrap?.access?.signature_workflow===true;
  const [currentProject,setCurrentProject]=useState(project),[files,setFiles]=useState(documents),[reviews,setReviews]=useState<unknown[]>([]),[reviewRevision,setReviewRevision]=useState<number|null>(null);
- const [selected,setSelected]=useState<string|null>(null),[loading,setLoading]=useState(false),[busy,setBusy]=useState<string|null>(null),[error,setError]=useState(''),[feedback,setFeedback]=useState(''),[retry,setRetry]=useState(0),[previewError,setPreviewError]=useState(false);
+ const [selected,setSelected]=useState<string|null>(null),[confirmReview,setConfirmReview]=useState<{item:CatalogueDocument;decision:'approve'|'under_review'}|null>(null),[loading,setLoading]=useState(false),[busy,setBusy]=useState<string|null>(null),[error,setError]=useState(''),[feedback,setFeedback]=useState(''),[retry,setRetry]=useState(0),[previewError,setPreviewError]=useState(false);
  const alive=useRef(true),epoch=useRef(0),opener=useRef<HTMLElement|null>(null),heading=useRef<HTMLHeadingElement>(null);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;epoch.current++;};},[]);
  async function load(force=false){
@@ -55,14 +55,15 @@ export function DocumentsPanel({project,documents,reviewDocumentId,onDismissRevi
  const status=(item:CatalogueDocument)=>{const state=states.get(item.document.id);return state&&state.status!=='unknown'?state.statusLabel:item.verified?item.statusLabel:'';};
  const received=(item:CatalogueDocument)=>currentProject.sources.find(source=>source.id===item.mailSourceId)?.received_at||item.document.created_at;
  const sourceMail=(item:CatalogueDocument)=>item.mailSourceId?onMail(item.mailSourceId):onSource(item.document.preview_source_id||item.document.source_id);
- async function validate(item:CatalogueDocument){
+ async function applyDecision(item:CatalogueDocument,decision:'approve'|'under_review'){
   const state=states.get(item.document.id);
-  if(session?.public_demo===true||!item.document.id||!state?.canReview||state.status!=='under_review'||reviewRevision===null||busy||typeof api.reviewDocument!=='function')return;
-  if(!window.confirm('Valider ce devis ? Votre décision sera conservée avec cet original. Les versions précédentes resteront consultables.'))return;
+  if(session?.public_demo===true||!item.document.id||!state?.canReview||!['unknown','under_review'].includes(state.status)||reviewRevision===null||busy||typeof api.reviewDocument!=='function')return;
   setBusy(item.document.id);setError('');setFeedback('');let recorded=false;
   try{
-   await api.reviewDocument(item.document.id,{decision:'approve',expected_project_revision:reviewRevision,reason:'Validation explicite de ce document depuis la liste des pièces.'});recorded=true;
-   await load(true);if(alive.current)setFeedback('Document validé. La décision et sa preuve sont conservées.');
+   const reason=decision==='approve'?'Validation explicite de ce document depuis la liste des pièces.':'Mise en examen explicite de ce document depuis la liste des pièces.';
+   await api.reviewDocument(item.document.id,{decision,expected_project_revision:reviewRevision,reason});recorded=true;
+   setConfirmReview(null);
+   await load(true);if(alive.current)setFeedback(decision==='approve'?'Document validé. La décision et sa preuve sont conservées.':'Document placé en examen. La décision et sa preuve sont conservées.');
    await refresh();
   }catch(cause){if(alive.current)setError(recorded?'La décision a été enregistrée, mais le dossier n’a pas pu être rechargé. Réessayez pour consulter son état actuel.':cause instanceof Error?cause.message:'La décision n’a pas pu être enregistrée. Rechargez le dossier avant de réessayer.');}
   finally{if(recorded)window.dispatchEvent(new CustomEvent('travaux:document-decision',{detail:{projectId:project.id}}));if(alive.current)setBusy(null);}
@@ -81,7 +82,8 @@ export function DocumentsPanel({project,documents,reviewDocumentId,onDismissRevi
    <div className="project-document-tools">
     {(item.mailSourceId||doc.preview_source_id||doc.source_id)&&<Button variant="outline" size="sm" onClick={()=>sourceMail(item)}>{item.mailSourceId?<Mail/>:<FileText/>}{item.mailSourceId?'Message d’origine':'Lire la source'}</Button>}
     {doc.available&&doc.id&&<Button variant="outline" size="sm" asChild><a href={`/api/v1/documents/${encodeURIComponent(doc.id)}/download`} download><Download/>Télécharger<span className="sr-only"> {name}</span></a></Button>}
-    {session?.public_demo!==true&&state?.status==='under_review'&&state.canReview&&typeof api.reviewDocument==='function'&&<Button variant="outline" size="sm" disabled={Boolean(busy)||loading||reviewRevision===null} onClick={()=>void validate(item)}><Check/>{busy===doc.id?'Validation…':'Valider'}</Button>}
+    {session?.public_demo!==true&&state?.status==='unknown'&&state.canReview&&typeof api.reviewDocument==='function'&&<Button variant="outline" size="sm" disabled={Boolean(busy)||loading||reviewRevision===null} onClick={()=>setConfirmReview({item,decision:'under_review'})}>{busy===doc.id?'Enregistrement…':'Mettre en examen'}</Button>}
+    {session?.public_demo!==true&&(state?.status==='under_review'||state?.status==='unknown')&&state.canReview&&typeof api.reviewDocument==='function'&&<Button variant="outline" size="sm" disabled={Boolean(busy)||loading||reviewRevision===null} onClick={()=>setConfirmReview({item,decision:'approve'})}><Check/>{busy===doc.id?'Validation…':'Valider'}</Button>}
    </div>
   </li>;})}</ul>}
   {!files.length&&<p className="empty">Aucun document reçu pour ce chantier.</p>}
@@ -107,6 +109,18 @@ export function DocumentsPanel({project,documents,reviewDocumentId,onDismissRevi
      {signatureEnabled&&selectedDocument.document.available&&selectedDocument.document.media_type==='application/pdf'&&selectedDocument.document.id&&
       <DocumentSignatureCircuit key={selectedDocument.document.id} projectId={project.id} documentId={selectedDocument.document.id} sha256={selectedDocument.document.sha256}/>}
     </>}
+   </DialogContent>
+  </Dialog>
+  <Dialog open={Boolean(confirmReview)} onOpenChange={open=>{if(!open&&!busy)setConfirmReview(null);}}>
+   <DialogContent>
+    <DialogTitle>{confirmReview?.decision==='approve'?'Valider ce document ?':'Placer ce document en examen ?'}</DialogTitle>
+    <DialogDescription>{confirmReview?.decision==='approve'?'Votre décision sera conservée avec cet original. Les versions précédentes resteront consultables.':'Ce document sera marqué en cours d’examen pour le suivi du dossier.'}</DialogDescription>
+    <DialogFooter>
+     <Button variant="outline" disabled={Boolean(busy)} onClick={()=>setConfirmReview(null)}>Annuler</Button>
+     <Button disabled={Boolean(busy)||!confirmReview} onClick={()=>{if(confirmReview)void applyDecision(confirmReview.item,confirmReview.decision);}}>
+      {confirmReview?.decision==='approve'?(busy?'Validation…':'Confirmer la validation'):(busy?'Enregistrement…':'Confirmer la mise en examen')}
+     </Button>
+    </DialogFooter>
    </DialogContent>
   </Dialog>
  </section>;

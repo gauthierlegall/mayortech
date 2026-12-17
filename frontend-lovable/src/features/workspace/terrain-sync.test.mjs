@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {fieldReportTitle, readFieldReports, submitTerrainQueue} from './terrain-sync.mjs';
+import {fieldReportTitle, loadTerrainQueue, readFieldReports, saveTerrainQueue, submitTerrainQueue, terrainQueueStorageKey} from './terrain-sync.mjs';
 
 test('a valid empty server reply stays empty and invalid replies surface an error', () => {
  assert.deepEqual(readFieldReports({items:[],total:0}),{items:[],total:0});
@@ -36,4 +36,30 @@ test('stops when the active account changes during a request', async () => {
  },()=>authorized,item=>acknowledged.push(item.client_id));
  assert.deepEqual(sent,['first']);
  assert.deepEqual(acknowledged,[]);
+});
+
+test('terrain queue persists drafts cleanly per tenant and actor and ignores corrupt data', () => {
+ const key = terrainQueueStorageKey('mairie-a', 'agent-1');
+ assert.equal(key, 'mandat:terrain-queue:mairie-a:agent-1');
+ assert.equal(terrainQueueStorageKey('', 'agent-1'), null);
+
+ const store = new Map();
+ const storage = {
+  getItem: k => store.get(k) ?? null,
+  setItem: (k, v) => store.set(k, v),
+  removeItem: k => store.delete(k),
+ };
+
+ const drafts = [{client_id:'c1', project_id:'p1', detail:'Bordure descellée'}];
+ saveTerrainQueue(storage, key, drafts);
+ assert.deepEqual(loadTerrainQueue(storage, key), drafts);
+
+ store.set(key, '{bad json');
+ assert.deepEqual(loadTerrainQueue(storage, key), []);
+
+ store.set(key, JSON.stringify([{client_id:'c1', project_id:'p1', detail:'ok'}, {invalid:true}]));
+ assert.equal(loadTerrainQueue(storage, key).length, 1);
+
+ saveTerrainQueue(storage, key, []);
+ assert.equal(store.has(key), false);
 });

@@ -963,6 +963,8 @@ def _resolve_actor_display_name(repo: Repository, tenant_id: str, current: Dict[
 
 def _check_council_permission(repo: Repository, current: Dict[str, Any], capability: str) -> None:
     scope = access_scope(repo, current)
+    if scope.all_projects:
+        return
     cap1 = scope.commission_capabilities("commission-1").get(capability, False)
     cap4 = scope.commission_capabilities("commission-4").get(capability, False)
     if cap1 or cap4:

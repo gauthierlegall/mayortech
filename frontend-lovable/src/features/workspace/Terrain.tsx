@@ -7,7 +7,7 @@ import {useWorkspace} from './context';
 import {formatDate} from './model';
 import {cachedNativeActions,ensureFieldReportAction,type NativeAction} from './native-actions';
 import {registerPreserver} from './panel-lifecycle';
-import {fieldReportTitle,readFieldReports,submitTerrainQueue} from './terrain-sync.mjs';
+import {fieldReportTitle,loadTerrainQueue,readFieldReports,saveTerrainQueue,submitTerrainQueue,terrainQueueStorageKey} from './terrain-sync.mjs';
 import {actionHref} from './action-links';
 import {SourcePreview} from './SourcePreview';
 import './terrain.css';
@@ -25,18 +25,29 @@ export function Terrain(props:{projectId?:string}){
 }
 function TerrainSession({projectId,isCurrentContext}:{projectId?:string;isCurrentContext:()=>boolean}){
  const {state,api,bootstrap,session,refresh,activeCommissionId}=useWorkspace();
- const [create,setCreate]=useState(false),[showMoreDetails,setShowMoreDetails]=useState(false),[filter,setFilter]=useState(projectId??'all'),[status,setStatus]=useState('all'),[selected,setSelected]=useState<FieldReport|null>(null),[reports,setReports]=useState<FieldReport[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[createError,setCreateError]=useState(''),[actionError,setActionError]=useState(''),[busy,setBusy]=useState(''),[retry,setRetry]=useState(0),[draft,setDraft]=useState<Draft|null>(null),[actionDue,setActionDue]=useState(''),[total,setTotal]=useState(0),[nativeRows,setNativeRows]=useState<NativeAction[]>([]);
+ const [create,setCreate]=useState(false),[filter,setFilter]=useState(projectId??'all'),[status,setStatus]=useState('all'),[selected,setSelected]=useState<FieldReport|null>(null),[reports,setReports]=useState<FieldReport[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[createError,setCreateError]=useState(''),[actionError,setActionError]=useState(''),[busy,setBusy]=useState(''),[retry,setRetry]=useState(0),[draft,setDraft]=useState<Draft|null>(null),[actionDue,setActionDue]=useState(''),[total,setTotal]=useState(0),[nativeRows,setNativeRows]=useState<NativeAction[]>([]);
  const [kindFilter,setKindFilter]=useState('all'),[expanded,setExpanded]=useState<string|null>(null),[source,setSource]=useState<{id:string;focus:HTMLElement}|null>(null);
  const alive=useRef(true),epoch=useRef(0),pending=useRef(false),clientId=useRef('');
  const [isOnline,setIsOnline]=useState(()=>typeof navigator!=='undefined'?navigator.onLine:true);
  const [simulatedOffline,setSimulatedOffline]=useState(false);
- const [offlineQueue,setOfflineQueue]=useState<QueuedDraft[]>([]);
+ const queueKey=terrainQueueStorageKey(session?.actor?.tenant_id||'',session?.actor?.actor_id||'');
+ const [offlineQueue,setOfflineQueue]=useState<QueuedDraft[]>(()=>loadTerrainQueue(typeof window!=='undefined'?window.localStorage:null,queueKey));
  const [syncingOffline,setSyncingOffline]=useState(false);
  const [syncNotice,setSyncNotice]=useState('');
  const [syncError,setSyncError]=useState('');
  const [isListening,setIsListening]=useState(false);
  const recognitionRef=useRef<any>(null);
  const effectiveOffline=!isOnline||simulatedOffline;
+
+ useEffect(()=>{
+  saveTerrainQueue(typeof window!=='undefined'?window.localStorage:null,queueKey,offlineQueue);
+ },[queueKey,offlineQueue]);
+
+ useEffect(()=>{
+  if(!effectiveOffline&&offlineQueue.length>0&&!pending.current){
+   void syncOfflineReports();
+  }
+ },[effectiveOffline,offlineQueue.length]);
 
  useEffect(()=>{
   const handleOnline=()=>setIsOnline(true);
@@ -206,12 +217,12 @@ function TerrainSession({projectId,isCurrentContext}:{projectId?:string;isCurren
   </div></div>
   <div className="filterbar wrap terrain-filters">
    {!projectId&&<select aria-label="Chantier des constats" value={filter} onChange={event=>setFilter(event.target.value)}><option value="all">Tous les chantiers</option>{state.projects.map(project=><option key={project.id} value={project.id}>{project.title}</option>)}</select>}
-   <div className="terrain-status-filters" aria-label="Filtrer les constats par statut">{[['all','Tous'],['À traiter','À traiter'],['Levée','Levés']].map(([value,label])=><Button type="button" key={value} size="sm" variant={status===value?'secondary':'ghost'} aria-pressed={status===value} onClick={()=>setStatus(value)}>{label}</Button>)}</div>
+   <select aria-label="Statut des constats" value={status} onChange={event=>setStatus(event.target.value)}><option value="all">Tous les statuts</option><option value="À traiter">À traiter</option><option value="Levée">Levés</option></select>
    <select aria-label="Type de constat" value={kindFilter} onChange={event=>setKindFilter(event.target.value)}><option value="all">Tous les types</option><option value="Visite">Visites</option><option value="Anomalie">Anomalies</option><option value="Réserve">Réserves</option></select>
   </div>
   {error&&<div className="terrain-error" role="alert"><p>{error}</p><Button variant="outline" size="sm" disabled={Boolean(busy)} onClick={()=>setRetry(value=>value+1)}><RefreshCw size={14}/>Actualiser les constats</Button></div>}
   {loading&&<p className="muted-label" role="status">Chargement des constats…</p>}
-  {!loading&&!visibleReports.length&&!error?<div className="terrain-empty"><ClipboardCheck size={32}/><h3>{hasFilters?'Aucun constat pour ces filtres':'Aucun constat enregistré'}</h3>{canWrite&&<Button variant="outline" onClick={openCreate}><Plus/>Ajouter un constat</Button>}</div>:<div className="terrain-list">{visibleReports.map(report=>{
+  {!loading&&!visibleReports.length&&!error?<div className="terrain-empty"><ClipboardCheck size={32}/><h3>{hasFilters?'Aucun constat pour ces filtres':'Aucun constat enregistré'}</h3>{canWrite&&!hasFilters&&<p className="text-xs text-[#706B62]">Utilisez « Nouveau constat » ci-dessus pour enregistrer une observation.</p>}</div>:<div className="terrain-list">{visibleReports.map(report=>{
    const linked=report.action_link?nativeRows.find(action=>action.id===report.action_link!.row_id&&action.projectId===report.project_id):null;
    const KindIcon=report.kind==='Réserve'?Flag:report.kind==='Anomalie'?TriangleAlert:MapPin;
    const open=expanded===report.id;
@@ -256,10 +267,13 @@ function TerrainSession({projectId,isCurrentContext}:{projectId?:string;isCurren
       </div>
       <textarea required rows={4} maxLength={20000} placeholder="Observations relevées sur le terrain..." value={draft.detail} disabled={Boolean(busy)} onChange={event=>setDraft({...draft,detail:event.target.value})}/>
     </div>
-    <button type="button" onClick={()=>setShowMoreDetails(v=>!v)} className="text-xs text-[#171614] hover:underline flex items-center gap-1 font-medium pt-1 cursor-pointer">{showMoreDetails?'Masquer les détails':'Détails complémentaires (Date, Auteur)'}</button>{showMoreDetails&&<div className="space-y-2 pt-1 border-t border-stone-200">
-      <label>Titre personnalisé<input maxLength={160} placeholder={fieldReportTitle(draft.detail)} value={draft.title} disabled={Boolean(busy)} onChange={event=>setDraft({...draft,title:event.target.value})}/></label>
-      <div className="form-pair"><label>Date<input type="date" required value={draft.date} disabled={Boolean(busy)} onChange={event=>setDraft({...draft,date:event.target.value})}/></label><label>Auteur<select value={draft.author} disabled={Boolean(busy)} onChange={event=>setDraft({...draft,author:event.target.value})}>{authors.map(author=><option key={author}>{author}</option>)}</select></label></div>
-    </div>}{createError&&<p className="form-error" role="alert">{createError} Votre saisie reste disponible.</p>}<Button type="submit" disabled={Boolean(busy)}>{busy==='create'?'Enregistrement…':'Enregistrer le constat'}</Button></form>}</DialogContent></Dialog>
+    <details className="pt-1 border-t border-[#DDD7CB]">
+      <summary className="text-xs text-[#4D4942] hover:text-[#171614] font-medium cursor-pointer py-1">Options complémentaires (titre, date, auteur)</summary>
+      <div className="space-y-2 pt-2">
+        <label>Titre personnalisé<input maxLength={160} placeholder={fieldReportTitle(draft.detail)} value={draft.title} disabled={Boolean(busy)} onChange={event=>setDraft({...draft,title:event.target.value})}/></label>
+        <div className="form-pair"><label>Date<input type="date" required value={draft.date} disabled={Boolean(busy)} onChange={event=>setDraft({...draft,date:event.target.value})}/></label><label>Auteur<select value={draft.author} disabled={Boolean(busy)} onChange={event=>setDraft({...draft,author:event.target.value})}>{authors.map(author=><option key={author}>{author}</option>)}</select></label></div>
+      </div>
+    </details>{createError&&<p className="form-error" role="alert">{createError} Votre saisie reste disponible.</p>}<Button type="submit" disabled={Boolean(busy)}>{busy==='create'?'Enregistrement…':'Enregistrer le constat'}</Button></form>}</DialogContent></Dialog>
   <Dialog open={Boolean(selected)} onOpenChange={open=>{if(!pending.current&&!open)setSelected(null);}}><DialogContent className="terrain-dialog"><DialogTitle>Créer une action liée</DialogTitle><DialogDescription>{selected?.title}</DialogDescription><form className="form-stack" onSubmit={async event=>{
    event.preventDefault();if(!selected||pending.current||!stillCurrent())return;const token=epoch.current;pending.current=true;setBusy('action');setActionError('');
    try{const link=await ensureFieldReportAction(api,selected,actionDue,()=>stillCurrent(token));if(!stillCurrent(token))return;const record=await api.linkFieldReportAction(selected.id,{...link,expected_revision:selected.revision}) as FieldReport;if(!stillCurrent(token))return;upsert(record);setSelected(null);void refresh().catch(()=>{});}
